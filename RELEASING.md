@@ -16,11 +16,15 @@ Do not publish or support Linux artifacts until those checks pass.
 
 ## Version bump
 
-Keep these in sync (a release build fails on mismatch):
+Use `make release-prep BUMP=<part>` (below) rather than editing by hand: it
+rewrites every source below and `Cargo.lock` in one step. They must stay in sync
+(a release build fails on mismatch):
 
 1. `crates/*/Cargo.toml` `version`
 2. `resources/Info.plist` `CFBundleShortVersionString` / `CFBundleVersion`
 3. `Makefile` `VERSION`
+
+`./scripts/version.sh check` verifies them and names every mismatch.
 
 ## Local unsigned build
 
@@ -173,33 +177,92 @@ cd target/release/bundle/osx && shasum -a 256 -c SHA256SUMS.txt
 `spctl --assess` and `xcrun stapler validate` belong to the notarized lane;
 they fail on a signed-only build and that is expected.
 
-## CI release
+## Cutting a release
 
-Pushing a tag such as `v0.2.0` runs `.github/workflows/release.yml` on
-`macos-latest`, builds universal binaries, optionally signs/notarizes, uploads
-artifacts, and creates a **draft** GitHub release with the zip, DMG, and
-checksums. Publish the draft after verifying the artifacts.
+A release is a version bump, a merge to `main`, and a tag. The workflow does the
+rest: it builds macOS and Linux, runs the gates, and publishes — or leaves a
+draft when something is not fully signed.
 
-Publishing ships the release to every Lumina that checks for updates
-(`docs/updates.md`). Installed apps take it only if the zip holds a
-Developer ID signed, notarized and stapled `Lumina.app` from the same team
-and bundle id, with the tag's version. Never publish an ad-hoc build as a
-normal release; the documented ad-hoc preview below is the only exception.
-Keep the zip and `SHA256SUMS.txt` names that `package_release.sh` writes.
+### 1. Bump the version
 
-A final job then builds `update.json` from the published artifacts, signs it
-with `UPDATE_SIGNING_KEY`, and attaches it to the same draft. Every platform
-verifies that manifest before installing an update; a release without it can
-only be installed by hand.
+```bash
+make release-dry-run              # current/next version, and what a bump changes
+make release-prep BUMP=patch      # or BUMP=minor / BUMP=major; default patch
+```
 
-The same tag builds the Linux package in the release workflow (after the
-macOS job, so the draft exists). When `LINUX_GPG_PRIVATE_KEY` and
-`LINUX_SIGNING_KEY` are set, it publishes `Lumina-vX.Y.Z-linux-amd64.deb`,
-`SHA256SUMS-linux.txt`, `SHA256SUMS-linux.txt.asc` and the public key
-`lumina-linux-signing-key.asc` on the **draft** release. Without them the
-package stays a 30-day workflow artifact and is never attached: an unsigned
-Linux artifact must not appear on a release. Linux is still not a supported
-platform; see the acceptance criteria below.
+`release-prep` rewrites every version source (`crates/*/Cargo.toml`,
+`resources/Info.plist` both keys, `Makefile` `VERSION`) and `Cargo.lock` in one
+go, and refuses a dirty tree. It prints the commit and PR to open:
+
+```bash
+git checkout -b release/v0.2.1
+git commit -am 'chore(release): v0.2.1'
+git push -u origin release/v0.2.1
+```
+
+Open the PR to `main` and merge it. Never push the bump straight to `main`.
+
+### 2. Tag the merged commit
+
+After the PR merges, from an up-to-date `main`:
+
+```bash
+make release-tag
+```
+
+This creates the annotated tag `Lumina v0.2.1` on `HEAD` (refusing if `HEAD` is
+not on `origin/main`, the version files disagree, or the tag exists) and pushes
+it. **Pushing the tag starts the release.**
+
+### 3. What the workflow does
+
+`.github/workflows/release.yml` runs these jobs:
+
+1. **preflight** — the gates. It fails the whole release (before anything is
+   built) if any of these does not hold:
+   - the tag is plain `vMAJOR.MINOR.PATCH` (the updater ignores other tags);
+   - the tag matches the version in every file;
+   - the commit is on `main`;
+   - **`ci.yml` is green for that commit** (the whole workflow, every job);
+   - no release exists for the tag yet (an existing *draft* is reused).
+2. **macos** and **linux** — build in parallel. macOS is universal and
+   signed/notarized when the Apple secrets are set; Linux builds, installs,
+   launches and removes the `.deb`, and signs the checksums when the Linux key
+   is set.
+3. **manifest** — builds and signs `update.json` from the real artifacts.
+4. **publish** — the only job that creates a release. It applies the policy:
+   - **publish** (normal release) when the gates pass, macOS is Developer ID
+     signed **and** notarized, the Linux package is signed, and the manifest is
+     signed. This is what ships to installed apps.
+   - **draft** otherwise. A draft is a **pre-release** when the macOS app is
+     ad-hoc or signed-only, matching the preview rules below.
+
+A macOS failure fails the run and creates no release, so a partial draft never
+appears. Each job writes a summary (gate table, signing state, skipped gates) to
+the run page.
+
+### Manual paths
+
+```bash
+gh workflow run release.yml -f dry_run=true -f ref=<branch>   # build + gates, no tag or release
+gh workflow run release.yml -f publish_draft=true              # publish an existing draft unchanged
+```
+
+The dry run uploads a `release-dry-run` artifact with the gate results and the
+release notes it would write. Use it on a branch before tagging.
+
+### Recovering from a failed or withdrawn release
+
+- **A gate failed before building**: fix the cause (bump CI, move the tag with
+  `git tag -f` and force-push it, or correct the version) and re-run the tag.
+- **The build failed**: re-run the failed job on the run page, or push a fixed
+  tag.
+- **A draft needs publishing by hand**: `gh workflow run release.yml -f
+  publish_draft=true`, after reviewing the draft. Only a fully signed draft is
+  a normal release; an ad-hoc one is a preview (below).
+- **A published release is wrong**: never force-move a published tag to ship
+  different bits — the `tag_is_new` gate refuses it. Cut a new patch version
+  instead.
 
 ### Repository secrets
 
@@ -214,6 +277,10 @@ platform; see the acceptance criteria below.
 | `APPLE_TEAM_ID` | Apple Developer Team ID |
 | `APPLE_APP_SPECIFIC_PASSWORD` | app-specific password for notarization |
 | `UPDATE_SIGNING_KEY` | base64 of the update key's PEM; signs `update.json` for every platform |
+
+Missing any signing secret does not fail the build: the release stays a draft
+and the summary says which gate is missing. It never auto-publishes in that
+state.
 
 Generate the update key once with `scripts/update_keygen.sh`; it prints the
 public key to embed in `crates/lumina-core/src/update/manifest.rs` and leaves
