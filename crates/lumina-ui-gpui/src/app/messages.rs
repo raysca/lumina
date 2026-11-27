@@ -445,11 +445,16 @@ impl LuminaApp {
         if let Some(ref mut player) = self.video.player {
             if playing {
                 self.video.playback_time = player.position();
-                if player.is_playing() {
+                let running = player.is_playing();
+                // Every tick, not only once the rate drops: AVFoundation
+                // reports a decode error partway through a clip while the
+                // rate stays up, which froze the clip "playing". After
+                // `is_playing`, which on Linux takes the error off the bus.
+                if let Some(error) = player.take_playback_error() {
+                    playback_error = Some(error);
+                } else if running {
                     frame = player.next_frame();
                     surface = player.take_surface();
-                } else if let Some(error) = player.take_playback_error() {
-                    playback_error = Some(error);
                 } else {
                     playback_ended = true;
                 }
@@ -458,7 +463,10 @@ impl LuminaApp {
                 // and the coalesced drag seeks arm this deadline; polling
                 // stops as soon as the frame arrives or the window expires,
                 // so a missing frame can never keep the ticker alive.
-                if Instant::now() >= deadline {
+                if let Some(error) = player.take_playback_error() {
+                    // A seek into a damaged part of the clip.
+                    playback_error = Some(error);
+                } else if Instant::now() >= deadline {
                     stop_ticker = true;
                 } else {
                     // Only trust a frame once the player has actually

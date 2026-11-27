@@ -34,6 +34,9 @@ mod macos {
             out_error: *mut *mut c_char,
         ) -> c_int;
         fn lumina_player_play(player: *mut c_void);
+        fn lumina_player_is_playing(player: *mut c_void) -> c_int;
+        fn lumina_player_take_error(player: *mut c_void) -> *mut c_char;
+        fn lumina_player_free_string(s: *mut c_char);
         fn lumina_player_pause(player: *mut c_void);
         fn lumina_player_seek(player: *mut c_void, seconds: f64);
         fn lumina_player_seek_chasing(player: *mut c_void, seconds: f64);
@@ -61,9 +64,13 @@ mod macos {
 
     impl Player {
         fn load() -> Self {
-            let path = CString::new(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/tests/fixtures/clip.mp4"
+            Self::load_fixture("clip.mp4")
+        }
+
+        fn load_fixture(name: &str) -> Self {
+            let path = CString::new(format!(
+                "{}/tests/fixtures/{name}",
+                env!("CARGO_MANIFEST_DIR")
             ))
             .expect("fixture path");
             let player = Player(unsafe { lumina_player_create() });
@@ -275,8 +282,38 @@ mod macos {
         );
     }
 
+    /// Regression: the UI tick looked for a playback error only once the
+    /// rate dropped. On a clip whose data stops partway (truncated.mp4 is a
+    /// 4 s clip cut in half), AVFoundation reports the failure while the
+    /// rate stays up, so the clip froze "playing" with no message.
+    fn a_mid_clip_decode_error_arrives_while_the_rate_stays_up() {
+        let player = Player::load_fixture("truncated.mp4");
+        unsafe { lumina_player_play(player.0) };
+        let deadline = Instant::now() + Duration::from_secs(8);
+        let mut seen = None;
+        while Instant::now() < deadline && seen.is_none() {
+            let error = unsafe { lumina_player_take_error(player.0) };
+            if !error.is_null() {
+                unsafe { lumina_player_free_string(error) };
+                seen = Some(unsafe { lumina_player_is_playing(player.0) });
+            }
+            unsafe { CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.004, 0) };
+        }
+        // Whether the rate is still up is AVFoundation's choice (it was on
+        // macOS 27); the tick handles both, so only report it.
+        let rate_up = seen.expect("a clip whose data stops partway must report an error");
+        println!(
+            "  decode error arrived with the rate {}",
+            if rate_up == 1 { "up" } else { "down" }
+        );
+    }
+
     pub fn run() {
-        let tests: [(&str, fn()); 6] = [
+        let tests: [(&str, fn()); 7] = [
+            (
+                "a_mid_clip_decode_error_arrives_while_the_rate_stays_up",
+                a_mid_clip_decode_error_arrives_while_the_rate_stays_up,
+            ),
             (
                 "an_exact_seek_wins_over_a_pending_scrub_target",
                 an_exact_seek_wins_over_a_pending_scrub_target,
