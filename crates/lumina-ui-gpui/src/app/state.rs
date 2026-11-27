@@ -1,7 +1,6 @@
 use gpui::*;
 use lumina_core::{MatchMode, MediaId, MediaItem, SmartAlbum, SortSpec, SystemAlbum};
 use std::collections::{BTreeSet, HashMap, HashSet};
-use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -150,8 +149,21 @@ pub struct VideoPlaybackState {
     /// the app cannot predict, so the paused refresh accepts the first frame
     /// whose position differs from this one.
     pub step_from: Option<f64>,
-    pub ticker_active: Option<Arc<AtomicBool>>,
-    pub frame_pending: Arc<AtomicBool>,
+    /// Playback (or a paused seek refresh) needs frame ticks. The window
+    /// presenting the video then runs the tick on each of its display frames
+    /// (`arm_video_frame_loop`), in step with the display.
+    pub ticker_active: bool,
+    /// The window with a display-frame tick scheduled, if any.
+    pub(crate) frame_loop_window: Option<WindowId>,
+    /// When the display-frame loop last ticked; the fallback tick runs only
+    /// once it has stalled.
+    pub(crate) last_display_tick: Option<std::time::Instant>,
+    /// The fallback tick timer while ticks are needed (it ends itself).
+    pub(crate) fallback_tick: Option<Task<()>>,
+    /// Inside a display-frame tick on the PiP window: `Some(true)` once the
+    /// tick asks for a repaint. That window is leased to the callback and
+    /// cannot be updated from inside it, so the callback refreshes it.
+    pub(crate) pip_tick_repaint: Option<bool>,
     /// Decoded scrub-preview frames for the open video, once built.
     pub(crate) preview_strip: Option<crate::app::scrub_preview::ScrubStrip>,
     /// The open video's one strip request (in flight, done or failed).
@@ -872,7 +884,6 @@ impl LuminaApp {
                 is_muted: config.video_muted,
                 is_looping: true,
                 volume: config.restored_video_volume(),
-                frame_pending: Arc::new(AtomicBool::new(false)),
                 ..Default::default()
             },
             total_library_count: 0,

@@ -170,7 +170,11 @@ impl Render for FloatingPipPlayerView {
 
         // This window paints `video.pip_frame`; evict retired frames here
         // so playback cannot pile them up while the main window is hidden.
-        let retired = app.update(cx, |app, _| std::mem::take(&mut app.retired_images));
+        let retired = app.update(cx, |app, cx| {
+            // In PiP, this window's display frames drive the video ticks.
+            app.arm_video_frame_loop(window, cx);
+            std::mem::take(&mut app.retired_images)
+        });
         crate::app::viewer_actions::evict_retired_images(retired, window, cx);
 
         let app_read = app.read(cx);

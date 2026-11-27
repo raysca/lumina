@@ -170,16 +170,21 @@ impl LuminaApp {
     /// view. The main window follows at `PIP_MAIN_REPAINT_INTERVAL`. The
     /// viewer shows the frame in the main window, which repaints each frame.
     pub(crate) fn repaint_for_video_frame(&mut self, cx: &mut Context<Self>) {
-        let pip_view = self
-            .floating_pip_window
-            .filter(|_| self.video.in_pip)
-            .and_then(|window| window.downcast::<FloatingPipPlayerView>());
-        // Fails from inside the PiP window's own handler: repaint through
-        // the app instead, which redraws both windows.
-        let Some(Ok(())) = pip_view.map(|view| view.update(cx, |_, _, cx| cx.notify())) else {
-            cx.notify();
-            return;
-        };
+        if let Some(repaint) = self.video.pip_tick_repaint.as_mut() {
+            // A PiP display-frame tick: its callback refreshes the window.
+            *repaint = true;
+        } else {
+            let pip_view = self
+                .floating_pip_window
+                .filter(|_| self.video.in_pip)
+                .and_then(|window| window.downcast::<FloatingPipPlayerView>());
+            // Fails from inside the PiP window's own handler: repaint through
+            // the app instead, which redraws both windows.
+            let Some(Ok(())) = pip_view.map(|view| view.update(cx, |_, _, cx| cx.notify())) else {
+                cx.notify();
+                return;
+            };
+        }
         let now = cx.background_executor().now();
         let due = self
             .video

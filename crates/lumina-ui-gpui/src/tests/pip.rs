@@ -6,6 +6,7 @@ use super::helpers::{
     app_with_library, click, focus_app, keystrokes, leak, render_ui, right_click,
 };
 use lumina_core::{LuminaEngine, MediaItem, MediaType};
+use std::time::{Duration, Instant};
 
 struct PipLibrary {
     dir: crate::tests::helpers::TempLibrary,
@@ -524,7 +525,7 @@ fn pip_with_stub_player(
         app.video.is_playing = false;
         app.video.duration = 60.0;
         app.video.playback_time = 0.0;
-        // No real frame ticks: the 16 ms ticker thread would find the stub
+        // No real frame ticks: a display-frame tick would find the stub
         // not playing and end playback at a moment the test can't control.
         super::viewer_stage::detach_decoder_answers(app);
         cx.notify();
@@ -535,6 +536,61 @@ fn pip_with_stub_player(
     let pip = gpui::VisualTestContext::from_window(handle, &vcx.cx);
     pip.run_until_parked();
     pip
+}
+
+/// Frame ticks follow the video between windows. Expanding PiP closes its
+/// window and drops the tick it had scheduled there; the main window must
+/// still take the loop over, or playback freezes after Expand.
+#[core::prelude::v1::test]
+fn frame_ticks_move_to_the_main_window_after_expand() {
+    let lib = pip_library("tick-move");
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, lib.engine.clone());
+    let mut pip = pip_with_stub_player(&view, vcx, &lib);
+    let draw = |vcx: &mut gpui::VisualTestContext| {
+        vcx.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        });
+        vcx.run_until_parked();
+    };
+    let pip_id = pip.update(|window, _| window.window_handle().window_id());
+    let main_id = vcx.update(|window, _| window.window_handle().window_id());
+
+    view.update(vcx, |app, _| {
+        app.video.seek_refresh_until = Some(Instant::now() + Duration::from_secs(60));
+        app.start_video_ticker();
+    });
+    vcx.run_until_parked();
+    draw(&mut pip);
+    draw(vcx);
+    view.update(vcx, |app, _| {
+        assert_eq!(
+            app.video.frame_loop_window,
+            Some(pip_id),
+            "in PiP, the PiP window's display frames drive the ticks"
+        );
+    });
+
+    view.update(vcx, |app, cx| app.expand_pip_to_viewer(cx));
+    vcx.run_until_parked();
+    draw(vcx);
+    view.update(vcx, |app, _| {
+        assert_eq!(
+            app.video.frame_loop_window,
+            Some(main_id),
+            "after Expand the main window must take the loop over"
+        );
+    });
+    vcx.update(|window, cx| window.simulate_next_frame(cx));
+    view.update(vcx, |app, _| {
+        assert_eq!(
+            app.video.frame_loop_window,
+            Some(main_id),
+            "the main window's display frames must keep ticking"
+        );
+        app.stop_video_ticker();
+    });
 }
 
 fn pip_click(pip: &mut gpui::VisualTestContext, selector: &'static str) {
@@ -1001,6 +1057,94 @@ fn pip_frames_repaint_the_pip_window_and_throttle_the_main_window() {
         "the main window repaints about 15 times a second during PiP, not per frame; got {}",
         main.get()
     );
+}
+
+/// The same throttle holds for a tick running on the PiP window's own
+/// display frame. That window is leased to the frame callback, so the PiP
+/// view cannot be notified from inside it; the repaint must come back as a
+/// flag for the callback, not fall back to notifying the app (which would
+/// rebuild the main window every frame).
+#[core::prelude::v1::test]
+fn pip_display_frame_ticks_still_throttle_the_main_window() {
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = cx.add_window_view(|_window, cx| crate::LuminaApp::new(cx));
+    let (weak_app, ui_tx) = (
+        view.downgrade(),
+        view.update(vcx, |app, _| app.ui_tx.clone()),
+    );
+    view.update(vcx, |app, _| app.video.in_pip = true);
+    vcx.update(|_, cx| crate::app::windows::open_floating_pip_window(weak_app, ui_tx, cx));
+    vcx.run_until_parked();
+    let handle = view
+        .update(vcx, |app, _| app.floating_pip_window)
+        .expect("the PiP window opens for a PiP session");
+    let mut pip = gpui::VisualTestContext::from_window(handle, &vcx.cx);
+
+    let (main, _main_sub) = count_notifies(vcx, &view);
+    for _ in 0..60 {
+        let frame = crate::bridge::video_frame_to_gpui_image(crate::player::VideoFrame {
+            width: 2,
+            height: 2,
+            data: vec![0; 16],
+        })
+        .unwrap();
+        // As the display-frame callback does, inside the PiP window's update.
+        let refresh = pip.update(|_window, cx| {
+            view.update(cx, |app, cx| {
+                app.video.pip_tick_repaint = Some(false);
+                app.show_video_frame(frame);
+                app.repaint_for_video_frame(cx);
+                app.video.pip_tick_repaint.take()
+            })
+        });
+        assert_eq!(
+            refresh,
+            Some(true),
+            "a PiP frame must ask the callback to refresh its window"
+        );
+        vcx.executor()
+            .advance_clock(std::time::Duration::from_millis(16));
+    }
+    assert!(
+        (10..=16).contains(&main.get()),
+        "a PiP display-frame tick must not repaint the main window per frame; got {}",
+        main.get()
+    );
+}
+
+/// With no display frames (the presenting window hidden: minimised,
+/// covered, app hidden) the fallback tick keeps ticking, so the loop range,
+/// end of clip and resume progress do not wait for the window to show.
+#[core::prelude::v1::test]
+fn the_fallback_tick_runs_without_display_frames() {
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = cx.add_window_view(|_window, cx| crate::LuminaApp::new(cx));
+    view.update(vcx, |app, cx| {
+        app.video.player = Some(crate::player::NativeVideoPlayer::new());
+        app.video.is_playing = false;
+        app.video.seek_refresh_until = Some(Instant::now() - Duration::from_millis(1));
+        // Not `start_video_ticker`: its first tick, sent through the UI
+        // channel, would do the work. Only the fallback may tick here.
+        app.video.ticker_active = true;
+        app.ensure_fallback_tick(cx);
+    });
+    // No draw and no display frame: only the fallback timer can tick.
+    vcx.executor().advance_clock(Duration::from_millis(150));
+    vcx.run_until_parked();
+    view.update(vcx, |app, _| {
+        assert!(
+            !app.video.ticker_active && app.video.seek_refresh_until.is_none(),
+            "the fallback tick must run the tick while no display frames come"
+        );
+    });
+    vcx.executor().advance_clock(Duration::from_millis(150));
+    vcx.run_until_parked();
+    view.update(vcx, |app, _| {
+        assert!(
+            app.video.fallback_tick.is_none(),
+            "the fallback timer must end once ticks are no longer needed"
+        );
+    });
 }
 
 /// The viewer shows the frame in the main window, so it repaints each frame.

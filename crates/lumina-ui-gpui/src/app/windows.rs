@@ -110,6 +110,9 @@ pub fn open_floating_pip_window(
                 appears_transparent: true,
                 ..Default::default()
             }),
+            // PiP never takes focus and its display frames drive video ticks;
+            // GPUI's default 30 fps cap for inactive windows would judder.
+            inactive_frame_interval: None,
             ..Default::default()
         },
         |window, cx| {

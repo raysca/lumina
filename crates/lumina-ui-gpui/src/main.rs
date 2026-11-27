@@ -92,6 +92,9 @@ fn main() {
                     window_min_size: Some(size(px(960.0), px(600.0))),
                     titlebar,
                     app_id: Some(APP_ID.into()),
+                    // Video ticks ride this window's display frames; GPUI's
+                    // default 30 fps cap for unfocused windows would judder.
+                    inactive_frame_interval: None,
                     ..Default::default()
                 },
                 |window, cx| cx.new(|cx| LuminaApp::new_in_window(window, cx)),

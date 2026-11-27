@@ -81,6 +81,8 @@ impl Render for LuminaApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let root = self.focus_handle.clone();
         self.sync_field_input(window, &root, false, cx);
+        // Outside PiP, this window's display frames drive the video ticks.
+        self.arm_video_frame_loop(window, cx);
         // Tiles mark themselves again only where a grid paints this frame;
         // a page without one (Albums, Tags, Downloads) must not leave the
         // viewer zooming from where a grid tile used to be.

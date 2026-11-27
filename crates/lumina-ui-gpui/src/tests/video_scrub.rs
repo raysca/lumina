@@ -86,9 +86,9 @@ fn seek_arms_bounded_refresh_without_corrupting_the_scrub_drag() {
             "committing a scrub must arm the post-seek refresh"
         );
 
-        // Tests must not leave a real ticker thread behind.
+        // Tests must not leave frame ticks running.
         app.stop_video_ticker();
-        assert!(app.video.ticker_active.is_none());
+        assert!(!app.video.ticker_active);
     });
 }
 
@@ -103,7 +103,7 @@ fn expired_seek_refresh_clears_the_deadline_and_stops_the_ticker() {
         app.video.seek_refresh_until = Some(Instant::now() - Duration::from_millis(1));
         app.start_video_ticker();
         assert!(
-            app.video.ticker_active.is_some(),
+            app.video.ticker_active,
             "test premise: the ticker must be running before the tick"
         );
 
@@ -114,10 +114,67 @@ fn expired_seek_refresh_clears_the_deadline_and_stops_the_ticker() {
             "an expired refresh must clear the deadline"
         );
         assert!(
-            app.video.ticker_active.is_none(),
+            !app.video.ticker_active,
             "an expired refresh must stop the ticker"
         );
         assert!(!app.video.is_playing, "the paused state must be preserved");
+    });
+}
+
+/// Frame ticks ride the presenting window's display frames: drawing arms
+/// the loop, each display frame runs one tick and schedules the next, and
+/// the loop ends itself once ticks are no longer needed.
+#[core::prelude::v1::test]
+fn frame_ticks_run_on_the_windows_display_frames() {
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = cx.add_window_view(|_window, cx| crate::LuminaApp::new(cx));
+    open_video_in_plain_app(&view, vcx, video_sample(), 30.0);
+    let draw = |vcx: &mut gpui::VisualTestContext| {
+        vcx.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        })
+    };
+    let window_id = vcx.update(|window, _| window.window_handle().window_id());
+
+    view.update(vcx, |app, _| {
+        app.video.is_playing = false;
+        app.video.seek_refresh_until = Some(Instant::now() + Duration::from_secs(60));
+        app.start_video_ticker();
+    });
+    vcx.run_until_parked();
+    draw(vcx);
+    view.update(vcx, |app, _| {
+        assert_eq!(
+            app.video.frame_loop_window,
+            Some(window_id),
+            "drawing the presenting window must arm the display-frame loop"
+        );
+    });
+
+    // Each display frame ticks and keeps the loop going.
+    vcx.update(|window, cx| window.simulate_next_frame(cx));
+    view.update(vcx, |app, _| {
+        assert!(app.video.ticker_active, "a live refresh keeps ticking");
+        assert_eq!(
+            app.video.frame_loop_window,
+            Some(window_id),
+            "a tick that still needs frames must schedule the next one"
+        );
+        // Expire the refresh: the next display-frame tick must stop.
+        app.video.seek_refresh_until = Some(Instant::now() - Duration::from_millis(1));
+    });
+    vcx.update(|window, cx| window.simulate_next_frame(cx));
+    view.update(vcx, |app, _| {
+        assert!(
+            app.video.seek_refresh_until.is_none(),
+            "the display-frame tick must run the refresh check"
+        );
+        assert!(!app.video.ticker_active, "an expired refresh stops ticks");
+        assert_eq!(
+            app.video.frame_loop_window, None,
+            "a stopped loop must not stay armed, or the next start never ticks"
+        );
     });
 }
 

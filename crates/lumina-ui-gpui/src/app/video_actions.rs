@@ -1,6 +1,5 @@
 use gpui::*;
 use lumina_core::{MediaId, MediaItem, MediaType};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -113,6 +112,60 @@ pub(super) fn retire_video_player(player: Option<crate::player::NativeVideoPlaye
             log::warn!("could not spawn player teardown thread");
         }
     }
+}
+
+/// How often the fallback tick checks for a stalled display-frame loop.
+/// A hidden window (minimised, covered, another Space, app hidden) gets no
+/// display frames, but audio plays on, so the loop range, end of clip and
+/// resume progress still need ticks.
+const FALLBACK_TICK: Duration = Duration::from_millis(100);
+
+/// Runs one frame tick on `window`'s next display frame, then schedules the
+/// next while ticks are still needed there. Stops on its own when playback
+/// stops or the video moves to the other window. While the window is hidden
+/// the fallback tick (`ensure_fallback_tick`) takes over.
+fn schedule_video_frame(window: &mut Window, app: WeakEntity<LuminaApp>) {
+    window.on_next_frame(move |window, cx| {
+        let id = window.window_handle().window_id();
+        let (again, refresh_here) = app
+            .update(cx, |app, cx| {
+                // A loop superseded by one on another window (the video moved
+                // while this callback waited) ends without touching state.
+                if app.video.frame_loop_window != Some(id) {
+                    return (false, false);
+                }
+                if !app.video.ticker_active {
+                    app.video.frame_loop_window = None;
+                    return (false, false);
+                }
+                if !app.presents_video(window) {
+                    // The video moved windows: the other one arms on repaint.
+                    app.video.frame_loop_window = None;
+                    app.repaint_for_video_frame(cx);
+                    return (false, false);
+                }
+                app.video.last_display_tick = Some(Instant::now());
+                // This is the PiP window when in PiP. It is leased to this
+                // callback, so a repaint must come back here as a flag.
+                if app.video.in_pip {
+                    app.video.pip_tick_repaint = Some(false);
+                }
+                app.video_frame_tick(cx);
+                let refresh_here = app.video.pip_tick_repaint.take() == Some(true);
+                let again = app.video.ticker_active && app.presents_video(window);
+                if !again {
+                    app.video.frame_loop_window = None;
+                }
+                (again, refresh_here)
+            })
+            .unwrap_or((false, false));
+        if refresh_here {
+            window.refresh();
+        }
+        if again {
+            schedule_video_frame(window, app);
+        }
+    });
 }
 
 impl LuminaApp {
@@ -326,13 +379,13 @@ impl LuminaApp {
         }
     }
 
-    /// Starts the frame ticker only when it is not already running.
+    /// Starts frame ticks only when they are not already running.
     ///
-    /// The paused post-seek refresh arms a deadline on every coalesced seek, so
-    /// restarting the thread each time would churn. `ticker_active` is the
-    /// authoritative running flag (cleared by `stop_video_ticker`).
+    /// The paused post-seek refresh arms a deadline on every coalesced seek;
+    /// restarting each time would queue a redundant first tick. `ticker_active`
+    /// is the authoritative flag (cleared by `stop_video_ticker`).
     fn ensure_video_ticker(&mut self) {
-        if self.video.ticker_active.is_none() {
+        if !self.video.ticker_active {
             self.start_video_ticker();
         }
     }
@@ -352,40 +405,79 @@ impl LuminaApp {
         self.ensure_video_ticker();
     }
 
+    /// Starts frame ticks. The window presenting the video runs them on its
+    /// display frames (see [`Self::arm_video_frame_loop`]); this first tick
+    /// goes through the UI channel, whose handler repaints that window so
+    /// its render arms the loop and starts the fallback tick. So callers
+    /// need no window, but must start ticks here, not by setting the flag.
     pub fn start_video_ticker(&mut self) {
-        self.stop_video_ticker();
-        let active = Arc::new(AtomicBool::new(true));
-        self.video.ticker_active = Some(active.clone());
-        let frame_pending = self.video.frame_pending.clone();
-        frame_pending.store(false, Ordering::Release);
-        let ui_tx = self.ui_tx.clone();
-        // Detached: it exits once `active` clears or the UI channel closes.
-        let spawned = std::thread::Builder::new()
-            .name("lumina-video-ticker".to_string())
-            .spawn(move || {
-                while active.load(Ordering::Relaxed) {
-                    std::thread::sleep(std::time::Duration::from_millis(16));
-                    if !active.load(Ordering::Relaxed) {
-                        break;
-                    }
-                    // Backpressure: drop tick if previous frame has not yet been processed by the UI thread
-                    if frame_pending
-                        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Relaxed)
-                        .is_ok()
-                        && ui_tx.send_blocking(UiMessage::VideoFrameTick).is_err()
-                    {
-                        break;
-                    }
-                }
-            });
-        if let Err(err) = spawned {
-            log::warn!("video frame ticker did not start: {err}");
+        self.video.ticker_active = true;
+        // A stamp from an earlier run must not hold off the fallback.
+        self.video.last_display_tick = None;
+        // Unbounded, so this never blocks; a closed receiver means the app
+        // is gone.
+        let _ = self.ui_tx.try_send(UiMessage::VideoFrameTick);
+    }
+
+    /// Keeps a slow timer ticking while ticks are needed, for the times the
+    /// presenting window is hidden and gets no display frames. It does
+    /// nothing while the display-frame loop is ticking.
+    pub(crate) fn ensure_fallback_tick(&mut self, cx: &mut Context<Self>) {
+        if self.video.fallback_tick.is_some() {
+            return;
         }
+        self.video.fallback_tick = Some(cx.spawn(async move |this, cx| loop {
+            cx.background_executor().timer(FALLBACK_TICK).await;
+            let go = this
+                .update(cx, |app, cx| {
+                    if !app.video.ticker_active {
+                        app.video.fallback_tick = None;
+                        return false;
+                    }
+                    let stalled = app
+                        .video
+                        .last_display_tick
+                        .is_none_or(|at| at.elapsed() >= FALLBACK_TICK);
+                    if stalled {
+                        app.video_frame_tick(cx);
+                    }
+                    true
+                })
+                .unwrap_or(false);
+            if !go {
+                break;
+            }
+        }));
     }
 
     pub fn stop_video_ticker(&mut self) {
-        if let Some(active) = self.video.ticker_active.take() {
-            active.store(false, Ordering::Relaxed);
+        // A scheduled display-frame tick sees this and does not reschedule.
+        self.video.ticker_active = false;
+    }
+
+    /// True when `window` is where the video shows: the PiP window while in
+    /// PiP, otherwise the main window.
+    fn presents_video(&self, window: &Window) -> bool {
+        let is_pip_window = self
+            .floating_pip_window
+            .is_some_and(|pip| pip.window_id() == window.window_handle().window_id());
+        is_pip_window == self.video.in_pip
+    }
+
+    /// Schedules the frame tick on `window`'s next display frame while
+    /// ticks are needed and the window presents the video. Both windows'
+    /// renders call it. A tick polled from a timer thread instead drifted
+    /// against the display and held frames for one or three refreshes.
+    pub(crate) fn arm_video_frame_loop(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let id = window.window_handle().window_id();
+        if self.video.ticker_active
+            && self.video.frame_loop_window != Some(id)
+            && self.presents_video(window)
+        {
+            // Keyed by window, not a flag: closing PiP drops its pending
+            // callback, which would otherwise leave the loop marked armed.
+            self.video.frame_loop_window = Some(id);
+            schedule_video_frame(window, cx.entity().downgrade());
         }
     }
 
