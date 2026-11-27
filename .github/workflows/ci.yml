@@ -235,10 +235,12 @@ jobs:
             scripts/release_gates.sh \
             scripts/publish_policy.sh \
             scripts/record_gate.sh \
+            scripts/merge_gates.sh \
             scripts/verify_macos_release.sh \
             scripts/tests/version_test.sh \
             scripts/tests/release_gates_test.sh \
-            scripts/tests/signing_test.sh
+            scripts/tests/signing_test.sh \
+            scripts/tests/merge_gates_test.sh
 
       - name: version script tests
         run: ./scripts/tests/version_test.sh
@@ -248,3 +250,6 @@ jobs:
 
       - name: signing helper tests
         run: ./scripts/tests/signing_test.sh
+
+      - name: merge and verdict tests
+        run: ./scripts/tests/merge_gates_test.sh

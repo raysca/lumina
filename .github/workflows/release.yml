@@ -9,8 +9,8 @@ on:
         description: "Build and run the gates, but create no tag or release"
         type: boolean
         default: false
-      publish_draft:
-        description: "Publish the existing draft release for this tag unchanged"
+      publish_unsupported_preview:
+        description: "Override: publish this draft as a PRE-RELEASE (never stable). Needs the release-override environment approval"
         type: boolean
         default: false
       ref:
@@ -343,13 +343,29 @@ jobs:
           name: lumina-linux-amd64
           path: dist/linux
 
-      # The gates travel through each job; take the latest copy, which carries
-      # macos_signed and linux_signed, then add manifest_signed.
-      - name: Download the latest gates
+      # The gates travel through each build job; the macOS and Linux jobs each
+      # upload their own copy with the signing gate they recorded. Merge both,
+      # or one platform's signing result is lost before the publish decision.
+      - name: Download the preflight gates
+        uses: actions/download-artifact@v4
+        with:
+          name: release-gates-macos
+          path: gates/macos
+
+      - name: Download the Linux gates
         uses: actions/download-artifact@v4
         with:
           name: release-gates-linux
-          path: .
+          path: gates/linux
+
+      # The macOS artifact carries the preflight gates plus macos_signed /
+      # macos_notarized, so it is the base; the Linux copy adds linux_signed.
+      # Both were derived from the same preflight output, so merging is safe.
+      - name: Merge the gates
+        run: |
+          set -euo pipefail
+          ./scripts/merge_gates.sh release-gates.json \
+            gates/macos/release-gates.json gates/linux/release-gates.json
 
       - name: Assemble and sign the manifest
         if: "env.HAS_UPDATE_SIGNING_KEY == 'true' && !inputs.dry_run"
@@ -437,6 +453,11 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: write
+      # The manual override publishes a draft the policy would keep draft; it
+      # needs a human approver. Configure `release-override` under Settings >
+      # Environments with required reviewers. The dry-run and normal publish
+      # paths do not need it.
+    environment: ${{ inputs.publish_unsupported_preview && 'release-override' || '' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -475,8 +496,14 @@ jobs:
         id: verdict
         run: |
           set -euo pipefail
-          if [[ "${{ inputs.publish_draft }}" == "true" ]]; then
-            echo "verdict=publish-draft" >> "$GITHUB_OUTPUT"
+          # The manual override may only ever publish a preview: it can lift a
+          # draft, never make a non-notarized build a normal stable release.
+          if [[ "${{ inputs.publish_unsupported_preview }}" == "true" ]]; then
+            if [[ "$(jq -r '.gates.macos_notarized' release-gates.json)" == "true" ]]; then
+              echo "error: publish_unsupported_preview is for a non-notarized preview; a notarized build publishes itself" >&2
+              exit 1
+            fi
+            echo "verdict=publish-prerelease" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           verdict="$(./scripts/publish_policy.sh release-gates.json || true)"
@@ -538,8 +565,11 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.tag.outputs.name }}
+          # Only `publish` is a normal, stable release. A degraded build stays a
+          # draft; the manual override publishes a draft as a pre-release, never
+          # as stable.
           draft: ${{ steps.verdict.outputs.verdict == 'draft' || steps.verdict.outputs.verdict == 'draft-prerelease' }}
-          prerelease: ${{ steps.verdict.outputs.verdict == 'draft-prerelease' }}
+          prerelease: ${{ steps.verdict.outputs.verdict == 'draft-prerelease' || steps.verdict.outputs.verdict == 'publish-prerelease' }}
           body_path: release-notes.md
           files: release/*
         env:

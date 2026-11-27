@@ -90,8 +90,11 @@
     `publishable`, create a non-draft, non-pre-release release with the artifact
     set and notes naming version + commit SHA; otherwise create/keep a draft and
     set `prerelease: true` when the macOS build is ad-hoc or signed-only.
-  - Support `workflow_dispatch` `publish_draft: true` to publish an existing
-    draft unchanged, and `dry_run: true` to upload a summary artifact and stop.
+  - Support `workflow_dispatch` `publish_unsupported_preview: true` to publish a
+    non-notarized draft as a **pre-release only** (behind the `release-override`
+    environment), and `dry_run: true` to upload a summary artifact and stop.
+  - Merge the macOS and Linux gate artifacts (`scripts/merge_gates.sh`) before
+    the verdict, so no platform's signing result is lost.
   - _Requirements: 1.6, 4.2, 5.3, 6.1, 6.2, 6.3, 6.4, 6.5, 7.1_
 
 - [x] 11. Add job summaries and the dry-run path

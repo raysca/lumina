@@ -245,7 +245,7 @@ the run page.
 
 ```bash
 gh workflow run release.yml -f dry_run=true -f ref=<branch>   # build + gates, no tag or release
-gh workflow run release.yml -f publish_draft=true              # publish an existing draft unchanged
+gh workflow run release.yml -f publish_unsupported_preview=true   # publish a non-notarized draft as a PRE-RELEASE
 ```
 
 The dry run uploads a `release-dry-run` artifact with the gate results and the
@@ -257,9 +257,13 @@ release notes it would write. Use it on a branch before tagging.
   `git tag -f` and force-push it, or correct the version) and re-run the tag.
 - **The build failed**: re-run the failed job on the run page, or push a fixed
   tag.
-- **A draft needs publishing by hand**: `gh workflow run release.yml -f
-  publish_draft=true`, after reviewing the draft. Only a fully signed draft is
-  a normal release; an ad-hoc one is a preview (below).
+- **A draft needs publishing by hand**: publishing a *non-notarized* draft as a
+  preview is a manual override: `gh workflow run release.yml -f
+  publish_unsupported_preview=true`. It requires approval of the
+  `release-override` environment, publishes the draft as a **pre-release**
+  (never as a stable release), and refuses a notarized build, which publishes
+  itself. A fully signed draft normally never exists; if it does, re-run the
+  tag so the policy publishes it.
 - **A published release is wrong**: never force-move a published tag to ship
   different bits — the `tag_is_new` gate refuses it. Cut a new patch version
   instead.

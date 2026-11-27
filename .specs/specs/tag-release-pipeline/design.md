@@ -204,8 +204,8 @@ when the key is missing **only in the auto-publish lane**; otherwise it records
 
 ### 7. `publish` job
 
-The only job that creates or publishes a GitHub release. Reads
-`release-gates.json` and applies:
+The only job that creates or publishes a GitHub release. It reads
+`release-gates-final` and applies:
 
 ```
 publishable = on_main && ci_green && version_match && tag_plain_semver && tag_is_new
@@ -216,8 +216,20 @@ publishable = on_main && ci_green && version_match && tag_plain_semver && tag_is
   artifact set, release notes including version + commit SHA.
 - otherwise → create/keep a **draft**, and set `prerelease: true` when the
   macOS build is ad-hoc or signed-only, matching `RELEASING.md`'s preview rules.
-- `workflow_dispatch` with `publish_draft: true` publishes an existing draft
-  unchanged (manual path preserved).
+- The manual override (`publish_unsupported_preview`) can only publish a
+  **non-notarized** draft, and only as a **pre-release** — never as a stable
+  release — behind the `release-override` environment's required reviewers. It
+  refuses a notarized build (that publishes itself).
+
+### 7a. Gate artifact merging
+
+Each build job uploads its own gates copy (`release-gates-macos`,
+`release-gates-linux`). `manifest` merges both with `scripts/merge_gates.sh`
+before recording `manifest_signed`, and `publish` reads the merged
+`release-gates-final`. Taking one platform's copy alone would drop the other
+platform's signing result — a macOS notarization lost in favour of the Linux
+copy would mis-classify a valid release as a draft, and an ad-hoc preview as an
+ordinary draft. The merge keeps `true` for any gate and unions `skipped`.
 
 ### 8. Dry run
 
