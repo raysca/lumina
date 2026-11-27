@@ -93,6 +93,37 @@ fn import_dialog_flow() {
     drop(view);
 }
 
+/// Regression: the overlay copies the dialog every frame for its exit fade,
+/// and that deep-copied the whole plan (about 600k allocations a repaint
+/// for 50k files). Frames must share the plan, and confirming still
+/// copies every file.
+#[core::prelude::v1::test]
+fn repaints_share_the_import_plan_instead_of_copying_it() {
+    let (library, engine) = seed_library("import_shared_plan", 1);
+    let source = source_folder("shared_plan", 2);
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, engine);
+    focus_app(vcx, &view);
+    view.update(vcx, |app, cx| app.begin_import(vec![source.clone()], cx));
+    render_ui(vcx);
+    render_ui(vcx);
+    view.update(vcx, |app, _| match &app.import.dialog {
+        Some(ImportDialog::Ready(plan)) => assert!(
+            std::sync::Arc::strong_count(plan) > 1,
+            "the overlay's per-frame copy must share the plan, not duplicate it"
+        ),
+        _ => panic!("planning finishes with a plan"),
+    });
+    keystrokes(vcx, "enter");
+    vcx.run_until_parked();
+    assert_eq!(
+        imported_files(&library),
+        2,
+        "confirming copies every file of the shared plan"
+    );
+    drop(view);
+}
+
 #[core::prelude::v1::test]
 fn import_dialog_backdrop_and_cancel_close() {
     let (library, engine) = seed_library("import_close", 1);

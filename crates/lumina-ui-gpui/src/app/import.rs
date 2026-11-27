@@ -23,8 +23,10 @@ pub(crate) enum ImportDialog {
         walk: Option<(usize, usize, usize)>,
         checked: Option<(usize, usize)>,
     },
-    /// Ready to copy; an empty plan offers only OK.
-    Ready(ImportPlan),
+    /// Ready to copy; an empty plan offers only OK. Shared, because the
+    /// overlay copies the dialog every frame for its exit fade, and a plan
+    /// can list tens of thousands of files.
+    Ready(Arc<ImportPlan>),
 }
 
 /// A short ETA for the banner, from the remaining seconds.
@@ -371,7 +373,7 @@ impl LuminaApp {
                     return;
                 }
                 match result {
-                    Ok(plan) => app.import.dialog = Some(ImportDialog::Ready(plan)),
+                    Ok(plan) => app.import.dialog = Some(ImportDialog::Ready(Arc::new(plan))),
                     Err(err) => {
                         app.import.dialog = None;
                         app.set_error(format!("Could not read the files to import: {err:#}"), cx);
@@ -418,7 +420,9 @@ impl LuminaApp {
         let mine = cancel.clone();
         let task = cx
             .background_executor()
-            .spawn(async move { engine.run_import(plan, &cancel) });
+            // The fading dialog still shares the plan for its exit fade, so
+            // this usually copies it once, here, off the UI thread.
+            .spawn(async move { engine.run_import(Arc::unwrap_or_clone(plan), &cancel) });
         cx.spawn(async move |this, cx| {
             let report = task.await;
             let _ = this.update(cx, |app, cx| {
