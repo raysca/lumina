@@ -419,14 +419,25 @@ type Job = Box<dyn FnOnce() + Send>;
 pub struct DecoderPipeline {
     pool: Arc<ThreadPool>,
     viewer: Arc<ThreadPool>,
+    /// Dedicated small pool for video poster frames so concurrent
+    /// AVAssetImageGenerator sessions never saturate VideoToolbox XPC (which
+    /// stalls AVPlayer playback) or starve photo decodes on `pool`.
+    video_pool: Arc<ThreadPool>,
     /// Grid jobs, newest last. Each `spawn_newest_first` puts one runner on
     /// the pool, and each runner takes the newest job, so every job runs.
     newest: Arc<parking_lot::Mutex<Vec<Job>>>,
+    newest_video: Arc<parking_lot::Mutex<Vec<Job>>>,
 }
 
 /// Threads for the viewer lane: one frame is shown at a time, a second
 /// covers a compare pair or the frame after a step.
 const VIEWER_THREADS: usize = 2;
+/// Bounded concurrent video thumbnail decodes to avoid saturating macOS
+/// VideoToolbox XPC / starving active AVPlayer playback.
+pub(crate) const VIDEO_THUMB_THREADS: usize = 2;
+/// Per-video thumbnail timeout so a broken MP4 fails fast without holding
+/// a video worker for 10 s.
+const VIDEO_THUMB_TIMEOUT: Duration = Duration::from_secs(5);
 
 impl DecoderPipeline {
     pub fn new(num_threads: usize) -> Result<Self> {
@@ -447,11 +458,17 @@ impl DecoderPipeline {
             .num_threads(VIEWER_THREADS)
             .thread_name(|i| format!("lumina-viewer-decode-{}", i))
             .build()?;
+        let video_pool = ThreadPoolBuilder::new()
+            .num_threads(VIDEO_THUMB_THREADS)
+            .thread_name(|i| format!("lumina-video-thumb-{}", i))
+            .build()?;
 
         Ok(Self {
             pool: Arc::new(pool),
             viewer: Arc::new(viewer),
+            video_pool: Arc::new(video_pool),
             newest: Arc::default(),
+            newest_video: Arc::default(),
         })
     }
 
@@ -460,6 +477,13 @@ impl DecoderPipeline {
         F: FnOnce() + Send + 'static,
     {
         self.pool.spawn(task);
+    }
+
+    pub fn spawn_video<F>(&self, task: F)
+    where
+        F: FnOnce() + Send + 'static,
+    {
+        self.video_pool.spawn(task);
     }
 
     /// Queues `task` ahead of every grid job still waiting.
@@ -471,6 +495,21 @@ impl DecoderPipeline {
         let newest = self.newest.clone();
         self.pool.spawn(move || {
             // Bind first: the lock must be released before the job runs.
+            let job = newest.lock().pop();
+            if let Some(job) = job {
+                job();
+            }
+        });
+    }
+
+    /// Queues a video thumbnail decode newest-first on the bounded video pool.
+    pub fn spawn_video_newest_first<F>(&self, task: F)
+    where
+        F: FnOnce() + Send + 'static,
+    {
+        self.newest_video.lock().push(Box::new(task));
+        let newest = self.newest_video.clone();
+        self.video_pool.spawn(move || {
             let job = newest.lock().pop();
             if let Some(job) = job {
                 job();
@@ -727,7 +766,7 @@ impl DecoderPipeline {
 
     /// A video's thumbnail: a frame decoded in process by AVFoundation.
     pub fn decode_video(id: MediaId, path: &Path, target_size: u32) -> Result<DecodedFrame> {
-        crate::video_frame::decode(id, path, target_size, NATIVE_TOOL_TIMEOUT)
+        crate::video_frame::decode(id, path, target_size, VIDEO_THUMB_TIMEOUT)
     }
 
     /// QuickLook's thumbnail of `path`, for RAW files ImageIO cannot read.

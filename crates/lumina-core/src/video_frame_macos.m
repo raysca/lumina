@@ -48,20 +48,71 @@ static uint8_t *lumina_bgra(CGImageRef image, int *out_width, int *out_height) {
     return data;
 }
 
+// Helper that runs `generateCGImagesAsynchronouslyForTimes:` and waits up to
+// `timeout_seconds`, recording the last `NSError` description if provided.
+static int lumina_grab_frames(AVAssetImageGenerator *generator, NSArray<NSValue *> *times,
+                              LuminaFrameGrab *grab, double timeout_seconds,
+                              NSString **out_err_desc, BOOL *out_timed_out) {
+    dispatch_semaphore_t done = dispatch_semaphore_create(0);
+    __block NSString *lastError = nil;
+    NSLock *errLock = [NSLock new];
+    [generator generateCGImagesAsynchronouslyForTimes:times
+                                    completionHandler:^(CMTime requested, CGImageRef image,
+                                                        CMTime actual,
+                                                        AVAssetImageGeneratorResult result,
+                                                        NSError *error) {
+                                        (void)actual;
+                                        if (result == AVAssetImageGeneratorSucceeded && image) {
+                                            int slot = CMTimeCompare(requested, kCMTimeZero) == 0;
+                                            @synchronized(grab) {
+                                                if (!grab->images[slot]) {
+                                                    grab->images[slot] = CGImageRetain(image);
+                                                }
+                                            }
+                                        } else if (error) {
+                                            [errLock lock];
+                                            if (!lastError) {
+                                                lastError = error.localizedDescription;
+                                            }
+                                            [errLock unlock];
+                                        }
+                                        dispatch_semaphore_signal(done);
+                                    }];
+
+    dispatch_time_t deadline =
+        dispatch_time(DISPATCH_TIME_NOW, (int64_t)(timeout_seconds * NSEC_PER_SEC));
+    for (NSUInteger i = 0; i < times.count; i++) {
+        if (dispatch_semaphore_wait(done, deadline) != 0) {
+            [generator cancelAllCGImageGeneration];
+            if (out_timed_out) *out_timed_out = YES;
+            return 0;
+        }
+    }
+    if (out_err_desc) {
+        [errLock lock];
+        *out_err_desc = lastError;
+        [errLock unlock];
+    }
+    return 1;
+}
+
 // Decodes a frame of the video at `path` (UTF-8), fitted inside
 // max_size x max_size with the track's rotation applied, as BGRA8. Prefers
-// the frame near 1 s (past a fade from black) over the first one. Gives up
-// after timeout_seconds. Returns 1 and a malloc'd buffer of
-// width * height * 4 bytes in *out_data (free with lumina_video_frame_free),
-// or 0.
+// the frame near 1 s (past a fade from black) over the first one, falling back
+// to any keyframe near 0 s if needed. Gives up after timeout_seconds.
+// Returns 1 and a malloc'd buffer of width * height * 4 bytes in *out_data
+// (free with lumina_video_frame_free), or 0 (writing a diagnostic to out_error).
 int lumina_video_frame(const char *path, int max_size, double timeout_seconds,
-                       int *out_width, int *out_height, uint8_t **out_data) {
+                       int *out_width, int *out_height, uint8_t **out_data,
+                       char *out_error, int error_len) {
     @autoreleasepool {
         NSString *file = path ? [NSString stringWithUTF8String:path] : nil;
         if (!file || max_size <= 0) {
+            if (out_error && error_len > 0) snprintf(out_error, error_len, "invalid arguments");
             return 0;
         }
-        AVURLAsset *asset = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:file] options:nil];
+        NSDictionary *opts = @{AVURLAssetPreferPreciseDurationAndTimingKey: @NO};
+        AVURLAsset *asset = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:file] options:opts];
         AVAssetImageGenerator *generator =
             [AVAssetImageGenerator assetImageGeneratorWithAsset:asset];
         generator.appliesPreferredTrackTransform = YES;
@@ -69,40 +120,16 @@ int lumina_video_frame(const char *path, int max_size, double timeout_seconds,
         // Unlimited tolerance could snap the 1 s request back to a keyframe
         // at 0, the black frame it means to skip.
         generator.requestedTimeToleranceBefore = CMTimeMakeWithSeconds(0.5, 600);
+        generator.requestedTimeToleranceAfter = CMTimeMakeWithSeconds(0.5, 600);
 
         LuminaFrameGrab *grab = [LuminaFrameGrab new];
-        dispatch_semaphore_t done = dispatch_semaphore_create(0);
         NSArray<NSValue *> *times = @[
             [NSValue valueWithCMTime:CMTimeMakeWithSeconds(1.0, 600)],
             [NSValue valueWithCMTime:kCMTimeZero],
         ];
-        [generator generateCGImagesAsynchronouslyForTimes:times
-                                        completionHandler:^(CMTime requested, CGImageRef image,
-                                                            CMTime actual,
-                                                            AVAssetImageGeneratorResult result,
-                                                            NSError *error) {
-                                            (void)actual;
-                                            (void)error;
-                                            if (result == AVAssetImageGeneratorSucceeded && image) {
-                                                int slot = CMTimeCompare(requested, kCMTimeZero) == 0;
-                                                @synchronized(grab) {
-                                                    grab->images[slot] = CGImageRetain(image);
-                                                }
-                                            }
-                                            dispatch_semaphore_signal(done);
-                                        }];
-
-        // `generator` must outlive the generation; it does, since it lives
-        // until this function returns and we wait for both callbacks (or
-        // cancel) first.
-        dispatch_time_t deadline =
-            dispatch_time(DISPATCH_TIME_NOW, (int64_t)(timeout_seconds * NSEC_PER_SEC));
-        for (NSUInteger i = 0; i < times.count; i++) {
-            if (dispatch_semaphore_wait(done, deadline) != 0) {
-                [generator cancelAllCGImageGeneration];
-                return 0;
-            }
-        }
+        NSString *errDesc = nil;
+        BOOL timedOut = NO;
+        lumina_grab_frames(generator, times, grab, timeout_seconds, &errDesc, &timedOut);
 
         CGImageRef image = NULL;
         @synchronized(grab) {
@@ -111,7 +138,32 @@ int lumina_video_frame(const char *path, int max_size, double timeout_seconds,
                 CGImageRetain(image);
             }
         }
+
+        // Fallback for short, VFR, or unusual-keyframe MP4s: snap to any keyframe near 0 s.
+        if (!image && !timedOut) {
+            generator.requestedTimeToleranceBefore = kCMTimePositiveInfinity;
+            generator.requestedTimeToleranceAfter = kCMTimePositiveInfinity;
+            NSArray<NSValue *> *zeroOnly = @[[NSValue valueWithCMTime:kCMTimeZero]];
+            double fallbackTimeout = timeout_seconds < 2.0 ? timeout_seconds : 2.0;
+            lumina_grab_frames(generator, zeroOnly, grab, fallbackTimeout, &errDesc, &timedOut);
+            @synchronized(grab) {
+                image = grab->images[0] ? grab->images[0] : grab->images[1];
+                if (image) {
+                    CGImageRetain(image);
+                }
+            }
+        }
+
         if (!image) {
+            if (out_error && error_len > 0) {
+                if (timedOut) {
+                    snprintf(out_error, error_len, "timed out after %.1fs", timeout_seconds);
+                } else if (errDesc) {
+                    snprintf(out_error, error_len, "%s", [errDesc UTF8String]);
+                } else {
+                    snprintf(out_error, error_len, "no frame produced");
+                }
+            }
             return 0;
         }
 
@@ -119,6 +171,7 @@ int lumina_video_frame(const char *path, int max_size, double timeout_seconds,
         uint8_t *data = lumina_bgra(image, &width, &height);
         CGImageRelease(image);
         if (!data) {
+            if (out_error && error_len > 0) snprintf(out_error, error_len, "bitmap conversion failed");
             return 0;
         }
         *out_width = width;

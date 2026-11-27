@@ -398,3 +398,73 @@ fn a_grid_tile_no_longer_wanted_is_skipped_not_decoded() {
     );
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// A video tile already in the disk cache is only a file read: it must not
+/// queue behind the bounded video lane's slow decodes.
+#[test]
+fn cached_video_tiles_skip_a_busy_video_lane() {
+    let dir = temp_library("cached_video_tile");
+    let (engine, _events) =
+        LuminaEngine::open_with_paths(dir.clone(), dir.join("catalog.db"), Some(dir.join("cache")))
+            .expect("engine must open");
+    let mut video = crate::catalog::tests_support::video_item("/elsewhere/clip.mov");
+    video.width = 64;
+    video.height = 36;
+    let video = engine
+        .catalog
+        .insert_or_update_batch(&[video])
+        .expect("insert must succeed")
+        .remove(0);
+    let plan = ThumbnailPlan::new(&engine.catalog, &video, 320);
+    let cached = DecodedFrame {
+        id: video.id,
+        width: 2,
+        height: 2,
+        format: PixelFormat::Rgba8,
+        data: vec![128; 16],
+    };
+    engine
+        .cache
+        .put_cached(
+            &video.path,
+            video.file_size,
+            video.mtime_epoch_ms,
+            plan.decode_size,
+            &cached,
+        )
+        .expect("cache write must succeed");
+
+    // Every video worker is busy (a stuck file, a slow disk).
+    let (release_tx, release_rx) = mpsc::channel::<()>();
+    let release_rx = std::sync::Arc::new(parking_lot::Mutex::new(release_rx));
+    for _ in 0..crate::decoder::VIDEO_THUMB_THREADS {
+        let release_rx = release_rx.clone();
+        engine.decoder.spawn_video(move || {
+            let _ = release_rx.lock().recv();
+        });
+    }
+
+    let (tx, rx) = mpsc::channel();
+    engine.request_grid_thumbnail(
+        video.clone(),
+        320,
+        || true,
+        || {},
+        move |frame| {
+            let _ = tx.send(frame);
+        },
+    );
+    let answer = rx.recv_timeout(std::time::Duration::from_secs(5));
+    for _ in 0..crate::decoder::VIDEO_THUMB_THREADS {
+        let _ = release_tx.send(());
+    }
+    let frame = answer
+        .expect("a cached video tile must not wait for the busy video lane")
+        .expect("the cached frame is returned");
+    assert_eq!(
+        (frame.width, frame.height),
+        (2, 2),
+        "the cached frame is used"
+    );
+    let _ = fs::remove_dir_all(dir);
+}
