@@ -175,7 +175,11 @@ fn thumbnail_callback_marks_and_messages_on_none() {
         !failures.lock().contains(&other),
         "a frame never marks failed"
     );
-    assert!(!in_flight.lock().contains(&other));
+    assert!(
+        in_flight.lock().contains(&other),
+        "a frame keeps its claim until the UI installs the texture: released \
+         here, a frame drawn before that queues the same decode again"
+    );
     assert!(
         matches!(rx.try_recv(), Ok(UiMessage::ThumbnailLoaded { id: got, .. }) if got == other),
         "a frame is sent as ThumbnailLoaded"

@@ -16,7 +16,7 @@ pub struct LibraryDeleteState {
 
 /// Two spellings of one folder (a symlink, `/var` and `/private/var`) are one
 /// library, as [`crate::app::recents::push_recent`] already treats them.
-fn same_library(a: &Path, b: &Path) -> bool {
+pub(crate) fn same_library(a: &Path, b: &Path) -> bool {
     let canonical = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
     canonical(a) == canonical(b)
 }
@@ -137,11 +137,13 @@ impl LuminaApp {
             None
         };
 
+        let retired = self.take_retired_receivers(&path);
         let task = cx.background_executor().spawn(async move {
             // The engine may still be held by a task that is shutting down
-            // (a download, a decode). Joining here, off the UI thread, both
-            // waits for it and keeps the catalog open until it is gone.
-            if let Some(handle) = join {
+            // (a download, a decode), or an engine switched away from may be
+            // finishing work. Joining here, off the UI thread, both waits for
+            // it and keeps the catalog open until it is gone.
+            for handle in join.into_iter().chain(retired) {
                 let _ = handle.join();
             }
             library::remove_library_at(&catalog_db, &cache_root)

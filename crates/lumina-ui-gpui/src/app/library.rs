@@ -118,9 +118,17 @@ impl LuminaApp {
         let ticket = self.welcome.retry_generation;
         self.welcome.opening = Some((ticket, path.clone()));
         cx.notify();
+        let retired = self.take_retired_receivers(&path);
         let task = cx.background_executor().spawn({
             let path = path.clone();
-            async move { open_engine(&path) }
+            async move {
+                // The library's previous engine may still be finishing work:
+                // wait for it, so two engines never share one catalog.
+                for handle in retired {
+                    let _ = handle.join();
+                }
+                open_engine(&path)
+            }
         });
         cx.spawn(async move |this, cx| {
             let opened = task.await;
@@ -149,6 +157,21 @@ impl LuminaApp {
             });
         })
         .detach();
+    }
+
+    /// Takes the event readers of earlier engines on the library at `path`
+    /// (dropping finished ones for every library) for the caller to join.
+    pub(crate) fn take_retired_receivers(
+        &mut self,
+        path: &Path,
+    ) -> Vec<std::thread::JoinHandle<()>> {
+        self.retired_receivers
+            .retain(|(_, handle)| !handle.is_finished());
+        let (same, others) = std::mem::take(&mut self.retired_receivers)
+            .into_iter()
+            .partition(|(root, _)| crate::app::library_delete::same_library(root, path));
+        self.retired_receivers = others;
+        same.into_iter().map(|(_, handle)| handle).collect()
     }
 
     /// True when an open of `path` must not start: the same folder is
@@ -206,6 +229,10 @@ impl LuminaApp {
         self.downloads
             .reset(Some(crate::app::downloads::real_job(engine.clone())));
         self.network_import.inspect = Some(crate::app::network_import::real_inspect());
+        let old_root = self
+            .grid_state
+            .as_ref()
+            .map(|state| state.engine.library_root().to_path_buf());
         let grid_state =
             GridState::with_resume_positions(engine, self.config.resume_positions.clone());
         if let Some(old) = self.grid_state.replace(grid_state) {
@@ -217,9 +244,13 @@ impl LuminaApp {
         self.load_downloads(cx);
         self.reset_library_state(cx);
 
-        // Drop and join the previous event-receiver thread to prevent orphaned threads.
-        if let Some(handle) = self.event_receiver_thread.take() {
-            let _ = handle.join();
+        // Never join the previous event-receiver thread here: it runs until
+        // every holder of the old engine (an import mid-copy, a duplicate
+        // scan) lets go, which would freeze the window. The generation below
+        // keeps its last events out; reopening or deleting that library
+        // joins it first, off the UI thread.
+        if let (Some(handle), Some(root)) = (self.event_receiver_thread.take(), old_root) {
+            self.retired_receivers.push((root, handle));
         }
 
         // The old library's cancelled scan still queues events (a final

@@ -255,7 +255,7 @@ impl Catalog {
     /// Every album with its count of active (not trashed, not hidden)
     /// members, oldest album first, in one query for the sidebar refresh.
     pub fn list_albums_with_counts(&self) -> Result<Vec<(Album, usize)>> {
-        let conn = self.conn.lock();
+        let conn = self.conn.read();
         let mut stmt = conn.prepare_cached(
             r#"
             SELECT a.id, a.title, a.created_at_epoch_ms, a.pinned, a.cover_media_id, COUNT(m.id)

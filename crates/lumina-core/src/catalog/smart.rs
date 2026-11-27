@@ -152,7 +152,7 @@ impl Catalog {
     }
 
     pub fn list_smart_albums(&self) -> Result<Vec<SmartAlbum>> {
-        let conn = self.conn.lock();
+        let conn = self.conn.read();
         let mut stmt = conn.prepare_cached(
             r#"
             SELECT id, title, icon_name, match_mode, rules_json, created_at_epoch_ms, pinned

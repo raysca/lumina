@@ -174,7 +174,7 @@ impl Catalog {
     }
 
     pub fn get_captions_map(&self) -> Result<HashMap<MediaId, String>> {
-        let conn = self.conn.lock();
+        let conn = self.conn.read();
         let mut stmt = conn.prepare_cached("SELECT media_id, caption FROM media_captions;")?;
         let rows = stmt.query_map([], |row| {
             let id: i64 = row.get(0)?;

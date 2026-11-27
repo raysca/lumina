@@ -412,7 +412,7 @@ impl Catalog {
 
     /// Ids of rows whose file is missing.
     pub fn get_missing_ids(&self) -> Result<HashSet<MediaId>> {
-        let conn = self.conn.lock();
+        let conn = self.conn.read();
         let mut stmt = conn.prepare_cached(
             "SELECT media_id FROM media_file_state WHERE missing_since_epoch_ms IS NOT NULL;",
         )?;

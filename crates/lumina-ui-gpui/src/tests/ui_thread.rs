@@ -652,3 +652,107 @@ fn restoring_waits_for_a_running_empty_trash() {
     }
     drop(dir);
 }
+
+/// Work still holding the old library's engine (an import copying a large
+/// file, a duplicate scan) must not freeze the switch to another library.
+#[core::prelude::v1::test]
+fn switching_library_never_waits_for_the_old_engine() {
+    let (start_dir, start) = seed_library("ui_thread_switch_start", 1);
+    let (old_dir, old) = seed_library("ui_thread_switch_old", 1);
+    let (new_dir, new) = seed_library("ui_thread_switch_new", 1);
+    drop((old, new));
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, start);
+    let old_engine = view.update(vcx, |app, cx| {
+        crate::tests::helpers::install_library(app, old_dir.0.clone(), cx);
+        app.grid_state
+            .as_ref()
+            .expect("old library open")
+            .engine
+            .clone()
+    });
+    // A background task keeps the old engine for HOLD, then lets it go.
+    let holder = std::thread::spawn(move || {
+        std::thread::sleep(HOLD);
+        drop(old_engine);
+    });
+
+    let started = std::time::Instant::now();
+    view.update(vcx, |app, cx| {
+        crate::tests::helpers::install_library(app, new_dir.0.clone(), cx);
+    });
+    assert!(
+        started.elapsed() < HOLD,
+        "opening another library waited for work holding the old engine"
+    );
+    holder.join().expect("the holder thread finishes");
+    drop((start_dir, view));
+}
+
+/// User actions refresh the sidebar on the UI thread so it matches at once;
+/// every read in that refresh goes through the read pool, so a scan or
+/// import holding the writer never stalls a rating, tag or undo on it.
+#[core::prelude::v1::test]
+fn the_sidebar_refresh_never_waits_on_the_catalog_lock() {
+    let (_dir, engine) = seed_library("ui_thread_sidebar_refresh", 6);
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, engine.clone());
+    render_ui(vcx);
+
+    // The refresh reads the catalog (through the read pool), so it makes
+    // catalog calls; the helper fails if it was still stuck when the writer
+    // hold ended.
+    let reads = catalog_locks_while_held(&engine, || {
+        view.update(vcx, |app, _| app.refresh_album_counts());
+    });
+    assert!(reads > 0, "control: the refresh did read the catalog");
+}
+
+/// Reopening a library whose previous engine is still finishing work waits
+/// for that engine (off the UI thread), so two engines never share one
+/// catalog.
+#[core::prelude::v1::test]
+fn reopening_a_library_waits_for_its_previous_engine() {
+    let (start_dir, start) = seed_library("ui_thread_reopen_start", 1);
+    let (old_dir, old) = seed_library("ui_thread_reopen_old", 1);
+    let (new_dir, new) = seed_library("ui_thread_reopen_new", 1);
+    drop((old, new));
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, start);
+    let old_engine = view.update(vcx, |app, cx| {
+        crate::tests::helpers::install_library(app, old_dir.0.clone(), cx);
+        app.grid_state
+            .as_ref()
+            .expect("old library open")
+            .engine
+            .clone()
+    });
+    view.update(vcx, |app, cx| {
+        crate::tests::helpers::install_library(app, new_dir.0.clone(), cx);
+    });
+    let released = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let holder = std::thread::spawn({
+        let released = released.clone();
+        move || {
+            std::thread::sleep(Duration::from_millis(500));
+            drop(old_engine);
+            released.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    });
+
+    view.update(vcx, |app, cx| app.open_library_inner(old_dir.0.clone(), cx));
+    vcx.run_until_parked();
+    view.update(vcx, |app, _| {
+        let open = app.grid_state.as_ref().expect("a library is open");
+        assert!(
+            crate::app::library_delete::same_library(open.engine.library_root(), &old_dir.0),
+            "the library reopened"
+        );
+    });
+    assert!(
+        released.load(std::sync::atomic::Ordering::SeqCst),
+        "the library reopened while its previous engine was still alive"
+    );
+    holder.join().expect("the holder thread finishes");
+    drop((start_dir, view));
+}

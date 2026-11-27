@@ -484,7 +484,7 @@ impl Catalog {
 
     /// Every `(alias, keyword)` pair, ordered by alias.
     pub fn aliases(&self) -> Result<Vec<(String, String)>> {
-        let conn = self.conn.lock();
+        let conn = self.conn.read();
         let mut stmt = conn.prepare_cached("SELECT alias, tag FROM tag_aliases ORDER BY alias;")?;
         let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)

@@ -95,7 +95,7 @@ impl Catalog {
     }
 
     pub fn get_ratings_map(&self) -> Result<HashMap<MediaId, u8>> {
-        let conn = self.conn.lock();
+        let conn = self.conn.read();
         let mut stmt =
             conn.prepare_cached("SELECT id, rating FROM media_items WHERE rating > 0;")?;
         let rows = stmt.query_map([], |row| {
@@ -137,7 +137,7 @@ impl Catalog {
     }
 
     pub fn get_color_labels_map(&self) -> Result<HashMap<MediaId, u8>> {
-        let conn = self.conn.lock();
+        let conn = self.conn.read();
         let mut stmt =
             conn.prepare_cached("SELECT id, color_label FROM media_items WHERE color_label > 0;")?;
         let rows = stmt.query_map([], |row| {

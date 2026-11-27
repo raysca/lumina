@@ -471,7 +471,7 @@ impl LuminaApp {
         self.import.running = None;
         self.import.progress = None;
         self.import.started_at = None;
-        self.refresh_album_counts();
+        self.refresh_album_counts_soon(cx);
         let copied = |key: &str| {
             i18n::t(&i18n::plural_key(key, report.copied))
                 .replace("{n}", &report.copied.to_string())

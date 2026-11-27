@@ -663,6 +663,11 @@ pub struct LuminaApp {
     /// The running slideshow; `None` when there is none.
     pub(crate) slideshow: Option<crate::app::slideshow::SlideshowState>,
     pub(crate) event_receiver_thread: Option<std::thread::JoinHandle<()>>,
+    /// Event readers of libraries switched away from, by library folder.
+    /// Each runs until its engine's last holder lets go; reopening or
+    /// deleting that folder joins them first (off the UI thread), so two
+    /// engines never share one catalog.
+    pub(crate) retired_receivers: Vec<(std::path::PathBuf, std::thread::JoinHandle<()>)>,
     /// Bumped per opened library; see `UiMessage::LibraryEvent`.
     pub(crate) library_generation: u64,
     /// The sidebar count refresh that engine events run off the UI thread.
@@ -906,6 +911,7 @@ impl LuminaApp {
             stacks: Default::default(),
             slideshow: None,
             event_receiver_thread: None,
+            retired_receivers: Vec::new(),
             library_generation: 0,
             count_refresh: Default::default(),
             duplicate_scan: Default::default(),
@@ -1255,12 +1261,14 @@ pub(crate) fn on_thumbnail_result(
     requested_size: u32,
     frame: Option<lumina_core::DecodedFrame>,
 ) {
-    // Mark the failure before releasing the in-flight claim, so a render in
-    // between cannot see the id as neither and queue a duplicate decode.
+    // A frame keeps its in-flight claim: the UI thread releases it when it
+    // installs the texture. Released here, a frame drawn before that would
+    // see the id as neither cached nor in flight and decode it again. A
+    // failure is marked before its claim goes, for the same reason.
     if frame.is_none() {
         failures.lock().insert(id);
+        in_flight.lock().remove(&id);
     }
-    in_flight.lock().remove(&id);
     // A closed receiver means the app is gone; nothing is left to repaint.
     let _ = match frame {
         Some(frame) => tx.send_blocking(UiMessage::ThumbnailLoaded {

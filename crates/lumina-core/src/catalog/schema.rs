@@ -837,7 +837,7 @@ impl Catalog {
     }
 
     pub fn get_timeline_buckets(&self, bucket_type: &str) -> Result<Vec<TimelineBucket>> {
-        let conn = self.conn.lock();
+        let conn = self.conn.read();
         let mut stmt = conn.prepare_cached(
             r#"
             SELECT bucket_type, bucket_key, start_timestamp, end_timestamp, item_count, cover_media_id

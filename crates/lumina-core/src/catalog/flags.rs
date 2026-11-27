@@ -47,7 +47,7 @@ impl Catalog {
 
     /// Every flagged item (picks and rejects); unflagged items are left out.
     pub fn get_flags_map(&self) -> Result<HashMap<MediaId, Flag>> {
-        let conn = self.conn.lock();
+        let conn = self.conn.read();
         let mut stmt = conn.prepare_cached("SELECT id, flag FROM media_items WHERE flag != 0;")?;
         let rows = stmt.query_map([], |row| {
             Ok((
