@@ -178,6 +178,51 @@ fn frame_ticks_run_on_the_windows_display_frames() {
     });
 }
 
+/// Stop then restart with no display frame between (a hidden window gets
+/// none): the callback still pending carries the restarted loop, so the
+/// next display frame ticks at display rate again, and there is exactly one
+/// loop. Clearing the loop's window on stop would schedule a second
+/// callback, and both would tick every frame.
+#[core::prelude::v1::test]
+fn a_restart_without_a_display_frame_keeps_one_loop() {
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = cx.add_window_view(|_window, cx| crate::LuminaApp::new(cx));
+    open_video_in_plain_app(&view, vcx, video_sample(), 30.0);
+    let draw = |vcx: &mut gpui::VisualTestContext| {
+        vcx.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        })
+    };
+    let refresh = || Some(Instant::now() + Duration::from_secs(60));
+    view.update(vcx, |app, _| {
+        app.video.is_playing = false;
+        app.video.seek_refresh_until = refresh();
+        app.start_video_ticker();
+    });
+    vcx.run_until_parked();
+    draw(vcx);
+
+    view.update(vcx, |app, _| {
+        app.stop_video_ticker();
+        app.video.seek_refresh_until = refresh();
+        app.start_video_ticker();
+    });
+    vcx.run_until_parked();
+    draw(vcx);
+    let ran = vcx.update(|window, cx| window.simulate_next_frame(cx));
+    assert_eq!(ran, 1, "a restart must not add a second display-frame loop");
+    view.update(vcx, |app, _| {
+        assert!(
+            app.video.frame_loop_window.is_some(),
+            "the pending callback must carry the restarted loop on"
+        );
+    });
+    let ran = vcx.update(|window, cx| window.simulate_next_frame(cx));
+    assert_eq!(ran, 1, "the loop keeps ticking once per display frame");
+    view.update(vcx, |app, _| app.stop_video_ticker());
+}
+
 #[core::prelude::v1::test]
 fn overlay_scrub_drag_leaves_the_selected_media_unchanged() {
     let (_temp_dir, engine) = seed_library("video_scrub_overlay", 8);
