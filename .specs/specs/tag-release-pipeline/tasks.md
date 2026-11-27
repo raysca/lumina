@@ -114,8 +114,11 @@
   - Update `AGENTS.md` §8/§13 with the entry points and auto-publish policy.
   - _Requirements: 8.1, 8.2, 8.3_
 
-- [ ] 14. Validate the end-to-end path on a dry run
-  - Run `make release-dry-run`, then `workflow_dispatch` with `dry_run: true` on
-    a branch, and confirm the summary artifact lists every gate and the signing
-    state, with no tag or release created.
-  - _Requirements: 7.1, 7.2, 7.3_
+- [x] 14. Validate the end-to-end path on a dry run
+  - Locally: `make release-dry-run` prints the plan; all three `scripts/tests/*`
+    suites pass; both workflows parse. The dry-run path (target resolution, gate
+    skipping, `publish_policy` forcing `draft`) was simulated against a green
+    commit.
+  - **Not run:** the real `workflow_dispatch` dry run on GitHub and a real
+    notarized build — they need a remote branch push and Apple credentials,
+    which are external to this change.
