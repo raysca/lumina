@@ -41,6 +41,11 @@
     NSString *_playbackError;
     /// The item's failed status was already reported, so it is not again.
     BOOL _statusErrorTaken;
+    /// Scrub seek chasing (Apple QA1820): one exact seek in flight, plus the
+    /// latest target to seek to when it completes. Guarded by self.
+    BOOL _chasing;
+    BOOL _hasChaseTarget;
+    double _chaseTarget;
 }
 
 - (instancetype)init {
@@ -86,6 +91,10 @@
         _player = nil;
         _playerItem = nil;
         _playbackError = nil;
+        // A reload starts with no chase in flight, whether or not the
+        // cancelled seek's completion has run yet.
+        _chasing = NO;
+        _hasChaseTarget = NO;
     }
     if (endObserver) {
         [[NSNotificationCenter defaultCenter] removeObserver:endObserver];
@@ -365,13 +374,65 @@
 }
 
 - (void)seekTo:(double)seconds {
+    [self dropChaseTarget];
     if (!_player) return;
     CMTime t = CMTimeMakeWithSeconds(seconds, 60000);
     [_pump discardPending];
     [_player seekToTime:t toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero];
 }
 
+/// A drag's seek (Apple QA1820): exact, but never issued while another is
+/// in flight. A seek cancels the one before it, so exact seeks at drag rate
+/// on a long-GOP clip never complete and the picture freezes; chasing lands
+/// every seek and always heads for the latest pointer target. Completions
+/// arrive on the main queue; a seek cancelled by a newer one completes
+/// synchronously inside that newer `seekToTime` call.
+- (void)seekChasing:(double)seconds {
+    @synchronized (self) {
+        _chaseTarget = seconds;
+        _hasChaseTarget = YES;
+        if (_chasing) return;
+        _chasing = YES;
+    }
+    [self chaseNext];
+}
+
+/// Seeks to the pending chase target, or ends the chase when there is none.
+/// Runs on the caller's thread first, then from each seek's completion.
+- (void)chaseNext {
+    AVPlayer *player;
+    LuminaFramePump *pump;
+    double target;
+    @synchronized (self) {
+        if (!_hasChaseTarget || !_player) {
+            _chasing = NO;
+            return;
+        }
+        target = _chaseTarget;
+        _hasChaseTarget = NO;
+        player = _player;
+        pump = _pump;
+    }
+    [pump discardPending];
+    __weak LuminaPlayerBridge *weakSelf = self;
+    [player seekToTime:CMTimeMakeWithSeconds(target, 60000)
+       toleranceBefore:kCMTimeZero
+        toleranceAfter:kCMTimeZero
+     completionHandler:^(BOOL __unused finished) {
+         [weakSelf chaseNext];
+     }];
+}
+
+/// An exact seek or step supersedes a drag still chasing: its pending
+/// target must not land after it.
+- (void)dropChaseTarget {
+    @synchronized (self) {
+        _hasChaseTarget = NO;
+    }
+}
+
 - (void)stepFrames:(NSInteger)frames {
+    [self dropChaseTarget];
     if (!_player || !_player.currentItem) return;
     [_player pause];
     [_pump setPlaying:NO];
@@ -521,6 +582,14 @@ void lumina_player_seek(void* player, double seconds) {
     @autoreleasepool {
         LuminaPlayerBridge *bridge = (__bridge LuminaPlayerBridge *)player;
         [bridge seekTo:seconds];
+    }
+}
+
+void lumina_player_seek_chasing(void* player, double seconds) {
+    if (!player) return;
+    @autoreleasepool {
+        LuminaPlayerBridge *bridge = (__bridge LuminaPlayerBridge *)player;
+        [bridge seekChasing:seconds];
     }
 }
 

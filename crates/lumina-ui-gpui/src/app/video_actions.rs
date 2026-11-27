@@ -18,6 +18,10 @@ use crate::player::VideoPlayerBackend;
 /// pointer always commits the final destination immediately.
 const SCRUB_SEEK_INTERVAL: Duration = Duration::from_millis(50);
 
+/// How close to the end a paused clip counts as finished, so Play restarts
+/// it. A player rarely reports exactly the duration.
+const END_REWIND_SECS: f64 = 0.05;
+
 /// Playback progress (in seconds) between background resume-point updates.
 ///
 /// Frame ticks arrive at display rate; writing the resume map every frame would
@@ -58,9 +62,12 @@ impl VideoSettings {
 /// `AVPlayer.seekToTime` with zero tolerance completes asynchronously, so the
 /// destination frame is not guaranteed to exist when the seek returns. The
 /// viewer therefore polls for a bounded window after a seek instead of
-/// blocking or leaving a timer running forever. Playback keeps its normal
-/// continuous frame loop and does not use this window.
-const SEEK_REFRESH_WINDOW: Duration = Duration::from_millis(300);
+/// blocking or leaving a timer running forever. Long-GOP and 4K clips can
+/// take well over 300 ms to decode the destination, which left the old
+/// frame on screen, so the window covers a slow decode. Polling stops as
+/// soon as the frame lands. Playback keeps its normal continuous frame loop
+/// and does not use this window.
+const SEEK_REFRESH_WINDOW: Duration = Duration::from_secs(2);
 
 /// Resolve a 0..=1 scrub fraction against the playback duration.
 fn scrub_target_time(duration: f64, pct: f64) -> f64 {
@@ -68,10 +75,26 @@ fn scrub_target_time(duration: f64, pct: f64) -> f64 {
     (duration * pct.clamp(0.0, 1.0)).clamp(0.0, duration)
 }
 
+/// AVPlayer does not rewind a clip that played to its end (the item's end
+/// action is "none"): Play there would report playing with nothing moving.
+/// Every Play path calls this first to start over, as QuickTime does. A loop
+/// range wraps on the tick instead.
+pub(super) fn rewind_if_ended(
+    player: &mut crate::player::NativeVideoPlayer,
+    playback_time: &mut f64,
+    duration: f64,
+    loop_range: &super::loop_range::LoopRange,
+) {
+    if !loop_range.is_set() && duration > 0.0 && player.position() >= duration - END_REWIND_SECS {
+        player.seek(0.0);
+        *playback_time = 0.0;
+    }
+}
+
 /// Retires a player off the UI thread so AVFoundation teardown (`dispatch_sync`
 /// on the frame pump and `replaceCurrentItemWithPlayerItem:nil`) never blocks
 /// the main thread when VideoToolbox is busy. Tests drop inline for determinism.
-fn retire_video_player(player: Option<crate::player::NativeVideoPlayer>) {
+pub(super) fn retire_video_player(player: Option<crate::player::NativeVideoPlayer>) {
     let Some(mut player) = player else {
         return;
     };
@@ -336,7 +359,8 @@ impl LuminaApp {
         let frame_pending = self.video.frame_pending.clone();
         frame_pending.store(false, Ordering::Release);
         let ui_tx = self.ui_tx.clone();
-        let handle = std::thread::Builder::new()
+        // Detached: it exits once `active` clears or the UI channel closes.
+        let spawned = std::thread::Builder::new()
             .name("lumina-video-ticker".to_string())
             .spawn(move || {
                 while active.load(Ordering::Relaxed) {
@@ -353,15 +377,15 @@ impl LuminaApp {
                         break;
                     }
                 }
-            })
-            .ok();
-        self.video.ticker_handle = handle;
+            });
+        if let Err(err) = spawned {
+            log::warn!("video frame ticker did not start: {err}");
+        }
     }
 
     pub fn stop_video_ticker(&mut self) {
         if let Some(active) = self.video.ticker_active.take() {
             active.store(false, Ordering::Relaxed);
-            self.video.ticker_handle = None;
         }
     }
 
@@ -384,6 +408,12 @@ impl LuminaApp {
                 self.persist_video_resume_now();
                 self.save_config();
             } else {
+                rewind_if_ended(
+                    player,
+                    &mut self.video.playback_time,
+                    self.video.duration,
+                    &self.video.loop_range,
+                );
                 player.play();
                 self.video.is_playing = true;
                 // Continuous playback owns frame updates; a paused seek refresh
@@ -446,18 +476,23 @@ impl LuminaApp {
     }
 
     /// Moves the player and the tracked position to target without fetching a
-    /// frame. This is the cheap half of a seek, used for coalesced drag updates.
+    /// frame. This is the cheap half of a seek, used for coalesced drag
+    /// updates: a chasing seek, so a long-GOP clip lands each one instead of
+    /// cancelling it. The player may still be on an earlier target, so the
+    /// refresh takes the first frame after the position moves (as frame
+    /// stepping does); release seeks exactly.
     fn apply_video_scrub_position(&mut self, target: f64) {
         self.video.playback_time = target;
-        let mut seeked = false;
+        let mut from = None;
         if let Some(ref mut player) = self.video.player {
-            player.seek(target);
-            seeked = true;
+            from = Some(player.position());
+            player.seek_scrub(target);
         } else if self.video.item.is_some() && self.video.load_error.is_none() {
             self.video.pending_load_seek = Some(target);
         }
-        if seeked {
+        if let Some(from) = from {
             self.arm_seek_refresh();
+            self.video.step_from = Some(from);
         }
     }
 
@@ -643,14 +678,7 @@ impl LuminaApp {
 
     pub fn set_video_hover_scrub(&mut self, hover_pct: Option<f32>, cx: &mut Context<Self>) {
         if let Some(pct) = hover_pct {
-            let duration = if self.video.duration > 0.0 {
-                self.video.duration
-            } else {
-                self.selected_item
-                    .as_ref()
-                    .map(|i| i.duration_secs())
-                    .unwrap_or(0.0)
-            };
+            let duration = self.video_scrub_duration();
             let pct_clamped = pct.clamp(0.0, 1.0);
             self.video.hover_pct = Some(pct_clamped);
             self.video.hover_time = Some(duration * (pct_clamped as f64));

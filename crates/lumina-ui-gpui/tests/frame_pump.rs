@@ -36,6 +36,8 @@ mod macos {
         fn lumina_player_play(player: *mut c_void);
         fn lumina_player_pause(player: *mut c_void);
         fn lumina_player_seek(player: *mut c_void, seconds: f64);
+        fn lumina_player_seek_chasing(player: *mut c_void, seconds: f64);
+        fn lumina_player_get_position(player: *mut c_void) -> f64;
         fn lumina_player_set_looping(player: *mut c_void, looping: c_int);
         fn lumina_player_copy_frame(
             player: *mut c_void,
@@ -200,6 +202,63 @@ mod macos {
         );
     }
 
+    /// A scrub drag's seeks, paused and faster than they complete: none is
+    /// cancelled mid-decode, the chase ends on the latest target, and its
+    /// frame (not the waiting time-zero one) arrives.
+    fn scrub_seeks_chase_to_the_latest_target() {
+        let at_zero = {
+            let (frames, _) = poll(&Player::load(), 5.0, |f, _| !f.is_empty());
+            frames.into_iter().next().expect("a paused frame arrives")
+        };
+        let player = Player::load();
+        let settle = Instant::now() + Duration::from_millis(500);
+        while Instant::now() < settle {
+            unsafe { CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.01, 0) };
+        }
+        unsafe {
+            lumina_player_seek_chasing(player.0, 0.8);
+            lumina_player_seek_chasing(player.0, 1.5);
+        }
+        let (frames, surfaces) = poll(&player, 5.0, |f, s| {
+            !f.is_empty()
+                && !s.is_empty()
+                && (unsafe { lumina_player_get_position(player.0) } - 1.5).abs() < 0.01
+        });
+        let position = unsafe { lumina_player_get_position(player.0) };
+        assert!(
+            (position - 1.5).abs() < 0.01,
+            "the chase must end on the latest target exactly, got {position}"
+        );
+        assert!(!surfaces.is_empty(), "a scrub seek delivers a GPU surface");
+        assert_ne!(
+            frames.last().expect("a scrub seek delivers a frame"),
+            &at_zero,
+            "the frame after the chase is the destination, not the one waiting before it"
+        );
+    }
+
+    /// Releasing a drag seeks exactly; a drag target still waiting in the
+    /// chase must not land after it and move the playhead back.
+    fn an_exact_seek_wins_over_a_pending_scrub_target() {
+        let player = Player::load();
+        poll(&player, 5.0, |f, _| !f.is_empty());
+        unsafe {
+            lumina_player_seek_chasing(player.0, 0.8);
+            lumina_player_seek_chasing(player.0, 1.5);
+            lumina_player_seek(player.0, 0.3);
+        }
+        // Long enough for any chase seek still queued to land.
+        let settle = Instant::now() + Duration::from_millis(1500);
+        while Instant::now() < settle {
+            unsafe { CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.01, 0) };
+        }
+        let position = unsafe { lumina_player_get_position(player.0) };
+        assert!(
+            (position - 0.3).abs() < 0.01,
+            "the release's exact seek must be where the player ends, got {position}"
+        );
+    }
+
     fn a_seek_wakes_a_pump_that_went_idle() {
         let player = Player::load();
         poll(&player, 5.0, |f, _| !f.is_empty());
@@ -217,7 +276,15 @@ mod macos {
     }
 
     pub fn run() {
-        let tests: [(&str, fn()); 4] = [
+        let tests: [(&str, fn()); 6] = [
+            (
+                "an_exact_seek_wins_over_a_pending_scrub_target",
+                an_exact_seek_wins_over_a_pending_scrub_target,
+            ),
+            (
+                "scrub_seeks_chase_to_the_latest_target",
+                scrub_seeks_chase_to_the_latest_target,
+            ),
             (
                 "a_seek_wakes_a_pump_that_went_idle",
                 a_seek_wakes_a_pump_that_went_idle,

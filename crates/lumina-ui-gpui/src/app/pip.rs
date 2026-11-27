@@ -42,6 +42,12 @@ impl LuminaApp {
         if !self.video.is_playing {
             if let Some(player) = self.video.player.as_mut() {
                 use crate::player::VideoPlayerBackend;
+                super::video_actions::rewind_if_ended(
+                    player,
+                    &mut self.video.playback_time,
+                    self.video.duration,
+                    &self.video.loop_range,
+                );
                 player.play();
                 self.video.is_playing = true;
                 self.video.seek_refresh_until = None;

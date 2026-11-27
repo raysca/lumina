@@ -92,12 +92,12 @@ pub struct QueryBarState {
 #[derive(Default)]
 pub struct VideoPlaybackState {
     pub player: Option<player::NativeVideoPlayer>,
-    /// Rejects late Linux background loads after close or a subsequent open.
+    /// Rejects late background loads after close or a subsequent open.
     pub(crate) load_generation: u64,
     /// Media the player session belongs to. Set when a load is attempted, so
     /// it survives a backend that cannot decode the file.
     pub item: Option<lumina_core::MediaItem>,
-    /// Most recent seek requested before an asynchronous Linux player load
+    /// Most recent seek requested before an asynchronous player load
     /// finishes. Applied when its native handle is installed.
     pub(crate) pending_load_seek: Option<f64>,
     /// True while the session is presented in the floating PiP window rather
@@ -151,7 +151,6 @@ pub struct VideoPlaybackState {
     /// whose position differs from this one.
     pub step_from: Option<f64>,
     pub ticker_active: Option<Arc<AtomicBool>>,
-    pub ticker_handle: Option<std::thread::JoinHandle<()>>,
     pub frame_pending: Arc<AtomicBool>,
     /// Decoded scrub-preview frames for the open video, once built.
     pub(crate) preview_strip: Option<crate::app::scrub_preview::ScrubStrip>,

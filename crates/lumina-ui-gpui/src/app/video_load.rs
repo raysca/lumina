@@ -127,6 +127,9 @@ impl LuminaApp {
         if self.video.load_generation != generation
             || self.video.item.as_ref().is_none_or(|item| item.id != id)
         {
+            // Superseded (arrowing through videos): its player is torn down
+            // off the UI thread, like any other retired player.
+            super::video_actions::retire_video_player(result.ok().map(|loaded| loaded.player));
             return;
         }
         match result {

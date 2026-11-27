@@ -851,3 +851,37 @@ fn test_video_scrub_resets_on_viewer_close_and_media_change() {
     });
     cx.run_until_parked();
 }
+
+/// AVPlayer does not rewind a clip that played to its end: Play there
+/// reported playing with nothing moving. It starts over, as QuickTime does.
+#[cfg(target_os = "macos")]
+#[core::prelude::v1::test]
+fn play_at_the_end_starts_over() {
+    use crate::player::VideoPlayerBackend;
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = cx.add_window_view(|_window, cx| crate::LuminaApp::new(cx));
+    view.update(vcx, |app, cx| {
+        app.grid_state = None;
+        let video = fixture_video();
+        app.select_item_at(video.clone(), 1, cx);
+        app.open_viewer(video, cx);
+        assert!(
+            app.video.player.is_some() && app.video.duration > 0.0,
+            "test premise: the real player loads the fixture"
+        );
+        if app.video.is_looping {
+            app.toggle_video_loop(cx);
+        }
+        let duration = app.video.duration;
+        app.seek_video_to_time(duration);
+        app.toggle_video_play(cx);
+        let position = app.video.player.as_ref().unwrap().position();
+        assert!(
+            position < 0.5,
+            "Play at the end must start from the beginning, got {position} of {duration}"
+        );
+        assert!(app.video.is_playing, "Play at the end plays");
+        assert_eq!(app.video.playback_time, 0.0, "the playhead starts over too");
+        app.close_viewer(cx);
+    });
+}

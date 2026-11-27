@@ -33,6 +33,12 @@ pub trait VideoPlayerBackend: Send {
     fn pause(&mut self);
     fn is_playing(&self) -> bool;
     fn seek(&mut self, seconds: f64);
+    /// A scrub drag's seek, issued at drag rate. The macOS player chases
+    /// (one seek in flight, then the latest target) so seeks are never
+    /// cancelled mid-decode; elsewhere it is a plain seek.
+    fn seek_scrub(&mut self, seconds: f64) {
+        self.seek(seconds);
+    }
     /// Steps by whole frames of the video's own rate (negative steps back).
     /// ponytail: the default assumes 30 fps; the macOS player overrides it
     /// with AVPlayerItem's native frame stepping.
