@@ -115,48 +115,26 @@ impl Catalog {
         if ids.is_empty() {
             return Ok(DeleteOutcome::default());
         }
-
-        let mut conn = self.conn.lock();
-        let tx = conn.transaction()?;
-        let mut outcome = DeleteOutcome::default();
-
-        for id in ids {
-            let row: Option<(String, u64, i64)> = tx
-                .query_row(
-                    "SELECT file_path, file_size, mtime_epoch_ms FROM media_items WHERE id = ?1;",
-                    params![id.0 as i64],
-                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-                )
-                .optional()?;
-
-            let Some((path_str, file_size, mtime_epoch_ms)) = row else {
-                continue;
-            };
-            let path = super::paths::decode(&path_str);
-            match delete_from_disk(&path, target) {
-                Ok(()) => {
-                    tx.execute(
-                        "DELETE FROM media_items WHERE id = ?1;",
-                        params![id.0 as i64],
-                    )?;
-                    outcome.deleted.push(DeletedItem {
-                        id: *id,
-                        path,
-                        file_size,
-                        mtime_epoch_ms,
-                    });
-                }
-                Err(err) => {
-                    log::error!(
-                        "kept {path:?} in the catalog: the file could not be deleted: {err:#}"
-                    );
-                    outcome.failed.push(path);
+        let rows: Vec<(i64, String, u64, i64)> = {
+            let conn = self.conn.read();
+            let mut stmt = conn.prepare_cached(
+                "SELECT id, file_path, file_size, mtime_epoch_ms FROM media_items WHERE id = ?1;",
+            )?;
+            let mut rows = Vec::with_capacity(ids.len());
+            for id in ids {
+                if let Some(row) = stmt
+                    .query_row(params![id.0 as i64], |row| {
+                        Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+                    })
+                    .optional()?
+                {
+                    rows.push(row);
                 }
             }
-        }
-
-        Self::rebuild_timeline_buckets(&tx)?;
-        tx.commit()?;
+            rows
+        };
+        let outcome = delete_files(rows, target, "stays in the catalog", |_| Ok(true));
+        self.delete_rows(&outcome.deleted, "", true)?;
         Ok(outcome)
     }
 
@@ -166,11 +144,9 @@ impl Catalog {
     /// reported in [`DeleteOutcome::failed`], so it can be retried rather than
     /// silently losing the file while its metadata is purged.
     pub fn empty_trash(&self, target: DeletionTarget) -> Result<DeleteOutcome> {
-        let mut conn = self.conn.lock();
-        let tx = conn.transaction()?;
-
-        let trashed_items: Vec<(i64, String, u64, i64)> = {
-            let mut stmt = tx.prepare(
+        let rows: Vec<(i64, String, u64, i64)> = {
+            let conn = self.conn.read();
+            let mut stmt = conn.prepare(
                 "SELECT id, file_path, file_size, mtime_epoch_ms FROM media_items WHERE is_trashed = 1;",
             )?;
             let rows = stmt.query_map([], |row| {
@@ -178,39 +154,60 @@ impl Catalog {
             })?;
             rows.collect::<rusqlite::Result<Vec<_>>>()?
         };
-
-        let mut outcome = DeleteOutcome::default();
-        {
-            let mut delete_stmt = tx.prepare_cached("DELETE FROM media_items WHERE id = ?1;")?;
-            for (id, path_str, file_size, mtime_epoch_ms) in trashed_items {
-                let path = super::paths::decode(&path_str);
-                match delete_from_disk(&path, target) {
-                    Ok(()) => {
-                        delete_stmt.execute(params![id])?;
-                        outcome.deleted.push(DeletedItem {
-                            id: MediaId(id as u64),
-                            path,
-                            file_size,
-                            mtime_epoch_ms,
-                        });
-                    }
-                    Err(err) => {
-                        // Still trashed: the row stays so the item and its
-                        // metadata can be retried, never purged behind a file
-                        // that is still on disk.
-                        log::error!(
-                            "kept trashed item {path:?}: the file could not be deleted: {err:#}"
-                        );
-                        outcome.failed.push(path);
-                    }
-                }
-            }
-        }
+        // The files go without any lock held, so the user can restore an
+        // item meanwhile: check each one is still trashed right before its
+        // file goes, and delete only rows that still are.
+        // ponytail: a restore landing between that check and the delete
+        // still loses the file (milliseconds); hold a per-item claim if seen.
+        let still_trashed = |id: i64| -> Result<bool> {
+            Ok(self
+                .conn
+                .read()
+                .query_row(
+                    "SELECT is_trashed FROM media_items WHERE id = ?1;",
+                    params![id],
+                    |row| row.get::<_, bool>(0),
+                )
+                .optional()?
+                .unwrap_or(false))
+        };
+        let outcome = delete_files(rows, target, "stays in the Trash", still_trashed);
         // No bucket rebuild: trashed rows are already excluded from every
         // bucket, so removing them changes no bucket count.
-        tx.commit()?;
-
+        self.delete_rows(&outcome.deleted, " AND is_trashed = 1", false)?;
         Ok(outcome)
+    }
+
+    /// Deletes the rows of files already gone from disk, in one short
+    /// transaction. The file deletes run before it without any catalog lock,
+    /// so a slow disk or the Finder never stalls scans, the watcher or other
+    /// writes; only rows whose file went are removed. `condition` narrows
+    /// the delete (Empty Trash passes ` AND is_trashed = 1`, so a row the
+    /// user restored meanwhile stays).
+    fn delete_rows(
+        &self,
+        deleted: &[DeletedItem],
+        condition: &str,
+        rebuild_buckets: bool,
+    ) -> Result<()> {
+        if deleted.is_empty() {
+            return Ok(());
+        }
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction()?;
+        {
+            let mut stmt = tx.prepare_cached(&format!(
+                "DELETE FROM media_items WHERE id = ?1{condition};"
+            ))?;
+            for item in deleted {
+                stmt.execute(params![item.id.0 as i64])?;
+            }
+        }
+        if rebuild_buckets {
+            Self::rebuild_timeline_buckets(&tx)?;
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     pub fn clear_all(&self) -> Result<()> {
@@ -242,6 +239,47 @@ impl Catalog {
 ///
 /// Returns the media file's deletion error (not a sidecar's): a caller that
 /// cannot remove the file must keep its catalog row and metadata.
+/// Deletes each row's file (and sidecar) from disk with no catalog lock held,
+/// splitting the rows into the ones whose file is gone and the ones the OS
+/// refused. `kept` says in the log where a refused item stays. A row that
+/// `still_wanted` turns down right before its file would go is skipped; one
+/// it cannot answer for is kept and reported as refused, never deleted blind.
+fn delete_files(
+    rows: Vec<(i64, String, u64, i64)>,
+    target: DeletionTarget,
+    kept: &str,
+    still_wanted: impl Fn(i64) -> Result<bool>,
+) -> DeleteOutcome {
+    let mut outcome = DeleteOutcome::default();
+    for (id, path_str, file_size, mtime_epoch_ms) in rows {
+        let path = super::paths::decode(&path_str);
+        match still_wanted(id) {
+            Ok(true) => {}
+            Ok(false) => continue,
+            Err(err) => {
+                log::error!("{path:?} {kept}: could not check it is still to be deleted: {err:#}");
+                outcome.failed.push(path);
+                continue;
+            }
+        }
+        match delete_from_disk(&path, target) {
+            Ok(()) => outcome.deleted.push(DeletedItem {
+                id: MediaId(id as u64),
+                path,
+                file_size,
+                mtime_epoch_ms,
+            }),
+            Err(err) => {
+                // The row stays so the item and its metadata can be retried,
+                // never purged behind a file that is still on disk.
+                log::error!("{path:?} {kept}: the file could not be deleted: {err:#}");
+                outcome.failed.push(path);
+            }
+        }
+    }
+    outcome
+}
+
 fn delete_from_disk(path: &Path, target: DeletionTarget) -> anyhow::Result<()> {
     if target == DeletionTarget::CatalogOnly {
         return Ok(());
@@ -437,5 +475,64 @@ mod tests {
             "the item is still in the Trash, not purged"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Empty Trash deletes files with no lock held, so an item can be
+    /// restored meanwhile: one turned down (or not checkable) right before
+    /// its file goes keeps its file, and a restored row is never deleted.
+    #[test]
+    fn empty_trash_spares_items_restored_while_it_runs() {
+        let dir = temp_dir("restored-midway");
+        let [kept, unknown, gone] = ["kept.jpg", "unknown.jpg", "gone.jpg"].map(|name| {
+            let path = dir.join(name);
+            std::fs::write(&path, b"jpeg").unwrap();
+            path
+        });
+        let catalog = Catalog::open(dir.join("catalog.db")).unwrap();
+        let ids: Vec<MediaId> = catalog
+            .insert_or_update_batch(&[item(&kept), item(&unknown), item(&gone)])
+            .unwrap()
+            .iter()
+            .map(|item| item.id)
+            .collect();
+        let rows = [&kept, &unknown, &gone]
+            .iter()
+            .zip(&ids)
+            .map(|(path, id)| (id.0 as i64, super::super::paths::encode(path), 2048, 1_000))
+            .collect();
+
+        let outcome = delete_files(
+            rows,
+            DeletionTarget::PermanentDisk,
+            "stays",
+            |id| match id {
+                id if id == ids[0].0 as i64 => Ok(false),
+                id if id == ids[1].0 as i64 => anyhow::bail!("read failed"),
+                _ => Ok(true),
+            },
+        );
+        assert!(kept.exists(), "an item restored meanwhile keeps its file");
+        assert!(
+            unknown.exists(),
+            "an item that cannot be checked keeps its file"
+        );
+        assert!(!gone.exists(), "a still-trashed item's file goes");
+        assert_eq!(
+            outcome.failed,
+            vec![unknown.clone()],
+            "the unchecked item is reported"
+        );
+        assert_eq!(outcome.deleted.len(), 1);
+
+        // Its file went, but the user restored it before the rows were removed.
+        catalog.batch_set_trashed(&[ids[2]], false).unwrap();
+        catalog
+            .delete_rows(&outcome.deleted, " AND is_trashed = 1", false)
+            .unwrap();
+        assert!(
+            catalog.get_item_by_id(ids[2]).unwrap().is_some(),
+            "Empty Trash never deletes the row of an item the user restored"
+        );
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

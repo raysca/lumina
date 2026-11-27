@@ -1104,4 +1104,59 @@ mod tests {
         drop(reader);
         let _ = std::fs::remove_dir_all(dir);
     }
+
+    /// A failure in a later migration step must not leave the v27 path
+    /// re-encode committed without its version stamp: the next open would
+    /// encode again (`%` -> `%25` -> `%2525`) and every such item would go
+    /// missing.
+    #[test]
+    fn path_reencode_migration_never_runs_twice() {
+        let (dir, db) = temp_catalog("reencode_once");
+        let id = {
+            let catalog = Catalog::open(&db).expect("catalog must open");
+            let mut item = sample_item(1);
+            item.latitude = Some(0.0);
+            item.longitude = Some(0.0);
+            let id = catalog.insert_or_update_batch(&[item]).unwrap()[0].id;
+            // Store the raw spelling an older build wrote, roll back to v22,
+            // and make the v23 step fail once.
+            catalog
+                .conn
+                .lock()
+                .execute_batch(&format!(
+                    "UPDATE media_items SET file_path = '/photos/100%41.jpg' WHERE id = {};
+                     CREATE TRIGGER fail_v23 BEFORE UPDATE OF latitude ON media_items
+                     BEGIN SELECT RAISE(ABORT, 'injected migration failure'); END;
+                     PRAGMA user_version = 22;",
+                    id.0
+                ))
+                .unwrap();
+            id
+        };
+        assert!(
+            Catalog::open(&db).is_err(),
+            "the injected v23 failure must fail the open"
+        );
+        {
+            let conn = rusqlite::Connection::open(&db).unwrap();
+            conn.execute_batch("DROP TRIGGER fail_v23;").unwrap();
+        }
+        let catalog = Catalog::open(&db).expect("catalog must open once the failure is gone");
+        let stored: String = catalog
+            .conn
+            .lock()
+            .query_row(
+                "SELECT file_path FROM media_items WHERE id = ?1;",
+                [id.0 as i64],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            stored, "/photos/100%2541.jpg",
+            "the path must be re-encoded exactly once across a failed migration"
+        );
+        assert_eq!(user_version(&catalog), SCHEMA_VERSION);
+        drop(catalog);
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }

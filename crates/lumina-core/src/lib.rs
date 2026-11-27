@@ -141,18 +141,26 @@ impl LuminaEngine {
         let (event_tx, event_rx) = unbounded();
 
         let db_existed = db_path.exists();
-        let catalog = Catalog::open(&db_path)?;
+        // Check and back up before `Catalog::open` migrates: the backup must be
+        // the last healthy catalog, never a damaged or half-migrated one.
         if db_existed {
-            match catalog.quick_check() {
-                Ok(()) => log::info!("catalog integrity check passed"),
-                Err(err) => log::error!("catalog integrity check failed: {err:?}"),
-            }
-            match catalog.daily_backup() {
-                Ok(Some(path)) => log::info!("catalog backup created at {}", path.display()),
-                Ok(None) => {}
-                Err(err) => log::warn!("catalog backup failed: {err:?}"),
+            match Catalog::check_file(&db_path) {
+                Ok(()) => match Catalog::back_up_file(&db_path) {
+                    Ok(Some(path)) => log::info!("catalog backup created at {}", path.display()),
+                    Ok(None) => {}
+                    Err(err) => log::warn!("catalog backup failed: {err:?}"),
+                },
+                Err(err) => {
+                    log::error!("{err:?}; the existing backup was kept");
+                    let _ = event_tx.send(EngineEvent::Error(
+                        "This library's catalog may be damaged. Lumina kept your last \
+                         backup of it instead of replacing it."
+                            .to_string(),
+                    ));
+                }
             }
         }
+        let catalog = Catalog::open(&db_path)?;
 
         catalog
             .ensure_library_root(&library_root)

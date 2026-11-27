@@ -558,6 +558,9 @@ pub struct LuminaApp {
 
     // Delete confirmation
     pub delete_confirm_state: Option<DeleteConfirmState>,
+    /// A confirmed permanent delete or Empty Trash is still running in the
+    /// background; deletes and restores wait for it.
+    pub delete_in_flight: bool,
     /// The library a "Delete Library" confirmation is asking about.
     pub library_delete: Option<crate::app::library_delete::LibraryDeleteState>,
     /// Test-only: where a closed library's catalog and thumbnail cache live,
@@ -833,6 +836,7 @@ impl LuminaApp {
             session_save: SessionSaveState::default(),
             album_draft: AlbumDraftState::default(),
             delete_confirm_state: None,
+            delete_in_flight: false,
             library_delete: None,
             #[cfg(test)]
             catalog_dir_override: None,

@@ -65,31 +65,45 @@
 }
 
 - (void)teardown {
-    if (_endObserver) {
-        [[NSNotificationCenter defaultCenter] removeObserver:_endObserver];
-        _endObserver = nil;
-    }
-    [_pump stop];
-    _pump = nil;
-    if (_failedObserver) {
-        [[NSNotificationCenter defaultCenter] removeObserver:_failedObserver];
-        _failedObserver = nil;
-    }
+    // The app retires players on a background thread while the end-of-item
+    // block can be running on the main thread. Detach under the lock that
+    // block takes, then do the slow work on local references, so the block
+    // either sees nil or holds its own strong references, and the main
+    // thread never waits on AVFoundation teardown.
+    id endObserver, failedObserver;
+    LuminaFramePump *pump;
+    AVPlayer *player;
+    AVPlayerItem *item;
     @synchronized (self) {
+        endObserver = _endObserver;
+        failedObserver = _failedObserver;
+        pump = _pump;
+        player = _player;
+        item = _playerItem;
+        _endObserver = nil;
+        _failedObserver = nil;
+        _pump = nil;
+        _player = nil;
+        _playerItem = nil;
         _playbackError = nil;
     }
+    if (endObserver) {
+        [[NSNotificationCenter defaultCenter] removeObserver:endObserver];
+    }
+    if (failedObserver) {
+        [[NSNotificationCenter defaultCenter] removeObserver:failedObserver];
+    }
+    [pump stop];
     _statusErrorTaken = NO;
-    if (_player) {
-        [_player pause];
+    if (player) {
+        [player pause];
         // Detach the item so decoding stops now, not whenever the player is
         // finally released (which can be after the process starts exiting).
-        [_player replaceCurrentItemWithPlayerItem:nil];
-        _player = nil;
+        [player replaceCurrentItemWithPlayerItem:nil];
     }
-    for (AVPlayerItemOutput *output in [_playerItem.outputs copy]) {
-        [_playerItem removeOutput:output];
+    for (AVPlayerItemOutput *output in [item.outputs copy]) {
+        [item removeOutput:output];
     }
-    _playerItem = nil;
     _isPlayingState = NO;
     _audioGroup = nil;
     _chapterStarts = nil;
@@ -184,9 +198,12 @@
     if (composition) {
         _playerItem.videoComposition = composition;
     }
-    _pump = [[LuminaFramePump alloc] initWithItem:_playerItem
-                                    snapshotWidth:_scaledWidth
-                                           height:_scaledHeight];
+    LuminaFramePump *pump = [[LuminaFramePump alloc] initWithItem:_playerItem
+                                                    snapshotWidth:_scaledWidth
+                                                           height:_scaledHeight];
+    @synchronized (self) {
+        _pump = pump;
+    }
 
     // The UI thread (the main thread) drives the player; the loop seek and
     // the playing state must not race it, so the end is handled there.
@@ -208,7 +225,10 @@
                     [weakSelf notePlaybackError:err];
                 }];
 
-    _player = [AVPlayer playerWithPlayerItem:_playerItem];
+    AVPlayer *player = [AVPlayer playerWithPlayerItem:_playerItem];
+    @synchronized (self) {
+        _player = player;
+    }
     _player.actionAtItemEnd = AVPlayerActionAtItemEndNone;
 
     // The asset reads above can succeed for a file the item still cannot
@@ -299,18 +319,26 @@
 }
 
 - (void)onItemEnd {
-    if (_isLooping && _player) {
-        [_player seekToTime:kCMTimeZero toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero];
+    // Teardown can run on another thread: take references under its lock.
+    AVPlayer *player;
+    LuminaFramePump *pump;
+    @synchronized (self) {
+        player = _player;
+        pump = _pump;
+    }
+    if (!player) {
+        return;
+    }
+    if (_isLooping) {
+        [player seekToTime:kCMTimeZero toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero];
         if (_isPlayingState) {
-            [_player play];
-            _player.rate = _targetRate;
+            [player play];
+            player.rate = _targetRate;
         }
     } else {
         _isPlayingState = NO;
-        [_pump setPlaying:NO];
-        if (_player) {
-            [_player pause];
-        }
+        [pump setPlaying:NO];
+        [player pause];
     }
 }
 

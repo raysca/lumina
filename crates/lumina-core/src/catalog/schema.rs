@@ -718,18 +718,8 @@ impl Catalog {
         )
         .context("creating the root-relative identity index")?;
 
-        // Stamp the schema version so future migrations can dispatch on it.
+        // Data migrations, gated on the version this catalog was last stamped with.
         let current: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        // v27: paths are stored encoded (`%` escaped, invalid UTF-8 bytes as
-        // `%XX`). Re-encode rows written before this so a name like
-        // `100%41.jpg` keeps its literal spelling instead of decoding as
-        // `100A.jpg`. Display columns (`parent_dir`, `rel_parent`) stay text.
-        if current < 27 {
-            let tx = conn.unchecked_transaction()?;
-            super::paths::reencode_catalog_paths(&tx)
-                .context("re-encoding paths written by an earlier build")?;
-            tx.commit()?;
-        }
         // v16: the tag and duplicate-merge paths used to send the contentless
         // index 'delete's without the caption (or with values that were not
         // indexed), dropping caption words and keeping stale ones. Rebuild it
@@ -770,6 +760,20 @@ impl Catalog {
             if changed > 0 {
                 Self::rebuild_timeline_buckets(&tx)?;
             }
+            tx.commit()?;
+        }
+        // v27: paths are stored encoded (`%` escaped, invalid UTF-8 bytes as
+        // `%XX`). Re-encode rows written before this so a name like
+        // `100%41.jpg` keeps its literal spelling instead of decoding as
+        // `100A.jpg`. Display columns (`parent_dir`, `rel_parent`) stay text.
+        // Unlike the steps above it is not safe to rerun (`%` would become
+        // `%25`, then `%2525`), so it runs last and stamps the version in its
+        // own transaction: it commits exactly once, together with the stamp.
+        if current < 27 {
+            let tx = conn.unchecked_transaction()?;
+            super::paths::reencode_catalog_paths(&tx)
+                .context("re-encoding paths written by an earlier build")?;
+            tx.pragma_update(None, "user_version", 27)?;
             tx.commit()?;
         }
         if current < SCHEMA_VERSION {

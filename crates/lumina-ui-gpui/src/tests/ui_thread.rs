@@ -568,3 +568,87 @@ fn xmp_result_after_library_switch_does_not_refresh_the_new_library() {
         "the import still lands in the library it was started in"
     );
 }
+
+/// Emptying the Trash goes through the disk once per file (the Finder for
+/// the macOS Trash), which takes minutes for a big Trash: confirming it must
+/// not wait on the catalog or do that work on the UI thread.
+#[core::prelude::v1::test]
+fn emptying_the_trash_never_waits_on_the_catalog_lock() {
+    let (dir, engine) = seed_library("ui_thread_empty_trash", 4);
+    let items = engine.get_item_slice(0..2);
+    let ids: Vec<_> = items.iter().map(|item| item.id).collect();
+    engine.batch_set_trashed(&ids, true).unwrap();
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, engine.clone());
+    view.update(vcx, |app, cx| {
+        app.prompt_empty_trash(cx);
+        // PermanentDisk only touches the temp library; SystemTrash would move
+        // the files into the developer's real Trash.
+        app.set_delete_target(lumina_core::DeletionTarget::PermanentDisk, cx);
+        app.toggle_delete_permanent_acknowledged(cx);
+    });
+
+    let locks = catalog_locks_while_held(&engine, || {
+        view.update(vcx, |app, cx| app.execute_confirmed_deletion(cx));
+    });
+    assert_eq!(
+        locks, 0,
+        "confirming Empty Trash must not wait on the catalog"
+    );
+    vcx.run_until_parked();
+    for item in &items {
+        assert!(
+            engine.get_item_by_id(item.id).is_none(),
+            "the emptied item's row is gone once the delete finishes"
+        );
+        assert!(!item.path.exists(), "the emptied item's file is gone");
+    }
+    view.update(vcx, |app, _| {
+        assert!(app.error_message.is_none(), "{:?}", app.error_message);
+    });
+    drop(dir);
+}
+
+/// Files leave the disk while the background delete runs: a restore then
+/// would bring back items whose files are about to go, so it waits.
+#[core::prelude::v1::test]
+fn restoring_waits_for_a_running_empty_trash() {
+    let (dir, engine) = seed_library("ui_thread_restore_during_delete", 3);
+    let items = engine.get_item_slice(0..2);
+    let ids: Vec<_> = items.iter().map(|item| item.id).collect();
+    engine.batch_set_trashed(&ids, true).unwrap();
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, engine.clone());
+    view.update(vcx, |app, cx| {
+        app.prompt_empty_trash(cx);
+        app.set_delete_target(lumina_core::DeletionTarget::PermanentDisk, cx);
+        app.toggle_delete_permanent_acknowledged(cx);
+        app.execute_confirmed_deletion(cx);
+        app.restore_all_trash(cx);
+        assert!(
+            app.toast
+                .current()
+                .is_some_and(|t| t.message.contains("still deleting")),
+            "a restore during the delete must say it has to wait"
+        );
+    });
+    for id in &ids {
+        assert!(
+            engine
+                .get_item_by_id(*id)
+                .is_some_and(|item| item.is_trashed),
+            "a restore during the delete must not bring items back"
+        );
+    }
+    vcx.run_until_parked();
+    view.update(vcx, |app, _| {
+        assert!(!app.delete_in_flight, "the delete finished");
+    });
+    for id in &ids {
+        assert!(
+            engine.get_item_by_id(*id).is_none(),
+            "the Trash was emptied"
+        );
+    }
+    drop(dir);
+}

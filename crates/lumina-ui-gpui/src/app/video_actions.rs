@@ -68,6 +68,30 @@ fn scrub_target_time(duration: f64, pct: f64) -> f64 {
     (duration * pct.clamp(0.0, 1.0)).clamp(0.0, duration)
 }
 
+/// Retires a player off the UI thread so AVFoundation teardown (`dispatch_sync`
+/// on the frame pump and `replaceCurrentItemWithPlayerItem:nil`) never blocks
+/// the main thread when VideoToolbox is busy. Tests drop inline for determinism.
+fn retire_video_player(player: Option<crate::player::NativeVideoPlayer>) {
+    let Some(mut player) = player else {
+        return;
+    };
+    player.pause();
+    #[cfg(test)]
+    {
+        drop(player);
+    }
+    #[cfg(not(test))]
+    {
+        if std::thread::Builder::new()
+            .name("lumina-player-teardown".to_string())
+            .spawn(move || drop(player))
+            .is_err()
+        {
+            log::warn!("could not spawn player teardown thread");
+        }
+    }
+}
+
 impl LuminaApp {
     /// Duration used to validate a resume position: player metadata first,
     /// then the session item's catalog duration before the player loads.
@@ -198,9 +222,7 @@ impl LuminaApp {
         if self.video.player.is_some() && self.persist_video_resume_now() {
             self.save_config();
         }
-        if let Some(mut player) = self.video.player.take() {
-            player.pause();
-        }
+        retire_video_player(self.video.player.take());
         self.video.surface = None;
         // A failed clip has no resume point to finish.
         if let Some(state) = self.grid_state.as_ref() {
@@ -247,7 +269,7 @@ impl LuminaApp {
         if let Some(state) = self.grid_state.as_ref() {
             state.video_resume.finish();
         }
-        self.video.player = None;
+        retire_video_player(self.video.player.take());
         self.video.surface = None;
         self.video.item = None;
         self.video.pending_load_seek = None;

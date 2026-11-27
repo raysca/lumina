@@ -430,6 +430,8 @@ fn permanently_deleting_the_pip_video_closes_pip_and_says_so() {
         app.toggle_delete_permanent_acknowledged(cx);
         app.execute_confirmed_deletion(cx);
     });
+    // The delete runs off the UI thread.
+    vcx.run_until_parked();
     view.update(vcx, |app, _| {
         assert!(!app.video.in_pip, "deleting the PiP video must close PiP");
         let toast = app
