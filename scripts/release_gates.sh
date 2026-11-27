@@ -108,22 +108,38 @@ else
 fi
 
 # === ci_green ===
-# The chosen policy: the whole ci.yml run for this commit must be green.
-# `gh run list --commit` prints [] when there is no run.
+# The chosen policy: the latest ci.yml push run on the base branch for this
+# commit must be green. Selecting the latest qualifying run means a later
+# failing push cannot be masked by an earlier success, and a pull-request run
+# (which is not the same check) is never a substitute.
 ci_green=false
 if [[ -z "$REPO" ]]; then
     block "ci_green: cannot determine owner/repo (set GITHUB_REPOSITORY)"
 else
     runs="$("$GH" run list --repo "$REPO" --workflow=ci.yml --commit "$COMMIT" \
-        --json conclusion,status,databaseId --limit 20 2>/dev/null || echo '[]')"
-    green="$(printf '%s' "$runs" | jq -r '[.[] | select(.conclusion == "success")] | length' 2>/dev/null || echo 0)"
-    total="$(printf '%s' "$runs" | jq -r 'length' 2>/dev/null || echo 0)"
-    if [[ "$green" -ge 1 && "$total" -ge 1 ]]; then
-        ci_green=true
-    elif [[ "$total" -eq 0 ]]; then
-        block "ci_green: no ci.yml run for $COMMIT (push the commit to $BASE_BRANCH and let CI finish)"
+        --json conclusion,status,event,headBranch,createdAt,databaseId,url --limit 30 2>/dev/null || echo '[]')"
+    # Qualifying runs: push events on the base branch. `gh run list` returns
+    # newest first, so the first match is the latest.
+    latest="$(printf '%s' "$runs" | jq -c --arg base "$BASE_BRANCH" '
+        [ .[] | select(.event == "push" and .headBranch == $base) ]
+        | first // empty' 2>/dev/null || true)"
+    if [[ -z "$latest" ]]; then
+        if [[ "$(printf '%s' "$runs" | jq -r 'length' 2>/dev/null || echo 0)" == "0" ]]; then
+            block "ci_green: no ci.yml run for $COMMIT (push the commit to $BASE_BRANCH and let CI finish)"
+        else
+            block "ci_green: ci.yml for $COMMIT has no push run on $BASE_BRANCH (only pull-request runs, which do not count)"
+        fi
     else
-        block "ci_green: ci.yml for $COMMIT is not green ($runs)"
+        conclusion="$(printf '%s' "$latest" | jq -r '.conclusion')"
+        run_status="$(printf '%s' "$latest" | jq -r '.status')"
+        url="$(printf '%s' "$latest" | jq -r '.url')"
+        if [[ "$run_status" != "completed" ]]; then
+            block "ci_green: the latest ci.yml push run for $COMMIT is still $run_status ($url)"
+        elif [[ "$conclusion" == "success" ]]; then
+            ci_green=true
+        else
+            block "ci_green: the latest ci.yml push run for $COMMIT is $conclusion ($url), an earlier success does not count"
+        fi
     fi
 fi
 

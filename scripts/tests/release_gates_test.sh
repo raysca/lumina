@@ -83,6 +83,11 @@ gates() {
 }
 
 set_runs() { printf '%s' "$1" > "$2/stub/runs.json"; }
+
+# A qualifying ci.yml run: a completed push run on main. `gh run list` returns
+# newest first, so cases prepend newer runs.
+run() { printf '{"conclusion":"%s","status":"%s","event":"%s","headBranch":"%s","databaseId":%s,"createdAt":"%s","url":"https://ci/%s"}' \
+    "$1" "${2:-completed}" "${3:-push}" "${4:-main}" "${5:-1}" "${6:-2026-01-01T00:00:00Z}" "${5:-1}"; }
 set_release() { printf '%s' "$1" > "$2/stub/release.json"; }
 
 # The tag that matches the fixture's version.
@@ -90,7 +95,7 @@ TAG=v0.2.0
 
 # === happy path: green commit on main, no release, no tag yet ===
 d="$(new_fixture happy)"
-set_runs '[{"conclusion":"success","status":"completed","databaseId":1}]' "$d"
+set_runs "[$(run success completed push main 1)]" "$d"
 out="$d/out/gates.json"
 if gates "$d" HEAD "$out" >/dev/null 2>&1; then
     pass "dry run passes every blocking gate"
@@ -111,40 +116,86 @@ set_runs '[]' "$d"
 if gates "$d" HEAD "$d/out/g.json" >/dev/null 2>&1; then fail "ci_green fails without a run"; else pass "ci_green fails without a run"; fi
 if grep -q "no ci.yml run" "$d/out/g.json"; then pass "ci_green message names the missing run"; else fail "ci_green message names the missing run"; fi
 
+# === ci_green: a later failing push must not be masked by an earlier success ===
+d="$(new_fixture masked_by_failure)"
+set_runs "[$(run failure completed push main 11 2026-01-02T00:00:00Z),$(run success completed push main 10 2026-01-01T00:00:00Z)]" "$d"
+if gates "$d" HEAD "$d/out/g.json" >/dev/null 2>&1; then
+    fail "ci_green uses the latest push run, not any earlier success"
+else
+    pass "ci_green uses the latest push run, not any earlier success"
+fi
+if grep -q "an earlier success does not count" "$d/out/g.json"; then
+    pass "the masked-failure message explains why"
+else
+    fail "the masked-failure message explains why" "$(cat "$d/out/g.json")"
+fi
+
+# === ci_green: a pull-request run is not a substitute for a main push ===
+d="$(new_fixture pr_only)"
+set_runs "[$(run success completed pull_request feature 20)]" "$d"
+if gates "$d" HEAD "$d/out/g.json" >/dev/null 2>&1; then
+    fail "ci_green rejects a pull-request run as a substitute"
+else
+    pass "ci_green rejects a pull-request run as a substitute"
+fi
+if grep -q "only pull-request runs" "$d/out/g.json"; then
+    pass "the pull-request-only message explains why"
+else
+    fail "the pull-request-only message explains why" "$(cat "$d/out/g.json")"
+fi
+
+# === ci_green: an in-progress push run is not green yet ===
+d="$(new_fixture in_progress)"
+set_runs "[$(run '' in_progress push main 30)]" "$d"
+if gates "$d" HEAD "$d/out/g.json" >/dev/null 2>&1; then
+    fail "ci_green refuses a run still in progress"
+else
+    pass "ci_green refuses a run still in progress"
+fi
+
+# === ci_green: a green push run on a non-base branch does not count ===
+d="$(new_fixture other_branch)"
+set_runs "[$(run success completed push feature 40)]" "$d"
+if gates "$d" HEAD "$d/out/g.json" >/dev/null 2>&1; then
+    fail "ci_green rejects a push run on another branch"
+else
+    pass "ci_green rejects a push run on another branch"
+fi
+
 # === ci_green: failing run ===
 d="$(new_fixture red_ci)"
-set_runs '[{"conclusion":"failure","status":"completed","databaseId":2}]' "$d"
+set_runs "[$(run failure completed push main 2)]" "$d"
 if gates "$d" HEAD "$d/out/g.json" >/dev/null 2>&1; then fail "ci_green fails on a red run"; else pass "ci_green fails on a red run"; fi
 
 # === on_main: commit not on main ===
 d="$(new_fixture off_main)"
-set_runs '[{"conclusion":"success","status":"completed","databaseId":3}]' "$d"
+set_runs "[$(run success completed push main 3)]" "$d"
 ( cd "$d" && git checkout -q -b feature && git commit -q --allow-empty -m work )
 if gates "$d" HEAD "$d/out/g.json" >/dev/null 2>&1; then fail "on_main fails off main"; else pass "on_main fails off main"; fi
 if grep -q "not an ancestor of main" "$d/out/g.json"; then pass "on_main message explains the failure"; else fail "on_main message explains the failure"; fi
 
 # === version_match: files disagree ===
 d="$(new_fixture mismatch)"
-set_runs '[{"conclusion":"success","status":"completed","databaseId":4}]' "$d"
+set_runs "[$(run success completed push main 4)]" "$d"
 ( cd "$d" && sed -i.bak 's/^VERSION := .*/VERSION := 9.9.9/' Makefile && git add -A && git commit -qm break )
 if gates "$d" HEAD "$d/out/g.json" >/dev/null 2>&1; then fail "version_match fails when files disagree"; else pass "version_match fails when files disagree"; fi
 
 # === tag path: a real tag that does not match the version ===
 d="$(new_fixture wrong_tag)"
-set_runs '[{"conclusion":"success","status":"completed","databaseId":5}]' "$d"
+set_runs "[$(run success completed push main 5)]" "$d"
 ( cd "$d" && git tag -a v0.3.0 -m "wrong" )
 if gates "$d" v0.3.0 "$d/out/g.json" >/dev/null 2>&1; then fail "version_match rejects a mismatched tag"; else pass "version_match rejects a mismatched tag"; fi
 if grep -q "does not match version" "$d/out/g.json"; then pass "mismatched tag message is specific"; else fail "mismatched tag message is specific"; fi
 
 # === tag path: prerelease suffix rejected ===
 d="$(new_fixture suffix)"
-set_runs '[{"conclusion":"success","status":"completed","databaseId":6}]' "$d"
+set_runs "[$(run success completed push main 6)]" "$d"
 ( cd "$d" && git tag -a v0.2.0-rc.1 -m rc )
 if gates "$d" v0.2.0-rc.1 "$d/out/g.json" >/dev/null 2>&1; then fail "tag_plain_semver rejects a suffix"; else pass "tag_plain_semver rejects a suffix"; fi
 
 # === tag path: correct tag, no release -> passes; published -> fails ===
 d="$(new_fixture tag_ok)"
-set_runs '[{"conclusion":"success","status":"completed","databaseId":7}]' "$d"
+set_runs "[$(run success completed push main 7)]" "$d"
 ( cd "$d" && git tag -a "$TAG" -m "Lumina $TAG" )
 set_release '' "$d"
 if gates "$d" "$TAG" "$d/out/g.json" >/dev/null 2>&1; then pass "a matching new tag passes"; else fail "a matching new tag passes" "$(cat "$d/out/g.json")"; fi

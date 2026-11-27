@@ -165,11 +165,14 @@ message naming the failed gate. The optional signing gates are recorded, not
 failed, and are consumed by the publish policy.
 
 - `on_main`: `git merge-base --is-ancestor "$GITHUB_SHA" origin/main`.
-- `ci_green`: `gh run list --workflow=ci.yml --commit "$GITHUB_SHA"` must
-  contain a run with `conclusion == success`. The job set that must pass is
-  defined in `RELEASING.md`; the script treats the whole workflow run as the
-  signal (the chosen policy), and records each job's conclusion in the summary
-  so a skipped smoke job is visible rather than inferred.
+- `ci_green`: selects the **latest** `ci.yml` **push** run on the base branch
+  (`main`) for the commit, and requires `status == completed` and
+  `conclusion == success`. A later failing push therefore cannot be masked by
+  an earlier success, and a pull-request run (a different check) is never a
+  substitute. The job set that must pass is defined in `RELEASING.md`; the
+  script treats the whole workflow run as the signal (the chosen policy), and
+  records each job's conclusion in the summary so a skipped smoke job is visible
+  rather than inferred.
 - `tag_is_new`: `gh release view "$TAG"` returns 404 for untagged/draft-free
   tags; a published release fails the gate. A draft left by a failed attempt is
   reused only when its tag matches and it is still a draft.
