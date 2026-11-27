@@ -37,8 +37,11 @@
     /// Pulls the item's frames off the UI thread (macos_frames.m).
     LuminaFramePump *_pump;
     /// The mid-clip playback error not yet taken by the app. Written by the
-    /// notification on AVFoundation's thread, read on the UI thread.
+    /// notification on AVFoundation's thread, read on the UI thread. Under
+    /// its own lock: the end-of-item block calls AVPlayer while holding
+    /// self's, and must never wait on a thread that waits on it.
     NSString *_playbackError;
+    NSObject *_errorLock;
     /// The item's failed status was already reported, so it is not again.
     BOOL _statusErrorTaken;
     /// Scrub seek chasing (Apple QA1820): one exact seek in flight, plus the
@@ -52,6 +55,7 @@
     self = [super init];
     if (self) {
         _isLooping = YES;
+        _errorLock = [NSObject new];
         _targetRate = 1.0f;
         _isPlayingState = NO;
         _volume = 1.0f;
@@ -90,11 +94,19 @@
         _pump = nil;
         _player = nil;
         _playerItem = nil;
-        _playbackError = nil;
         // A reload starts with no chase in flight, whether or not the
         // cancelled seek's completion has run yet.
         _chasing = NO;
         _hasChaseTarget = NO;
+        // Under the lock too: the end-of-item block reads and writes the
+        // playing state on the main thread.
+        _isPlayingState = NO;
+        _audioGroup = nil;
+        _chapterStarts = nil;
+        _chapterTitles = nil;
+    }
+    @synchronized (_errorLock) {
+        _playbackError = nil;
     }
     if (endObserver) {
         [[NSNotificationCenter defaultCenter] removeObserver:endObserver];
@@ -113,10 +125,6 @@
     for (AVPlayerItemOutput *output in [item.outputs copy]) {
         [item removeOutput:output];
     }
-    _isPlayingState = NO;
-    _audioGroup = nil;
-    _chapterStarts = nil;
-    _chapterTitles = nil;
 }
 
 /// Loads `path` and waits up to `waitSecs` for the item to be ready to play.
@@ -292,7 +300,7 @@
 }
 
 - (void)notePlaybackError:(NSError *)err {
-    @synchronized (self) {
+    @synchronized (_errorLock) {
         _playbackError = err.description ?: @"playback failed";
     }
 }
@@ -301,7 +309,7 @@
 /// notification, or the item's failed status. Nil when there is none.
 - (NSString *)takePlaybackError {
     NSString *taken = nil;
-    @synchronized (self) {
+    @synchronized (_errorLock) {
         taken = _playbackError;
         _playbackError = nil;
     }
@@ -328,26 +336,27 @@
 }
 
 - (void)onItemEnd {
-    // Teardown can run on another thread: take references under its lock.
-    AVPlayer *player;
-    LuminaFramePump *pump;
+    // Teardown can run on another thread. The whole transition holds its
+    // lock: teardown detaches under it and pauses only after, so a retired
+    // player is never restarted here. (Holding references and acting after
+    // the lock let a loop's `play` land after teardown's `pause`.) Seek,
+    // play and pause only queue work, so the lock is held briefly.
     @synchronized (self) {
-        player = _player;
-        pump = _pump;
-    }
-    if (!player) {
-        return;
-    }
-    if (_isLooping) {
-        [player seekToTime:kCMTimeZero toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero];
-        if (_isPlayingState) {
-            [player play];
-            player.rate = _targetRate;
+        AVPlayer *player = _player;
+        if (!player) {
+            return;
         }
-    } else {
-        _isPlayingState = NO;
-        [pump setPlaying:NO];
-        [player pause];
+        if (_isLooping) {
+            [player seekToTime:kCMTimeZero toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero];
+            if (_isPlayingState) {
+                [player play];
+                player.rate = _targetRate;
+            }
+        } else {
+            _isPlayingState = NO;
+            [_pump setPlaying:NO];
+            [player pause];
+        }
     }
 }
 
