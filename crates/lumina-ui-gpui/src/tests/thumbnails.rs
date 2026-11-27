@@ -467,9 +467,14 @@ fn small_tiles_keep_state_badges_apart() {
     let (view, vcx) = cx.add_window_view(|_window, cx| crate::LuminaApp::new(cx));
     vcx.simulate_resize(gpui::size(gpui::px(1280.0), gpui::px(840.0)));
     // Small tiles from the first draw: debug_bounds accumulates across frames.
-    view.update(vcx, |app, cx| {
+    view.update(vcx, |app, _| {
         app.grid_state = Some(GridState::new(engine.clone()));
         app.refresh_album_counts();
+    });
+    // Let the background half of the refresh land before faking state it
+    // would reload.
+    vcx.run_until_parked();
+    view.update(vcx, |app, cx| {
         app.grid_columns = 8;
         app.missing_items.insert(clip);
         app.edits.edited_ids.insert(clip);

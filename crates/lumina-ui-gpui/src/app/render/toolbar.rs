@@ -151,11 +151,7 @@ impl LuminaApp {
     ) -> impl IntoElement {
         let own_controls = draws_own_window_controls(window);
         // Only Recently Deleted with items shows its bulk actions.
-        let trash_has_items = self.selection == AlbumSelection::Trash
-            && self
-                .system_album_counts
-                .get(&lumina_core::SystemAlbum::RecentlyDeleted)
-                .is_some_and(|&n| n > 0);
+        let trash_has_items = self.selection == AlbumSelection::Trash && self.trash_count() > 0;
         let title = match self.active_year {
             Some(year) => crate::i18n::year_label(year),
             None => view_label.to_string(),
@@ -547,13 +543,19 @@ impl LuminaApp {
         )
     }
 
+    /// Items in Recently Deleted for its chrome: the sidebar count, or the
+    /// view's own while a delete elsewhere left that count stale.
+    fn trash_count(&self) -> usize {
+        let trash = lumina_core::SystemAlbum::RecentlyDeleted;
+        if self.count_refresh.stale_system.contains(&trash) {
+            return self.displayed_count();
+        }
+        self.system_album_counts.get(&trash).copied().unwrap_or(0)
+    }
+
     /// "Items stay here until…" above a non-empty Recently Deleted.
     pub(crate) fn render_trash_note(&self) -> Option<Div> {
-        let count = self
-            .system_album_counts
-            .get(&lumina_core::SystemAlbum::RecentlyDeleted)
-            .copied()
-            .unwrap_or(0);
+        let count = self.trash_count();
         (self.selection == AlbumSelection::Trash && count > 0).then(|| {
             div()
                 .debug_selector(|| "trash-note".to_string())

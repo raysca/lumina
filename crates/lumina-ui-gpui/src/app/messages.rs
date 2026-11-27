@@ -375,6 +375,7 @@ impl LuminaApp {
             UiMessage::ImportPicked(paths) => {
                 self.begin_import(paths, cx);
             }
+            UiMessage::RefreshCountsSoon => self.refresh_album_counts_soon(cx),
             UiMessage::VideoFrameTick => {
                 self.video_frame_tick(cx);
                 // Sent once per start (`start_video_ticker`): repaint the

@@ -151,6 +151,9 @@ pub enum UiMessage {
     #[cfg_attr(test, allow(dead_code))]
     ImportPicked(Vec<PathBuf>),
     VideoFrameTick,
+    /// The background half of a user action's count refresh
+    /// (`refresh_album_counts`).
+    RefreshCountsSoon,
     /// A large selection's summary, read off the UI thread.
     BatchSummaryLoaded(Box<crate::app::batch_summary::LoadedSummary>),
     #[cfg_attr(test, allow(dead_code))]

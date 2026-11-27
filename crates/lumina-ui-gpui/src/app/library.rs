@@ -77,6 +77,10 @@ impl LuminaApp {
         self.map = Default::default();
         self.album_draft = Default::default();
         self.albums = Default::default();
+        // Until the new library's background count fetch lands, its sidebar
+        // shows zeros, never the old library's counts.
+        self.system_album_counts.clear();
+        self.duplicate_items_count = 0;
         self.delete_confirm_state = None;
         self.context_menu_state = None;
         self.cancel_tag_manager_prompts();
@@ -350,9 +354,20 @@ impl LuminaApp {
             AlbumSelection::AllLibrary => {
                 (self.total_library_count > 0).then_some(self.total_library_count)
             }
+            AlbumSelection::System(album) if self.count_refresh.stale_system.contains(album) => {
+                None
+            }
             AlbumSelection::System(album) => self.system_album_counts.get(album).copied(),
             AlbumSelection::User(id) => self.user_album_counts.get(id).copied(),
             AlbumSelection::Album(id) => self.albums.counts.get(id).copied(),
+            AlbumSelection::Trash
+                if self
+                    .count_refresh
+                    .stale_system
+                    .contains(&SystemAlbum::RecentlyDeleted) =>
+            {
+                None
+            }
             AlbumSelection::Trash => self
                 .system_album_counts
                 .get(&SystemAlbum::RecentlyDeleted)
@@ -364,6 +379,7 @@ impl LuminaApp {
                 .map(|(_, count)| *count),
             // Cached by refresh_album_counts.
             AlbumSelection::Untagged => Some(self.untagged_count),
+            AlbumSelection::Duplicates if self.count_refresh.duplicates_stale => None,
             AlbumSelection::Duplicates => Some(self.duplicate_items_count),
             AlbumSelection::AlbumsOverview | AlbumSelection::Tags | AlbumSelection::Downloads => {
                 Some(0)
