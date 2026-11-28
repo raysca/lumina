@@ -15,8 +15,8 @@ replace them.
   return to it later without scrubbing.
 - As a user reopening a video, I see my bookmarks on the scrub bar and click
   one to jump straight there.
-- As a keyboard user, I jump to the previous or next bookmark with
-  Shift+Left / Shift+Right and manage bookmarks without a mouse.
+- As a keyboard user, I jump to the previous or next bookmark with `[` / `]`
+  and manage bookmarks without a mouse.
 - As a user with many bookmarks, I name them ("goal", "speech starts") and
   pick one from a list.
 - As a user who deleted a bookmark by mistake, I press Cmd+Z to get it back.
@@ -32,6 +32,13 @@ replace them.
 - While a media item is in the Trash, the system shall keep its bookmarks so that a restore brings them back unchanged.
 - The system shall never modify the video file or its XMP sidecar to store a bookmark.
 - If a bookmark write fails, then the system shall revert the optimistic UI change, show the error in the error banner, and log the failure.
+
+### R10 Item navigation keeps a keyboard path
+
+- While a photo, an unplayable video, or a video playing in picture-in-picture is open in the viewer, when the user presses [ or ], the system shall move to the previous or next item as it does today.
+- While a playable video is open in the viewer, when the user presses Shift+[ or Shift+], the system shall move to the previous or next item.
+- The system shall offer Previous Item and Next Item in the command palette while the viewer is open.
+- The system shall list Shift+[ and Shift+] as Previous Item and Next Item for videos in the shortcut sheet.
 
 ### R2 Add a bookmark at the playhead
 
@@ -59,9 +66,9 @@ replace them.
 
 ### R5 Jump to previous or next bookmark
 
-- While a playable video is open in the viewer, when the user presses Shift+Right Arrow, the system shall seek to the first bookmark after the playhead.
-- While a playable video is open in the viewer, when the user presses Shift+Left Arrow, the system shall seek to the last bookmark that is more than 1 second before the playhead.
-- If no bookmark exists in the requested direction, then the system shall leave the playhead unchanged.
+- While a playable video is open in the viewer and not in picture-in-picture, when the user presses ], the system shall seek to the first bookmark after the playhead.
+- While a playable video is open in the viewer and not in picture-in-picture, when the user presses [, the system shall seek to the last bookmark that is more than 1 second before the playhead.
+- If no bookmark exists in the requested direction, then the system shall leave the playhead and the selected item unchanged.
 - The system shall offer Previous Bookmark and Next Bookmark in the command palette while a playable video is open.
 - While a playable video is open in the viewer, when the user presses Option+Left Arrow or Option+Right Arrow, the system shall keep jumping between chapters as it does today.
 
@@ -87,7 +94,7 @@ replace them.
 
 ### R9 Keyboard, accessibility and docs
 
-- The system shall list Add Bookmark (B), Previous Bookmark (Shift+Left) and Next Bookmark (Shift+Right) in the shortcut sheet.
+- The system shall list Add Bookmark (B), Previous Bookmark ([) and Next Bookmark (]) in the shortcut sheet, noting that [ and ] still move between items on photos.
 - The system shall give the bookmark transport buttons, markers, popover, rows and row actions stable debug_selector names, an id, an accessibility role and a label.
 - The system shall take every user-facing bookmark string from the i18n catalog.
 - The system shall give each icon-only bookmark control a tooltip.
@@ -108,8 +115,27 @@ replace them.
 
 ## Decisions
 
-The Clarify round timed out with no developer reply, so every answer below
-is the recommended default. All of them can be revisited.
+The developer's Clarify answers:
+
+- storage: In the catalog only (new table, schema migration). No XMP
+  sidecar, since XMP has no standard field for this. The video file is never
+  modified.
+- naming: Optional name. A new bookmark is added instantly at the playhead
+  with no name and shows as its time (e.g. 'Bookmark 1:23'). You can rename
+  it later.
+- ui: Markers on the scrub bar (styled differently from chapter ticks) plus
+  a bookmarks list in the viewer (a popover from a transport button). Each
+  row shows name and time; clicking a row seeks, and rows can be renamed or
+  deleted.
+- keys: B adds a bookmark at the playhead. [ and ] jump to the
+  previous/next bookmark. All three are also in the command palette and the
+  shortcut sheet. Chapter jumping stays as it is.
+- undo: Yes, through the existing undo stack, so deleting by mistake is
+  recoverable.
+- scope: No. Not in v1: a library-wide bookmarks view, searching or smart
+  albums by bookmark, or bookmarks on photos.
+
+How these are applied, plus the defaults I chose:
 
 - **Storage (Q storage):** catalog only, in a new `video_bookmarks` table
   (`id`, `media_id` FK `ON DELETE CASCADE`, `position_ms INTEGER`,
@@ -124,13 +150,18 @@ is the recommended default. All of them can be revisited.
   ticks, plus a Bookmarks transport button that opens a popover list (seek,
   rename, delete). The same transport is used in the immersive fullscreen
   HUD.
-- **Keys (Q keys):** B adds a bookmark. Shift+Left and Shift+Right jump to
-  the previous and next bookmark. `[` and `]` were the first choice, but the
-  viewer already uses them for previous/next item (`keymap/viewer.rs:101`).
-  Shift+arrows currently seek ±5 s like the plain arrows (the arrow handler
-  ignores modifiers), so the plain arrows still cover that. Option+arrows
-  still jump between chapters. All three bookmark actions are also in the
-  command palette and the shortcut sheet.
+- **Keys (Q keys):** B adds a bookmark. `[` and `]` jump to the previous and
+  next bookmark, as the developer chose. Today the viewer uses `[` and `]`
+  for previous/next item (`keymap/viewer.rs:101`), and on a playable video
+  they are the only keyboard path for that, because the plain arrows seek.
+  To keep a keyboard path (AGENTS §11), R10 does three things:
+  - `[` and `]` still move between items on photos, unplayable videos, and
+    while the video is in PiP.
+  - On a playable video, Shift+`[` and Shift+`]` move between items.
+  - Previous Item and Next Item are added to the command palette.
+
+  Option+arrows still jump between chapters. ⌘[ and ⌘] (Back/Forward) are
+  unchanged.
 - **Previous-bookmark tolerance:** while playing, "previous" skips any
   bookmark less than 1 s behind the playhead, so repeated presses move
   backwards instead of landing on the bookmark just passed (the usual
@@ -147,11 +178,17 @@ is the recommended default. All of them can be revisited.
 
 **Ambiguities resolved by default (confirm if they matter):**
 
-1. *Shift+arrow rebinding (R5).* Shift+Left/Right currently do the same as
-   the plain arrows (±5 s seek), so taking them over loses nothing, but
-   anyone used to holding Shift will notice. If this is unwanted, the
-   fallbacks are Option+Shift+arrows or merging bookmarks into the chapter
-   jumps.
+1. *`[` / `]` change meaning by context (R5, R10).* On a playable video they
+   jump between bookmarks; on a photo they move between items. This is the
+   developer's choice. The cost is that someone who uses `[`/`]` to go
+   through a mix of videos and photos now has to use Shift+`[`/`]` on
+   videos. When a video has no bookmark in that direction, the key does
+   nothing (R5). It deliberately does not fall through to item navigation,
+   so one key never does two different things. Confirm with the developer.
+   The alternative is to fall through to the next item.
+   - *Key reporting:* GPUI may report Shift+`[` as key `{` (with or without
+     the shift flag), depending on the keyboard layout. The implementer must
+     match both forms and test them.
 2. *"Navigate easily" scope.* This is read as navigation inside the open
    video. A cross-library "jump to bookmark" (open video X at 3:12) is out
    of scope. That is the biggest possible gap in the request.
@@ -167,6 +204,12 @@ is the recommended default. All of them can be revisited.
   not trashed.
 - *Up/Down (R4)* control volume in the viewer. The popover must absorb them
   (R4 covers this).
+- *`[` / `]` (R5 vs R10)* are now split by context. Any existing UI test
+  that presses `[`/`]` on a playable video to change items (grep
+  `crates/lumina-ui-gpui/src/tests/` for those keystrokes; not yet
+  audited) must be updated to Shift+`[`/`]`, and new tests must
+  prove that `[`/`]` still change items on a photo. Slideshow navigation
+  (`slideshow.rs`) calls `navigate_selection` directly and is not affected.
 - *B (R2)* is unbound in the viewer and the grid today. It must apply only
   in the viewer with a playable video, never in the grid.
 - *Undo (R8)* is a catalog-level, per-media change. It must not depend on
@@ -190,6 +233,6 @@ is the recommended default. All of them can be revisited.
 - *Docs.* The shortcut sheet is covered (R9). If there is a user-facing help
   or keyboard doc, update it too. No README claim is needed.
 - *Testing layers.* Catalog CRUD, cascade, unique index and migration go in
-  core tests. The keyboard flows (B, Shift+arrows, popover navigation,
+  core tests. The keyboard flows (B, `[`/`]`, Shift+`[`/`]`, popover navigation,
   rename absorbing keys, Delete not trashing) and marker clicks go in
   in-process UI tests in `crates/lumina-ui-gpui/src/tests/`.
