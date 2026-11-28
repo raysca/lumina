@@ -248,6 +248,13 @@ impl Catalog {
             "#,
             params![keep.0 as i64, other.0 as i64],
         )?;
+        // The delete below cascades; keep the folded row's bookmarks (a moved
+        // or renamed video) unless `keep` already has one at that position.
+        tx.execute(
+            "INSERT OR IGNORE INTO video_bookmarks (media_id, position_ms, name, created_epoch_ms)
+             SELECT ?1, position_ms, name, created_epoch_ms FROM video_bookmarks WHERE media_id = ?2;",
+            params![keep.0 as i64, other.0 as i64],
+        )?;
         let (path, parent, name, inode): (String, String, String, Option<i64>) = tx.query_row(
             r#"
             SELECT m.file_path, m.parent_dir, m.file_name, s.file_inode

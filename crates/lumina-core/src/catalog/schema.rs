@@ -274,6 +274,20 @@ impl Catalog {
                 FOREIGN KEY (media_id) REFERENCES media_items(id) ON DELETE CASCADE
             );
 
+            -- v28: named playhead positions per video. Not searched, so no
+            -- trigger. A row is kept while its item is in the Trash and goes
+            -- with the item when it is deleted for good.
+            CREATE TABLE IF NOT EXISTS video_bookmarks (
+                id INTEGER PRIMARY KEY,
+                media_id INTEGER NOT NULL,
+                position_ms INTEGER NOT NULL,
+                name TEXT,
+                created_epoch_ms INTEGER NOT NULL,
+                FOREIGN KEY (media_id) REFERENCES media_items(id) ON DELETE CASCADE
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_video_bookmarks_media_pos
+                ON video_bookmarks(media_id, position_ms);
+
             -- v18: non-destructive edits per item; rotation stays in
             -- media_items.rotation_quarters. A row with no edit is deleted
             -- instead of stored.
