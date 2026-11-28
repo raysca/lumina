@@ -161,6 +161,8 @@ pub struct VideoPlaybackState {
     pub resume_after_scrub: bool,
     /// In and out points of the open video, for this session only.
     pub loop_range: crate::app::loop_range::LoopRange,
+    /// Bookmarks of the open video, for this session only.
+    pub bookmarks: crate::app::video_bookmarks::VideoBookmarks,
     /// Audio tracks and chapters of the open video, for this session only.
     pub tracks: crate::app::video_tracks::VideoTracks,
     /// Why the open video failed to load, shown in the viewer card and in

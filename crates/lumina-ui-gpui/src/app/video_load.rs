@@ -82,6 +82,7 @@ impl LuminaApp {
         self.video.load_error = None;
         self.video.load_file_gone = false;
         self.video.tracks = Default::default();
+        self.video.bookmarks = Default::default();
         let id = item.id;
         let path = item.path.clone();
         let saved = self
@@ -143,6 +144,8 @@ impl LuminaApp {
                 let target = pending_load_target(pending_seek, start, meta.duration_secs);
                 self.video.playback_time = target;
                 self.video.tracks = tracks;
+                // One indexed read; the list is kept fresh by each write.
+                self.reload_bookmarks();
                 if pending_seek.is_none() && target > 0.0 {
                     self.last_action =
                         Some(format!("Resumed at {}", format_duration_badge(target)));

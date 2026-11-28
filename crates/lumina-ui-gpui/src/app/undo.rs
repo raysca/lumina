@@ -11,7 +11,7 @@
 use anyhow::Result;
 use gpui::*;
 use lumina_core::{
-    Album, Edits, LuminaEngine, MediaId, SmartAlbum, TagChange, TagReplay, TemplateChange,
+    Album, Bookmark, Edits, LuminaEngine, MediaId, SmartAlbum, TagChange, TagReplay, TemplateChange,
 };
 
 use crate::app::tag_undo::TagViewRefs;
@@ -142,6 +142,13 @@ pub enum UndoAction {
         /// opened after it; see `push_tag_rows_undo`.
         moves: Vec<(String, String)>,
     },
+    /// A bookmark added (`before` None), deleted (`after` None) or renamed.
+    /// Undo and redo write the catalog even with the video closed.
+    Bookmark {
+        id: MediaId,
+        before: Option<Bookmark>,
+        after: Option<Bookmark>,
+    },
     /// A deleted metadata template (user config, not the catalog); undo
     /// puts it back at `index`.
     TemplateDeleted {
@@ -193,6 +200,8 @@ impl UndoAction {
             | UndoAction::AlbumDeleted { .. }
             | UndoAction::AlbumMembership { .. }
             | UndoAction::AlbumCover { .. }
+            // Bookmarks live in the catalog only, never in a sidecar.
+            | UndoAction::Bookmark { .. }
             | UndoAction::TemplateDeleted { .. } => Vec::new(),
             UndoAction::Template { change } => change.affected_ids(),
             UndoAction::TagRows { change, .. } => change.affected_ids(),
@@ -226,6 +235,7 @@ impl UndoAction {
             UndoAction::AlbumMembership { added: true, .. } => "add to album",
             UndoAction::AlbumMembership { added: false, .. } => "remove from album",
             UndoAction::AlbumCover { .. } => "album cover",
+            UndoAction::Bookmark { .. } => "bookmark",
             UndoAction::Template { .. } => "template",
             UndoAction::TemplateDeleted { .. } => "template delete",
             UndoAction::TagRows { label, .. } => label,
@@ -352,6 +362,21 @@ impl UndoAction {
             } => {
                 let cover = if before { *b } else { *a };
                 set_album_cover_or_clear(engine, *album, cover)
+            }
+            UndoAction::Bookmark {
+                before: b,
+                after: a,
+                ..
+            } => {
+                let (from, to) = if before { (&*a, &*b) } else { (&*b, &*a) };
+                match (from, to) {
+                    (None, Some(row)) => engine.restore_bookmark(row),
+                    (Some(row), None) => engine.delete_bookmark(row.id),
+                    (Some(_), Some(row)) => {
+                        engine.rename_bookmark(row.id, row.name.as_deref().unwrap_or(""))
+                    }
+                    (None, None) => Ok(()),
+                }
             }
             UndoAction::Template { change } => engine.replay_template_change(change, before),
             // Config, not the catalog: `apply_history_action` handles it.
@@ -584,6 +609,12 @@ impl LuminaApp {
                 };
                 if !edited.is_empty() {
                     self.after_edits_written(&edited, cx);
+                }
+                // Only an open video shows its bookmarks.
+                if let UndoAction::Bookmark { id, .. } = action {
+                    if self.bookmark_media() == Some(*id) {
+                        self.reload_bookmarks();
+                    }
                 }
                 // Get Info caches rights per item; reload them.
                 if matches!(action, UndoAction::Template { .. }) {

@@ -120,6 +120,7 @@ mod ui_thread;
 // `lumina_core::update`.
 #[cfg(target_os = "macos")]
 mod updates;
+mod video_bookmarks;
 mod video_controls;
 mod video_filters;
 mod video_player;

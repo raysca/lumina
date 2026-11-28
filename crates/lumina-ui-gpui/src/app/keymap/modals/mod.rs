@@ -228,6 +228,17 @@ impl LuminaApp {
             return true;
         }
 
+        // 4c. Renaming a bookmark in the viewer's popover: Esc leaves the
+        // popover open; every other key is absorbed.
+        if self.video.bookmarks.renaming.is_some() {
+            match key {
+                "escape" => self.cancel_bookmark_rename(cx),
+                "enter" | "return" => self.commit_bookmark_rename(cx),
+                _ => {}
+            }
+            return true;
+        }
+
         // 5. The Tags page's rename and alias fields (its other keys are
         // page keys, `keymap/tags_page.rs`). Every other key is absorbed.
         if self.tag_manager.merge.is_some() {
