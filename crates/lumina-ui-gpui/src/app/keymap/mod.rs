@@ -399,6 +399,12 @@ impl LuminaApp {
             return;
         }
 
+        // The viewer's bookmarks popover takes ↑/↓/↵/⌫/⌦/Esc before ↵ would
+        // close the viewer.
+        if self.handle_bookmarks_popover_key(key, keystroke, cx) {
+            return;
+        }
+
         // Enter/Return: Close viewer if open, or open selected item
         if key == "enter" || key == "return" {
             if self.is_fullscreen_viewer {

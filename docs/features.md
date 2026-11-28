@@ -40,7 +40,8 @@ The complete feature reference. For the overview, see the [README](../README.md)
   or dragging the scrubber previews real frames; a playing video pauses while
   you drag), frame stepping, speed, mute (both remembered between launches), looping and a loop range for the open
   video (⌥I start, ⌥O end, ⌥X clear), chapter marks on the scrubber with
-  ⌥← / ⌥→ for the previous / next chapter, and an Audio menu (also ⌘K
+  ⌥← / ⌥→ for the previous / next chapter, bookmarks (B adds one, [ / ]
+  jump between them; item navigation on a video moves to ⇧[ / ⇧]), and an Audio menu (also ⌘K
   "Audio Track: …") when a file offers more than one alternative audio
   track; the choice lasts until the video closes. Subtitles are not shown
   yet. Picture-in-Picture (⌥P) is a detached

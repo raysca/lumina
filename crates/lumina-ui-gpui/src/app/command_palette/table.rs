@@ -150,6 +150,12 @@ pub fn commands() -> &'static [Command] {
         cmd(SetLoopStart, "command.set_loop_start", "⌥I", "video loop range in point start"),
         cmd(SetLoopEnd, "command.set_loop_end", "⌥O", "video loop range out point end"),
         cmd(ClearLoopRange, "command.clear_loop_range", "⌥X", "video loop range remove reset"),
+        cmd(AddBookmark, "command.add_bookmark", "B", "video bookmark marker add mark playhead"),
+        cmd(ShowBookmarks, "command.show_bookmarks", "", "video bookmarks list markers chapters"),
+        cmd(PreviousBookmark, "command.previous_bookmark", "[", "video bookmark marker back jump"),
+        cmd(NextBookmark, "command.next_bookmark", "]", "video bookmark marker forward jump"),
+        cmd(PreviousItem, "command.previous_item", "[", "viewer previous photo video item back"),
+        cmd(NextItem, "command.next_item", "]", "viewer next photo video item forward"),
         cmd(VolumeUp, "command.volume_up", "↑", "video sound louder audio"),
         cmd(VolumeDown, "command.volume_down", "↓", "video sound quieter softer audio"),
         cmd(PreviousFrame, "command.previous_frame", ",", "video frame step back"),
@@ -213,10 +219,10 @@ mod table_tests {
             .fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
                 (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
             });
-        assert_eq!(table.len(), 158, "command count changed");
+        assert_eq!(table.len(), 164, "command count changed");
         assert_eq!(
             hash,
-            805_118_766_636_442_323,
+            6_323_664_975_660_466_141,
             "command table changed:\n{}",
             rows.join("\n")
         );
