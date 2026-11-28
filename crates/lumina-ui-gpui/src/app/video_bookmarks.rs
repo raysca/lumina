@@ -4,8 +4,8 @@
 //! and again after every write, so what the viewer shows is always what the
 //! catalog holds (a failed write needs no separate revert).
 
-// The viewer controls and keys that call the rest arrive with the bookmark
-// UI; the actions are tested here first.
+// The keys that call the rest arrive with the keyboard task; the actions
+// are tested here first.
 #![allow(dead_code)]
 
 use gpui::*;

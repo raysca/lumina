@@ -142,3 +142,202 @@ fn menus_exclude_each_other() {
         assert!(!app.video.bookmarks.menu_open && app.video.speed_menu_open);
     });
 }
+
+// ---- Rendered controls: markers, buttons and the popover. ----
+
+use crate::tests::helpers::{click, keystrokes, render_ui};
+use gpui::Modifiers;
+
+type Fixture = (
+    super::helpers::TempLibrary,
+    std::sync::Arc<lumina_core::LuminaEngine>,
+    gpui::Entity<crate::LuminaApp>,
+    &'static mut gpui::VisualTestContext,
+    MediaId,
+);
+
+/// A catalogued item opened in the viewer as a loaded 60 s video, rendered.
+fn open_rendered(prefix: &str) -> Fixture {
+    let (dir, engine) = seed_library(prefix, 2);
+    let mut item = engine.get_item_slice(0..1).remove(0);
+    item.media_type = lumina_core::MediaType::Video;
+    let id = item.id;
+    let cx = Box::leak(Box::new(crate::tests::TestApp::single()));
+    let (view, vcx) = app_with_library(cx, engine.clone());
+    view.update(vcx, |app, cx| {
+        app.open_viewer(item, cx);
+        // The file is not a real video: pretend the load succeeded.
+        app.video.load_error = None;
+        app.video.duration = 60.0;
+        app.reload_bookmarks();
+        cx.notify();
+    });
+    render_ui(vcx);
+    (dir, engine, view, vcx, id)
+}
+
+fn playhead(view: &gpui::Entity<crate::LuminaApp>, vcx: &mut gpui::VisualTestContext) -> f64 {
+    view.update(vcx, |app, _| app.video.playback_time)
+}
+
+#[core::prelude::v1::test]
+fn add_button_adds_a_row_marker_and_catalog_row() {
+    let (_dir, engine, view, vcx, id) = open_rendered("bm_add_btn");
+    view.update(vcx, |app, _| app.video.playback_time = 30.0);
+    click(vcx, "video-bookmark-add");
+    assert_eq!(rows(&engine, id)[0].position_ms, 30_000);
+    let track = vcx.debug_bounds("video-scrubber").unwrap();
+    let marker = vcx.debug_bounds("video-bookmark-marker-0").unwrap();
+    let mid = f32::from(track.left()) + f32::from(track.size.width) * 0.5;
+    assert!(
+        (f32::from(marker.center().x) - mid).abs() < 1.5,
+        "a marker at 30 of 60 s sits mid-track"
+    );
+    click(vcx, "video-bookmarks-button");
+    assert!(vcx.debug_bounds("video-bookmark-row-0").is_some());
+    assert!(vcx.debug_bounds("video-bookmark-row-1").is_none());
+}
+
+#[core::prelude::v1::test]
+fn clicking_a_marker_seeks_and_one_past_the_end_draws_at_track_end() {
+    let (_dir, engine, view, vcx, id) = open_rendered("bm_marker");
+    engine.add_bookmark(id, 15_000).unwrap();
+    engine.add_bookmark(id, 90_000).unwrap();
+    view.update(vcx, |app, cx| {
+        app.reload_bookmarks();
+        cx.notify();
+    });
+    render_ui(vcx);
+    click(vcx, "video-bookmark-marker-0");
+    assert!((playhead(&view, vcx) - 15.0).abs() < 0.01, "seeks to 0:15");
+    assert!(
+        !view.update(vcx, |app, _| app.video.is_scrubbing),
+        "a marker press does not start a scrub"
+    );
+    let track = vcx.debug_bounds("video-scrubber").unwrap();
+    let late = vcx.debug_bounds("video-bookmark-marker-1").unwrap();
+    assert!(
+        (f32::from(late.center().x) - f32::from(track.right())).abs() < 1.5,
+        "a bookmark past the duration draws at the track end"
+    );
+    click(vcx, "video-bookmark-marker-1");
+    assert!(
+        (playhead(&view, vcx) - 60.0).abs() < 0.01,
+        "seeks to the end"
+    );
+}
+
+#[core::prelude::v1::test]
+fn popover_lists_rows_in_time_order_and_shows_the_empty_state() {
+    let (_dir, engine, view, vcx, id) = open_rendered("bm_popover");
+    click(vcx, "video-bookmarks-button");
+    assert!(vcx.debug_bounds("video-bookmarks-popover").is_some());
+    assert!(
+        vcx.debug_bounds(
+            "video-bookmarks-empty-text:No bookmarks yet. Press B to add one at the playhead."
+        )
+        .is_some(),
+        "the empty state names B"
+    );
+    engine.add_bookmark(id, 40_000).unwrap();
+    engine.add_bookmark(id, 5_000).unwrap();
+    view.update(vcx, |app, cx| {
+        app.reload_bookmarks();
+        cx.notify();
+    });
+    render_ui(vcx);
+    let first = vcx.debug_bounds("video-bookmark-row-0").unwrap();
+    let second = vcx.debug_bounds("video-bookmark-row-1").unwrap();
+    assert!(first.top() < second.top(), "rows are in ascending time");
+    view.update(vcx, |app, _| {
+        assert_eq!(app.video.bookmarks.list[0].position_ms, 5_000)
+    });
+    click(vcx, "video-bookmark-seek-1");
+    assert!(
+        (playhead(&view, vcx) - 40.0).abs() < 0.01,
+        "a row click seeks"
+    );
+}
+
+#[core::prelude::v1::test]
+fn rename_action_saves_the_trimmed_name_and_delete_removes_everywhere() {
+    let (_dir, engine, view, vcx, id) = open_rendered("bm_rename");
+    engine.add_bookmark(id, 10_000).unwrap();
+    engine.add_bookmark(id, 20_000).unwrap();
+    view.update(vcx, |app, cx| {
+        app.reload_bookmarks();
+        cx.notify();
+    });
+    render_ui(vcx);
+    click(vcx, "video-bookmarks-button");
+    click(vcx, "video-bookmark-rename-btn-0");
+    assert!(
+        vcx.debug_bounds("video-bookmark-rename-0").is_some(),
+        "the inline field shows"
+    );
+    view.update(vcx, |app, _| {
+        app.video.bookmarks.rename_buffer = "  Intro  ".into()
+    });
+    keystrokes(vcx, "enter");
+    assert_eq!(rows(&engine, id)[0].name.as_deref(), Some("Intro"));
+    assert!(
+        vcx.debug_bounds("video-bookmarks-popover").is_some(),
+        "the popover stays open after a rename"
+    );
+
+    click(vcx, "video-bookmark-delete-0");
+    assert_eq!(rows(&engine, id).len(), 1, "the catalog row is gone");
+    assert_eq!(rows(&engine, id)[0].position_ms, 20_000);
+    assert!(vcx.debug_bounds("video-bookmark-row-1").is_none());
+    assert!(vcx.debug_bounds("video-bookmark-marker-1").is_none());
+    assert!(vcx.debug_bounds("video-bookmark-marker-0").is_some());
+}
+
+#[core::prelude::v1::test]
+fn backdrop_click_closes_the_popover_but_not_the_viewer() {
+    let (_dir, _engine, view, vcx, _id) = open_rendered("bm_backdrop");
+    click(vcx, "video-bookmarks-button");
+    assert!(vcx.debug_bounds("video-bookmarks-popover").is_some());
+    let controls = vcx.debug_bounds("video-time").unwrap().center();
+    vcx.simulate_click(controls, Modifiers::default());
+    render_ui(vcx);
+    assert!(vcx.debug_bounds("video-bookmarks-popover").is_none());
+    view.update(vcx, |app, _| assert!(app.is_fullscreen_viewer));
+}
+
+#[core::prelude::v1::test]
+fn buttons_are_absent_for_an_unplayable_video() {
+    let (_dir, _engine, view, vcx, _id) = open_rendered("bm_unplayable");
+    assert!(vcx.debug_bounds("video-bookmark-add").is_some());
+    view.update(vcx, |app, cx| {
+        app.video.load_error = Some("broken".into());
+        app.video.player = None;
+        cx.notify();
+    });
+    render_ui(vcx);
+    assert!(vcx.debug_bounds("video-bookmark-add").is_none());
+    assert!(vcx.debug_bounds("video-bookmarks-button").is_none());
+}
+
+#[core::prelude::v1::test]
+fn markers_and_popover_render_in_the_immersive_hud_and_keep_it_up() {
+    let (_dir, engine, view, vcx, id) = open_rendered("bm_hud");
+    engine.add_bookmark(id, 12_000).unwrap();
+    view.update(vcx, |app, cx| {
+        app.reload_bookmarks();
+        app.enter_immersive_fullscreen(None, cx);
+    });
+    render_ui(vcx);
+    assert!(vcx.debug_bounds("video-bookmark-marker-0").is_some());
+    click(vcx, "video-bookmarks-button");
+    assert!(vcx.debug_bounds("video-bookmarks-popover").is_some());
+    vcx.executor()
+        .advance_clock(crate::app::viewer_actions::HUD_IDLE * 2);
+    vcx.run_until_parked();
+    render_ui(vcx);
+    assert!(
+        view.update(vcx, |app, _| app.immersive_hud_visible),
+        "an open popover holds the HUD up past the idle time"
+    );
+    assert!(vcx.debug_bounds("video-bookmarks-popover").is_some());
+}

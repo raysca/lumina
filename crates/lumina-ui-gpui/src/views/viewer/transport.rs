@@ -181,7 +181,9 @@ impl ViewerTransport {
         } else {
             Vec::new()
         };
-        let menu_open = this.video.speed_menu_open || this.video.tracks.audio_menu_open;
+        let menu_open = this.video.speed_menu_open
+            || this.video.tracks.audio_menu_open
+            || this.video.bookmarks.menu_open;
         // The open video's strip frames, once built.
         let frames = this
             .video
@@ -339,6 +341,7 @@ impl ViewerTransport {
                             .w(px(1.5))
                             .bg(theme::strip_tick())
                     }))
+                    .children(super::bookmarks::render_markers(this, duration, cx))
                     // Played portion up to the playhead: tinted on the plain
                     // bar; over frames the dimming after it marks progress.
                     .child(
@@ -415,6 +418,7 @@ impl ViewerTransport {
                             cx.listener(|this, _e: &MouseDownEvent, _w, cx| {
                                 this.video.speed_menu_open = false;
                                 this.video.tracks.audio_menu_open = false;
+                                this.close_bookmarks_menu();
                                 cx.notify();
                             }),
                         ),

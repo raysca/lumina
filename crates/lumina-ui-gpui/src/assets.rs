@@ -19,6 +19,8 @@ static LUCIDE: &[(&str, &str)] = lucide!(
     "arrow-up",
     "arrow-up-narrow-wide",
     "audio-lines",
+    "bookmark",
+    "bookmark-plus",
     "calendar",
     "camera",
     "check",

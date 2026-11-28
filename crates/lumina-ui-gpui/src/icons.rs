@@ -101,6 +101,8 @@ pub enum Icon {
     Settings2,
     Wrench,
     Eraser,
+    Bookmark,
+    BookmarkPlus,
 }
 
 impl Icon {
@@ -204,6 +206,8 @@ impl Icon {
         Icon::Settings2,
         Icon::Wrench,
         Icon::Eraser,
+        Icon::Bookmark,
+        Icon::BookmarkPlus,
     ];
 
     pub fn path(self) -> &'static str {
@@ -304,6 +308,8 @@ impl Icon {
             Self::Settings2 => "icons/settings-2.svg",
             Self::Wrench => "icons/wrench.svg",
             Self::Eraser => "icons/eraser.svg",
+            Self::Bookmark => "icons/bookmark.svg",
+            Self::BookmarkPlus => "icons/bookmark-plus.svg",
         }
     }
 }
