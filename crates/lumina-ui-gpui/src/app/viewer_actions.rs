@@ -492,6 +492,7 @@ impl LuminaApp {
             || self.context_menu_state.is_some()
             || self.video.speed_menu_open
             || self.video.tracks.audio_menu_open
+            || self.video.bookmarks.menu_open
             || self.video.is_scrubbing
             || self.viewer_state.is_dragging
             || self.viewer_shortcuts_open

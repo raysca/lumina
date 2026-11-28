@@ -117,7 +117,10 @@ const SHORTCUT_SECTIONS: [(&str, &[(&str, &str)]); 12] = [
     (
         "VIEWER",
         &[
-            ("[ / ]", "Previous / next"),
+            ("[ / ]", "Previous / next photo"),
+            ("B", "Add bookmark (video)"),
+            ("[ / ]", "Previous / next bookmark (video)"),
+            ("⇧[ / ⇧]", "Previous / next item (video)"),
             ("← / →", "Previous / next photo"),
             ("Enter / Esc", "Close viewer"),
             ("⌃⌘F", "Full screen"),

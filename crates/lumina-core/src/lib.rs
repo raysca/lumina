@@ -45,7 +45,7 @@ use std::sync::Arc;
 
 pub use cache::DiskCache;
 pub use catalog::{
-    Album, AlbumCard, AlbumStats, Catalog, CropRect, DateSpan, DayPlace, DeleteOutcome,
+    Album, AlbumCard, AlbumStats, Bookmark, Catalog, CropRect, DateSpan, DayPlace, DeleteOutcome,
     DeletedItem, DeletionTarget, DownloadRow, DownloadState, DuplicateMerge, Edits, GeoPoint,
     KeeperSnapshot, LayoutCell, MergeUndo, PlaceCount, PriorDownload, RejectedItems, Rights,
     StorageSummary, TagChange, TagReplay, TemplateChange, ViewScope, ViewTotals, SCHEMA_VERSION,
@@ -713,6 +713,31 @@ impl LuminaEngine {
     /// Each id's persisted rotation; ids not in the catalog are left out.
     pub fn get_rotations(&self, ids: &[MediaId]) -> Result<HashMap<MediaId, u8>> {
         self.catalog.get_rotations(ids)
+    }
+
+    /// A video's bookmarks, earliest position first.
+    pub fn bookmarks_for(&self, id: MediaId) -> Result<Vec<Bookmark>> {
+        self.catalog.bookmarks_for(id)
+    }
+
+    /// Adds a bookmark at `position_ms`; `None` when one is already there.
+    pub fn add_bookmark(&self, id: MediaId, position_ms: i64) -> Result<Option<Bookmark>> {
+        self.catalog.add_bookmark(id, position_ms)
+    }
+
+    /// Renames a bookmark; a blank name clears it.
+    pub fn rename_bookmark(&self, id: i64, name: &str) -> Result<()> {
+        self.catalog.rename_bookmark(id, name)
+    }
+
+    /// Deletes a bookmark.
+    pub fn delete_bookmark(&self, id: i64) -> Result<()> {
+        self.catalog.delete_bookmark(id)
+    }
+
+    /// Puts back a deleted bookmark exactly as it was (id and created time).
+    pub fn restore_bookmark(&self, bookmark: &Bookmark) -> Result<()> {
+        self.catalog.restore_bookmark(bookmark)
     }
 
     /// Each id's edits (rotation, crop, exposure, auto-enhance); ids not in

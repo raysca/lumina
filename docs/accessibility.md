@@ -214,6 +214,15 @@ Lumina is designed to be usable without a mouse:
   End, Clear Loop Range). A dialog absorbs the keys, the palette takes them as typed text, and in a
   text field they type the ⌥ character instead. Setting a point shows its time
   in a toast.
+- **Video bookmarks**: with a playable video open in the viewer (not in
+  Picture in Picture), `B` adds a bookmark at the playhead, `]` / `[` jump
+  to the next / previous one, and ⌘K Add Bookmark, Show Bookmarks, Previous
+  Bookmark and Next Bookmark do the same. In the Bookmarks popover `↑` / `↓`
+  move the focused row, `↵` seeks, `⌫` / `⌦` delete that bookmark (never the
+  video) and `Esc` closes the popover, not the viewer. On a playable video
+  the item keys are `⇧[` / `⇧]` (or ⌘K Previous Item / Next Item); photos
+  keep `[` / `]`. Bookmark changes undo with `⌘Z`. Not checked with
+  VoiceOver.
 - **Chapters and audio tracks**: with a video open in the viewer, `⌥←` /
   `⌥→` go to the previous / next chapter and a toast names it (`⌥←` restarts
   the current chapter when more than 3 s into it, otherwise goes to the one

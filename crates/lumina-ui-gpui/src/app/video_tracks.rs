@@ -127,6 +127,7 @@ impl LuminaApp {
     pub fn toggle_audio_menu(&mut self, cx: &mut Context<Self>) {
         self.video.tracks.audio_menu_open = !self.video.tracks.audio_menu_open;
         self.video.speed_menu_open = false;
+        self.close_bookmarks_menu();
         cx.notify();
     }
 

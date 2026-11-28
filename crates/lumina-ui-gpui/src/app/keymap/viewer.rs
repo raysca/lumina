@@ -97,13 +97,21 @@ impl LuminaApp {
             return true;
         }
 
-        // Bracket keys [ and ] for prev/next item navigation in viewer
-        if key == "[" {
-            self.navigate_selection(-1, cx);
-            return true;
-        }
-        if key == "]" {
-            self.navigate_selection(1, cx);
+        // [ / ] jump bookmarks on a playable, non-PiP video; Shift+[ / Shift+]
+        // (reported as `{` / `}` or as `[` / `]` with shift) and every other
+        // item (photos, unplayable videos, PiP) move between items.
+        let bracket = match key {
+            "[" | "{" => Some(false),
+            "]" | "}" => Some(true),
+            _ => None,
+        };
+        if let Some(forward) = bracket {
+            let shifted = keystroke.modifiers.shift || key == "{" || key == "}";
+            if self.loop_range_applies() && !shifted {
+                self.jump_bookmark(forward, cx);
+            } else {
+                self.navigate_selection(if forward { 1 } else { -1 }, cx);
+            }
             return true;
         }
 
@@ -175,6 +183,13 @@ impl LuminaApp {
                 self.jump_chapter(key == "right", cx);
                 return true;
             }
+            if !keystroke.modifiers.alt
+                && !keystroke.modifiers.shift
+                && key.eq_ignore_ascii_case("b")
+            {
+                self.add_bookmark_at_playhead(cx);
+                return true;
+            }
             if key == "space" || key.eq_ignore_ascii_case("k") {
                 self.toggle_video_play(cx);
                 return true;
@@ -221,7 +236,11 @@ impl LuminaApp {
         // viewer. Escape and the viewer Back button are the exits.
 
         if key == "escape" {
-            if self.video.speed_menu_open || self.video.tracks.audio_menu_open {
+            if self.video.speed_menu_open
+                || self.video.tracks.audio_menu_open
+                || self.video.bookmarks.menu_open
+            {
+                self.close_bookmarks_menu();
                 self.video.speed_menu_open = false;
                 self.video.tracks.audio_menu_open = false;
                 cx.notify();
@@ -243,6 +262,60 @@ impl LuminaApp {
             return true;
         }
 
+        true
+    }
+
+    /// Keys while the bookmarks popover is open: ↑/↓ move the focused row, ↵
+    /// seeks to it, ⌫/⌦ delete it (never the video) and Esc closes the
+    /// popover, not the viewer. Runs before the global ↵ (close viewer).
+    /// Returns `true` when the key was absorbed.
+    pub(crate) fn handle_bookmarks_popover_key(
+        &mut self,
+        key: &str,
+        keystroke: &Keystroke,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.is_fullscreen_viewer || !self.video.bookmarks.menu_open {
+            return false;
+        }
+        let m = &keystroke.modifiers;
+        if m.platform || m.control || m.alt || m.shift {
+            return false;
+        }
+        let count = self.video.bookmarks.list.len();
+        let focused_id = self
+            .video
+            .bookmarks
+            .focused
+            .and_then(|i| self.video.bookmarks.list.get(i))
+            .map(|b| b.id);
+        match key {
+            "up" | "down" => {
+                let b = &mut self.video.bookmarks;
+                b.focused = match (b.focused, key) {
+                    _ if count == 0 => None,
+                    (None, _) => Some(0),
+                    (Some(i), "up") => Some(i.saturating_sub(1)),
+                    (Some(i), _) => Some((i + 1).min(count - 1)),
+                };
+                cx.notify();
+            }
+            "enter" | "return" => {
+                if let Some(id) = focused_id {
+                    self.seek_to_bookmark(id, cx);
+                }
+            }
+            "backspace" | "delete" => {
+                if let Some(id) = focused_id {
+                    self.delete_bookmark(id, cx);
+                }
+            }
+            "escape" => {
+                self.close_bookmarks_menu();
+                cx.notify();
+            }
+            _ => return false,
+        }
         true
     }
 }

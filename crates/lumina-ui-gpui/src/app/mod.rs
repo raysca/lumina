@@ -68,6 +68,7 @@ pub mod types;
 pub mod undo;
 pub mod updates;
 pub mod video_actions;
+pub mod video_bookmarks;
 pub mod video_load;
 pub mod video_tracks;
 pub mod video_volume;

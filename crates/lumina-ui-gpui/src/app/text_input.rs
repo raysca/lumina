@@ -50,6 +50,8 @@ pub(crate) enum TextTarget {
     TagManagerSearch,
     Search,
     NetworkImportUrl,
+    /// A bookmark's name in the viewer's bookmarks popover.
+    BookmarkRename,
     /// A metadata template editor field.
     Template(TemplateField),
 }
@@ -107,6 +109,7 @@ impl TextTarget {
             }
             Search => ("", "Search"),
             NetworkImportUrl => ("Paste a video link (⌘V)", "Video link"),
+            BookmarkRename => ("", "Bookmark name"),
             Template(field) => template_placeholder_and_label(field),
         };
         (placeholder.into(), label)
@@ -559,6 +562,8 @@ impl LuminaApp {
             Caption
         } else if self.albums.renaming.is_some() {
             AlbumRename
+        } else if self.video.bookmarks.renaming.is_some() {
+            BookmarkRename
         } else if self.tag_manager.merge.is_some() {
             TagMergeFilter
         } else if self.tag_manager.editing.is_some() {
@@ -592,6 +597,7 @@ impl LuminaApp {
             Location => &mut self.caption.location_input_buffer,
             Caption => &mut self.caption.input_buffer,
             AlbumRename => &mut self.albums.rename_buffer,
+            BookmarkRename => &mut self.video.bookmarks.rename_buffer,
             AlbumPicker => &mut self.albums.picker.as_mut()?.filter,
             TagManagerRename => &mut self.tag_manager.editing_buffer,
             TagManagerAlias => &mut self.tag_manager.alias_buffer,
@@ -627,6 +633,7 @@ impl LuminaApp {
             Tag | AlbumRename | AlbumPicker | TagManagerRename | TagManagerAlias
             | TagMergeFilter => MAX_NAME_CHARS,
             Template(TemplateField::Name) => MAX_NAME_CHARS,
+            BookmarkRename => crate::app::video_bookmarks::MAX_BOOKMARK_NAME_CHARS,
             AlbumDraft if self.album_draft.focus == DraftFocus::Title => MAX_NAME_CHARS,
             // The bar edits the text after its chips; the whole query stays
             // within the cap.

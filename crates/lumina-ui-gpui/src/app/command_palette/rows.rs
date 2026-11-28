@@ -255,7 +255,14 @@ impl LuminaApp {
             | CommandId::VolumeUp
             | CommandId::VolumeDown
             | CommandId::PreviousFrame
-            | CommandId::NextFrame => self.loop_range_applies(),
+            | CommandId::NextFrame
+            | CommandId::AddBookmark
+            | CommandId::ShowBookmarks
+            | CommandId::PreviousBookmark
+            | CommandId::NextBookmark => self.loop_range_applies(),
+            CommandId::PreviousItem | CommandId::NextItem => {
+                self.is_fullscreen_viewer && self.slideshow.is_none()
+            }
             CommandId::ViewerZoom(_) => {
                 self.is_fullscreen_viewer
                     && self

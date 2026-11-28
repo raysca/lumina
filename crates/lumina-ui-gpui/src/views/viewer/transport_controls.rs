@@ -42,6 +42,12 @@ fn round_button(id: &'static str, icon: Icon, label: String, on: bool) -> Statef
         .child(render_icon(icon, theme::ICON_MD, theme::t1()))
 }
 
+/// Add Bookmark and Bookmarks are offered for a playable clip, not one that
+/// failed to load or plays in picture-in-picture.
+fn bookmarks_offered(this: &LuminaApp) -> bool {
+    !this.video.in_pip && !this.video_unplayable()
+}
+
 /// The controls row under the scrubber.
 pub(super) fn render(
     this: &LuminaApp,
@@ -192,6 +198,42 @@ pub(super) fn render(
                     .child(render_audio_button(this, cx))
                     .when(video.tracks.audio_menu_open, |zone| {
                         zone.child(render_audio_menu(this, cx))
+                    }),
+            )
+        })
+        .when(bookmarks_offered(this), |zone| {
+            zone.child(
+                round_button(
+                    "video-bookmark-add",
+                    Icon::BookmarkPlus,
+                    t("video.bookmark_add"),
+                    false,
+                )
+                .debug_selector(|| "video-bookmark-add".to_string())
+                .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
+                    this.add_bookmark_at_playhead(cx);
+                })),
+            )
+            .child(
+                div()
+                    .relative()
+                    .child(
+                        round_button(
+                            "video-bookmarks-btn",
+                            Icon::Bookmark,
+                            t("video.bookmarks"),
+                            video.bookmarks.menu_open,
+                        )
+                        .debug_selector(|| "video-bookmarks-button".to_string())
+                        .aria_expanded(video.bookmarks.menu_open)
+                        .on_click(cx.listener(
+                            |this, _e: &ClickEvent, _w, cx| {
+                                this.toggle_bookmarks_menu(cx);
+                            },
+                        )),
+                    )
+                    .when(video.bookmarks.menu_open, |zone| {
+                        zone.child(super::bookmarks::render_popover(this, cx))
                     }),
             )
         })

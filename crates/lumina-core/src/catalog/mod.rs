@@ -6,6 +6,8 @@
 //! does work beyond its name (hashing, disk IO) says so in its name and doc.
 
 mod albums;
+mod bookmarks;
+pub use bookmarks::Bookmark;
 mod annotations;
 mod captions;
 mod capture_dates;
@@ -65,7 +67,7 @@ use crate::{MediaId, MediaItem, MediaType};
 /// Bumped whenever the catalog layout changes. The ad-hoc pragma migrations are
 /// idempotent, and this version is stamped into `PRAGMA user_version` so future
 /// migrations can dispatch on it.
-pub const SCHEMA_VERSION: i64 = 27;
+pub const SCHEMA_VERSION: i64 = 28;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeletionTarget {

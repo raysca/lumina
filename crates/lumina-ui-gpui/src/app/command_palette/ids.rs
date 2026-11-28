@@ -118,6 +118,14 @@ pub enum CommandId {
     SetLoopStart,
     SetLoopEnd,
     ClearLoopRange,
+    /// Bookmarks of the open video; shown with the loop commands.
+    AddBookmark,
+    ShowBookmarks,
+    PreviousBookmark,
+    NextBookmark,
+    /// Previous / next item while the viewer is open.
+    PreviousItem,
+    NextItem,
     /// The open video's volume and frame steps; shown with the loop commands.
     VolumeUp,
     VolumeDown,
@@ -248,6 +256,10 @@ impl Command {
             TogglePip => Icon::Pip,
             PipPlayPause => Icon::Play,
             SetLoopStart | SetLoopEnd | ClearLoopRange => Icon::Repeat,
+            AddBookmark => Icon::BookmarkPlus,
+            ShowBookmarks | PreviousBookmark | NextBookmark => Icon::Bookmark,
+            PreviousItem => Icon::StepBack,
+            NextItem => Icon::StepForward,
             VolumeUp | VolumeDown => Icon::Volume,
             PreviousFrame => Icon::StepBack,
             NextFrame => Icon::StepForward,
