@@ -1,0 +1,16 @@
+{
+  "scripts": {
+    "fmt": {
+      "type": "script",
+      "command": "cargo fmt --all -- --check"
+    },
+    "clippy": {
+      "type": "script",
+      "command": "cargo clippy --workspace --all-targets -- -D warnings"
+    },
+    "test": {
+      "type": "script",
+      "command": "cargo test --workspace"
+    }
+  }
+}
