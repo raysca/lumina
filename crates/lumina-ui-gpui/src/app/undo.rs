@@ -610,11 +610,8 @@ impl LuminaApp {
                 if !edited.is_empty() {
                     self.after_edits_written(&edited, cx);
                 }
-                // Only an open video shows its bookmarks.
                 if let UndoAction::Bookmark { id, .. } = action {
-                    if self.bookmark_media() == Some(*id) {
-                        self.reload_bookmarks();
-                    }
+                    self.refresh_bookmarks_of(*id);
                 }
                 // Get Info caches rights per item; reload them.
                 if matches!(action, UndoAction::Template { .. }) {

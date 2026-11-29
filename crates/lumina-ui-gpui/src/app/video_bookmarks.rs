@@ -62,6 +62,12 @@ pub(crate) fn bookmark_target(
     }
 }
 
+/// Index of the last bookmark at or before the playhead; `None` before the
+/// first or when there are none. `positions_ms` is ascending.
+pub(crate) fn current_bookmark(positions_ms: &[i64], playhead_ms: i64) -> Option<usize> {
+    positions_ms.iter().rposition(|&p| p <= playhead_ms)
+}
+
 /// A bookmark's row, marker tooltip and palette text: its name, or
 /// "Bookmark m:ss" when it has none.
 pub(crate) fn bookmark_label(bookmark: &Bookmark) -> String {
@@ -127,6 +133,29 @@ impl LuminaApp {
         }
     }
 
+    /// After a write to `media`'s bookmarks: reloads the player's list if it
+    /// is that video, and the info panel cache if it is for it.
+    pub fn refresh_bookmarks_of(&mut self, media: MediaId) {
+        if self.bookmark_media() == Some(media) {
+            self.reload_bookmarks();
+        }
+        if self.panel_bookmarks.as_ref().is_some_and(|b| b.id == media) {
+            // ponytail: synchronous indexed read on the UI thread, the same
+            // as `reload_bookmarks`; move to the executor if it ever shows.
+            let Some(engine) = self.grid_state.as_ref().map(|s| s.engine.clone()) else {
+                return;
+            };
+            match engine.bookmarks_for(media) {
+                Ok(list) => {
+                    if let Some(cache) = self.panel_bookmarks.as_mut() {
+                        cache.list = list;
+                    }
+                }
+                Err(err) => log::error!("could not read bookmarks of {media:?}: {err:?}"),
+            }
+        }
+    }
+
     /// Adds an unnamed bookmark at the playhead. Nothing happens, and no
     /// toast shows, when one already sits at that millisecond.
     pub fn add_bookmark_at_playhead(&mut self, cx: &mut Context<Self>) {
@@ -142,7 +171,7 @@ impl LuminaApp {
         let Some(Some(added)) = self.bookmark_write(|e| e.add_bookmark(id, position_ms), cx) else {
             return;
         };
-        self.reload_bookmarks();
+        self.refresh_bookmarks_of(id);
         let message =
             t("video.bookmark_added").replace("{time}", &bookmark_time(added.position_ms));
         self.push_undo(UndoAction::Bookmark {
@@ -237,7 +266,7 @@ impl LuminaApp {
         {
             return;
         }
-        self.reload_bookmarks();
+        self.refresh_bookmarks_of(media);
         // What the catalog stored, which may differ from what was typed.
         let after = self
             .video
@@ -279,7 +308,7 @@ impl LuminaApp {
         {
             return;
         }
-        self.reload_bookmarks();
+        self.refresh_bookmarks_of(media);
         self.push_undo(UndoAction::Bookmark {
             id: media,
             before: Some(before),
@@ -350,6 +379,16 @@ mod tests {
         );
         assert_eq!(bookmark_target(&marks, 2_000, false), None);
         assert_eq!(bookmark_target(&[], 5_000, false), None);
+    }
+
+    #[core::prelude::v1::test]
+    fn current_is_the_last_one_at_or_before_the_playhead() {
+        let marks = [1_000, 5_000, 9_000];
+        assert_eq!(current_bookmark(&marks, 500), None, "before the first");
+        assert_eq!(current_bookmark(&marks, 1_000), Some(0), "on a bookmark");
+        assert_eq!(current_bookmark(&marks, 7_000), Some(1), "between");
+        assert_eq!(current_bookmark(&marks, 99_000), Some(2), "past the last");
+        assert_eq!(current_bookmark(&[], 5_000), None);
     }
 
     #[core::prelude::v1::test]
