@@ -228,8 +228,8 @@ impl LuminaApp {
             return true;
         }
 
-        // 4c. Renaming a bookmark in the viewer's popover: Esc leaves the
-        // popover open; every other key is absorbed.
+        // 4c. Renaming a bookmark in the viewer's popover or the info panel: Esc
+        // leaves the popover and the panel open; every other key is absorbed.
         if self.video.bookmarks.renaming.is_some() {
             match key {
                 "escape" => self.cancel_bookmark_rename(cx),

@@ -4,10 +4,6 @@
 //! and again after every write, so what the viewer shows is always what the
 //! catalog holds (a failed write needs no separate revert).
 
-// The keys that call the rest arrive with the keyboard task; the actions
-// are tested here first.
-#![allow(dead_code)]
-
 use gpui::*;
 use lumina_core::text::clean_text;
 use lumina_core::{Bookmark, LuminaEngine, MediaId};
@@ -32,9 +28,19 @@ pub struct VideoBookmarks {
     pub menu_open: bool,
     /// Index into `list` of the popover row that has the keyboard focus.
     pub focused: Option<usize>,
-    /// Id of the bookmark whose name field is open.
-    pub renaming: Option<i64>,
+    /// The bookmark whose name field is open, in the popover or the panel.
+    pub renaming: Option<BookmarkRename>,
     pub rename_buffer: String,
+}
+
+/// The one open bookmark name field. `media` is stored so a commit writes to
+/// the video the rename began on, loaded in the player or not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BookmarkRename {
+    pub media: MediaId,
+    pub bookmark: i64,
+    /// True for the info panel's field, false for the viewer popover's.
+    pub in_panel: bool,
 }
 
 #[cfg(test)]
@@ -87,10 +93,27 @@ impl LuminaApp {
         self.video.item.as_ref().map(|item| item.id)
     }
 
+    /// The row of `media`'s bookmark `id`: from the player's list when that
+    /// video is open, else from the info panel's cache.
+    fn bookmark_row(&self, media: MediaId, id: i64) -> Option<Bookmark> {
+        let player = (self.bookmark_media() == Some(media)).then_some(&self.video.bookmarks.list);
+        let cache = self
+            .panel_bookmarks
+            .as_ref()
+            .filter(|b| b.id == media)
+            .map(|b| &b.list);
+        player
+            .into_iter()
+            .chain(cache)
+            .find_map(|list| list.iter().find(|b| b.id == id))
+            .cloned()
+    }
+
     /// Runs a bookmark write. On failure the error banner shows it, it is
-    /// logged, the list is re-read from the catalog, and `None` comes back.
+    /// logged, `media`'s list is re-read from the catalog, and `None` comes back.
     fn bookmark_write<T>(
         &mut self,
+        media: Option<MediaId>,
         write: impl FnOnce(&LuminaEngine) -> anyhow::Result<T>,
         cx: &mut Context<Self>,
     ) -> Option<T> {
@@ -108,7 +131,9 @@ impl LuminaApp {
             Err(err) => {
                 log::error!("bookmark write failed: {err:?}");
                 self.set_error(format!("{}: {err:#}", t("video.bookmark_failed")), cx);
-                self.reload_bookmarks();
+                if let Some(media) = media {
+                    self.refresh_bookmarks_of(media);
+                }
                 None
             }
         }
@@ -168,7 +193,9 @@ impl LuminaApp {
         } else {
             0
         };
-        let Some(Some(added)) = self.bookmark_write(|e| e.add_bookmark(id, position_ms), cx) else {
+        let Some(Some(added)) =
+            self.bookmark_write(Some(id), |e| e.add_bookmark(id, position_ms), cx)
+        else {
             return;
         };
         self.refresh_bookmarks_of(id);
@@ -221,39 +248,41 @@ impl LuminaApp {
         }
     }
 
-    /// Opens the popover's name field for a bookmark, prefilled.
-    pub fn begin_bookmark_rename(&mut self, bookmark_id: i64, cx: &mut Context<Self>) {
-        let Some(name) = self
-            .video
-            .bookmarks
-            .list
-            .iter()
-            .find(|b| b.id == bookmark_id)
-            .map(|b| b.name.clone().unwrap_or_default())
-        else {
+    /// Opens a name field for a bookmark, prefilled, replacing any other
+    /// open one (popover or info panel).
+    pub fn begin_bookmark_rename(
+        &mut self,
+        media: MediaId,
+        bookmark_id: i64,
+        in_panel: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(row) = self.bookmark_row(media, bookmark_id) else {
             return;
         };
-        self.video.bookmarks.rename_buffer = name;
-        self.video.bookmarks.renaming = Some(bookmark_id);
+        self.video.bookmarks.rename_buffer = row.name.unwrap_or_default();
+        self.video.bookmarks.renaming = Some(BookmarkRename {
+            media,
+            bookmark: bookmark_id,
+            in_panel,
+        });
         cx.notify();
     }
 
-    /// Saves the typed name (trimmed; blank clears it). The popover stays.
+    /// Saves the typed name (trimmed; blank clears it) to the video the
+    /// rename began on. The popover stays.
     pub fn commit_bookmark_rename(&mut self, cx: &mut Context<Self>) {
-        let Some(bookmark_id) = self.video.bookmarks.renaming.take() else {
+        let Some(BookmarkRename {
+            media,
+            bookmark: bookmark_id,
+            ..
+        }) = self.video.bookmarks.renaming.take()
+        else {
             return;
         };
         let typed = std::mem::take(&mut self.video.bookmarks.rename_buffer);
         cx.notify();
-        let (Some(media), Some(before)) = (
-            self.bookmark_media(),
-            self.video
-                .bookmarks
-                .list
-                .iter()
-                .find(|b| b.id == bookmark_id)
-                .cloned(),
-        ) else {
+        let Some(before) = self.bookmark_row(media, bookmark_id) else {
             return;
         };
         let name = clean_text(&typed, MAX_BOOKMARK_NAME_CHARS);
@@ -261,20 +290,14 @@ impl LuminaApp {
             return;
         }
         if self
-            .bookmark_write(|e| e.rename_bookmark(bookmark_id, &name), cx)
+            .bookmark_write(Some(media), |e| e.rename_bookmark(bookmark_id, &name), cx)
             .is_none()
         {
             return;
         }
         self.refresh_bookmarks_of(media);
         // What the catalog stored, which may differ from what was typed.
-        let after = self
-            .video
-            .bookmarks
-            .list
-            .iter()
-            .find(|b| b.id == bookmark_id)
-            .cloned();
+        let after = self.bookmark_row(media, bookmark_id);
         self.push_undo(UndoAction::Bookmark {
             id: media,
             before: Some(before),
@@ -289,21 +312,23 @@ impl LuminaApp {
         cx.notify();
     }
 
+    /// Drops an open info-panel rename when the selection moves on, so
+    /// nothing is written to an item that is no longer shown.
+    pub(crate) fn cancel_panel_bookmark_rename(&mut self) {
+        let b = &mut self.video.bookmarks;
+        if b.renaming.is_some_and(|r| r.in_panel) {
+            b.renaming = None;
+            b.rename_buffer.clear();
+        }
+    }
+
     /// Removes a bookmark (never the video).
-    pub fn delete_bookmark(&mut self, bookmark_id: i64, cx: &mut Context<Self>) {
-        let (Some(media), Some(before)) = (
-            self.bookmark_media(),
-            self.video
-                .bookmarks
-                .list
-                .iter()
-                .find(|b| b.id == bookmark_id)
-                .cloned(),
-        ) else {
+    pub fn delete_bookmark(&mut self, media: MediaId, bookmark_id: i64, cx: &mut Context<Self>) {
+        let Some(before) = self.bookmark_row(media, bookmark_id) else {
             return;
         };
         if self
-            .bookmark_write(|e| e.delete_bookmark(bookmark_id), cx)
+            .bookmark_write(Some(media), |e| e.delete_bookmark(bookmark_id), cx)
             .is_none()
         {
             return;
