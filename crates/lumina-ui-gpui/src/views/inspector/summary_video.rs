@@ -8,11 +8,13 @@ use lumina_core::{MediaItem, MediaType};
 use std::sync::Arc;
 
 use crate::app::types::format_clock;
+use crate::app::video_bookmarks::{bookmark_label, bookmark_time, current_bookmark};
 use crate::app::video_tracks::{chapter_name, current_chapter};
 use crate::i18n::t;
 use crate::icons::{render_icon, Icon};
 use crate::theme;
 use crate::views::inspector::capture::{render_capture_row, CaptureRow};
+use crate::views::inspector::summary_bookmarks::{bookmarks_section, BookmarkRow};
 use crate::LuminaApp;
 
 /// One chapter row: its 0-based index, name, "0:22 — 0:48" range, the
@@ -30,6 +32,7 @@ pub(crate) struct ChapterRow {
 /// What the panel needs from the player for the item it shows.
 pub(crate) struct VideoPanel {
     chapters: Vec<ChapterRow>,
+    bookmarks: Vec<BookmarkRow>,
     duration: f64,
 }
 
@@ -42,9 +45,33 @@ pub(crate) fn video_panel(this: &LuminaApp, item: &MediaItem) -> Option<VideoPan
     }
     let video = &this.video;
     let loaded = video.item.as_ref().is_some_and(|v| v.id == item.id);
-    if !loaded || video.duration <= 0.0 {
+    // The highlight needs the playhead, so only a loaded video has one.
+    let loaded = loaded && video.duration > 0.0;
+    let list = this.panel_bookmarks_for(item);
+    let positions: Vec<i64> = list.iter().map(|b| b.position_ms).collect();
+    let passed = if loaded {
+        current_bookmark(&positions, (video.playback_time * 1000.0).round() as i64)
+    } else {
+        None
+    };
+    let bookmarks = list
+        .iter()
+        .enumerate()
+        .map(|(index, b)| BookmarkRow {
+            index,
+            id: b.id,
+            label: bookmark_label(b),
+            time: bookmark_time(b.position_ms),
+            thumb: this
+                .scrub_preview_at(b.position_ms as f64 / 1000.0)
+                .map(|(_, image)| image),
+            current: Some(index) == passed,
+        })
+        .collect();
+    if !loaded {
         return Some(VideoPanel {
             chapters: Vec::new(),
+            bookmarks,
             duration: item.duration_secs(),
         });
     }
@@ -71,6 +98,7 @@ pub(crate) fn video_panel(this: &LuminaApp, item: &MediaItem) -> Option<VideoPan
         .collect();
     Some(VideoPanel {
         chapters: rows,
+        bookmarks,
         duration: video.duration,
     })
 }
@@ -204,7 +232,8 @@ fn chapter_row(weak_app: WeakEntity<LuminaApp>, row: ChapterRow) -> Stateful<Div
         })
 }
 
-/// The Chapters section (when there are chapters) then Playback.
+/// The Chapters section (when there are chapters), Bookmarks (when there
+/// are any), then Playback.
 pub(super) fn render_video_sections(
     weak_app: WeakEntity<LuminaApp>,
     item: &MediaItem,
@@ -224,6 +253,9 @@ pub(super) fn render_video_sections(
             )
             .debug_selector(|| "inspector-chapters".to_string()),
         );
+    }
+    if !panel.bookmarks.is_empty() {
+        sections.push(bookmarks_section(weak_app.clone(), item, panel.bookmarks));
     }
     let rows = playback_rows(item, panel.duration);
     if !rows.is_empty() {

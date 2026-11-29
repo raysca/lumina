@@ -914,6 +914,7 @@ pub(super) fn en_us(key: &str) -> Option<&'static str> {
         "inspector.focal_length" => "Focal length",
         "inspector.focal_equivalent" => "{} eq.",
         "inspector.chapters" => "CHAPTERS",
+        "inspector.bookmarks" => "BOOKMARKS",
         "inspector.playback" => "PLAYBACK",
         "inspector.duration" => "Duration",
         "inspector.resolution" => "Resolution",

@@ -1,9 +1,6 @@
 //! Bookmarks of the selected video for the info panel, read from the catalog
 //! when the video is not loaded in the player.
 
-// The info panel section that calls these arrives with the view task.
-#![allow(dead_code)]
-
 use gpui::*;
 use lumina_core::{Bookmark, MediaId, MediaItem};
 use std::path::PathBuf;
