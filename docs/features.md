@@ -41,7 +41,13 @@ The complete feature reference. For the overview, see the [README](../README.md)
   you drag), frame stepping, speed, mute (both remembered between launches), looping and a loop range for the open
   video (⌥I start, ⌥O end, ⌥X clear), chapter marks on the scrubber with
   ⌥← / ⌥→ for the previous / next chapter, bookmarks (B adds one, [ / ]
-  jump between them; item navigation on a video moves to ⇧[ / ⇧]), and an Audio menu (also ⌘K
+  jump between them; item navigation on a video moves to ⇧[ / ⇧]). The info
+  panel (docked, floating or the viewer's drawer) lists the selected video's
+  bookmarks in time order after Chapters, from the grid or the viewer: click
+  one to jump there (it seeks an open video, otherwise opens the viewer at that
+  moment), the one just passed is highlighted while it plays, and each row can
+  be renamed or deleted (⌘Z undoes both). In the Trash the list is read-only.
+  Adding stays in the viewer. The player also has an Audio menu (also ⌘K
   "Audio Track: …") when a file offers more than one alternative audio
   track; the choice lasts until the video closes. Subtitles are not shown
   yet. Picture-in-Picture (⌥P) is a detached
