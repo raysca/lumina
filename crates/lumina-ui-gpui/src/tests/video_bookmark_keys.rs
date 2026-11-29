@@ -198,7 +198,7 @@ fn typing_in_the_rename_field_leaves_playback_and_selection_alone() {
         app.reload_bookmarks();
         let id = app.video.bookmarks.list[0].id;
         app.toggle_bookmarks_menu(cx);
-        app.begin_bookmark_rename(id, cx);
+        app.begin_bookmark_rename(ids[0], id, false, cx);
     });
     render_ui(vcx);
     for k in ["k", "j", "[", "space"] {

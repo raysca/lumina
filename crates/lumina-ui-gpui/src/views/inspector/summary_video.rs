@@ -7,6 +7,7 @@ use gpui::*;
 use lumina_core::{MediaItem, MediaType};
 use std::sync::Arc;
 
+use crate::app::text_input::TextTarget;
 use crate::app::types::format_clock;
 use crate::app::video_bookmarks::{bookmark_label, bookmark_time, current_bookmark};
 use crate::app::video_tracks::{chapter_name, current_chapter};
@@ -15,6 +16,7 @@ use crate::icons::{render_icon, Icon};
 use crate::theme;
 use crate::views::inspector::capture::{render_capture_row, CaptureRow};
 use crate::views::inspector::summary_bookmarks::{bookmarks_section, BookmarkRow};
+use crate::views::sidebar::AlbumSelection;
 use crate::LuminaApp;
 
 /// One chapter row: its 0-based index, name, "0:22 — 0:48" range, the
@@ -33,6 +35,8 @@ pub(crate) struct ChapterRow {
 pub(crate) struct VideoPanel {
     chapters: Vec<ChapterRow>,
     bookmarks: Vec<BookmarkRow>,
+    /// False in the Trash: rows show without Rename and Delete.
+    bookmarks_editable: bool,
     duration: f64,
 }
 
@@ -54,6 +58,13 @@ pub(crate) fn video_panel(this: &LuminaApp, item: &MediaItem) -> Option<VideoPan
     } else {
         None
     };
+    // Only this item's own panel rename shows a field here.
+    let renaming_id = this
+        .video
+        .bookmarks
+        .renaming
+        .filter(|r| r.in_panel && r.media == item.id)
+        .map(|r| r.bookmark);
     let bookmarks = list
         .iter()
         .enumerate()
@@ -66,12 +77,20 @@ pub(crate) fn video_panel(this: &LuminaApp, item: &MediaItem) -> Option<VideoPan
                 .scrub_preview_at(b.position_ms as f64 / 1000.0)
                 .map(|(_, image)| image),
             current: Some(index) == passed,
+            renaming: renaming_id == Some(b.id),
+            editor: if renaming_id == Some(b.id) {
+                this.field_input_for(TextTarget::BookmarkRename)
+            } else {
+                None
+            },
         })
         .collect();
+    let bookmarks_editable = this.selection != AlbumSelection::Trash;
     if !loaded {
         return Some(VideoPanel {
             chapters: Vec::new(),
             bookmarks,
+            bookmarks_editable,
             duration: item.duration_secs(),
         });
     }
@@ -99,6 +118,7 @@ pub(crate) fn video_panel(this: &LuminaApp, item: &MediaItem) -> Option<VideoPan
     Some(VideoPanel {
         chapters: rows,
         bookmarks,
+        bookmarks_editable,
         duration: video.duration,
     })
 }
@@ -255,7 +275,12 @@ pub(super) fn render_video_sections(
         );
     }
     if !panel.bookmarks.is_empty() {
-        sections.push(bookmarks_section(weak_app.clone(), item, panel.bookmarks));
+        sections.push(bookmarks_section(
+            weak_app.clone(),
+            item,
+            panel.bookmarks,
+            panel.bookmarks_editable,
+        ));
     }
     let rows = playback_rows(item, panel.duration);
     if !rows.is_empty() {

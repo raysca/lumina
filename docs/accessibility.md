@@ -221,8 +221,12 @@ Lumina is designed to be usable without a mouse:
   move the focused row, `↵` seeks, `⌫` / `⌦` delete that bookmark (never the
   video) and `Esc` closes the popover, not the viewer. On a playable video
   the item keys are `⇧[` / `⇧]` (or ⌘K Previous Item / Next Item); photos
-  keep `[` / `]`. Bookmark changes undo with `⌘Z`. Not checked with
-  VoiceOver.
+  keep `[` / `]`. Bookmark changes undo with `⌘Z`. The info panel's
+  Bookmarks section lists the selected video's bookmarks; each row and its
+  Rename and Delete actions have an id, a button role and a label naming the
+  bookmark, and the Trash shows the rows without the actions. The keyboard
+  path is `↵` to open the video, then the Bookmarks popover and `[` / `]`
+  (the panel rows are clicked). Not checked with VoiceOver.
 - **Chapters and audio tracks**: with a video open in the viewer, `⌥←` /
   `⌥→` go to the previous / next chapter and a toast names it (`⌥←` restarts
   the current chapter when more than 3 s into it, otherwise goes to the one

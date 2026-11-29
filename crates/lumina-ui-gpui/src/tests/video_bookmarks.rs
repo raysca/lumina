@@ -57,7 +57,7 @@ fn undo_and_redo_cover_add_rename_and_delete() {
     add_at(&view, vcx, 3.0);
     let original = rows(&engine, id).remove(0);
     view.update(vcx, |app, cx| {
-        app.begin_bookmark_rename(original.id, cx);
+        app.begin_bookmark_rename(id, original.id, false, cx);
         app.video.bookmarks.rename_buffer = "  Start  ".into();
         app.commit_bookmark_rename(cx);
     });
@@ -72,7 +72,7 @@ fn undo_and_redo_cover_add_rename_and_delete() {
     assert_eq!(rows(&engine, id)[0].name.as_deref(), Some("Start"));
 
     let named = rows(&engine, id).remove(0);
-    view.update(vcx, |app, cx| app.delete_bookmark(named.id, cx));
+    view.update(vcx, |app, cx| app.delete_bookmark(id, named.id, cx));
     assert!(rows(&engine, id).is_empty());
     view.update(vcx, |app, cx| app.undo_last(cx));
     assert_eq!(
@@ -99,7 +99,7 @@ fn undo_after_the_video_closed_still_writes_the_catalog() {
     let (_dir, engine, view, vcx, id) = open_session("bookmark_closed");
     add_at(&view, vcx, 7.0);
     let row = rows(&engine, id).remove(0);
-    view.update(vcx, |app, cx| app.delete_bookmark(row.id, cx));
+    view.update(vcx, |app, cx| app.delete_bookmark(id, row.id, cx));
     view.update(vcx, |app, cx| {
         app.video.item = None;
         app.undo_last(cx);
@@ -121,7 +121,7 @@ fn failed_write_shows_the_banner_and_the_list_matches_the_catalog() {
     BOOKMARK_WRITE_FAILS.with(|f| f.set(true));
     let row = rows(&engine, id).remove(0);
     view.update(vcx, |app, cx| {
-        app.delete_bookmark(row.id, cx);
+        app.delete_bookmark(id, row.id, cx);
     });
     BOOKMARK_WRITE_FAILS.with(|f| f.set(false));
     view.update(vcx, |app, _| {
@@ -340,4 +340,35 @@ fn markers_and_popover_render_in_the_immersive_hud_and_keep_it_up() {
         "an open popover holds the HUD up past the idle time"
     );
     assert!(vcx.debug_bounds("video-bookmarks-popover").is_some());
+}
+
+#[core::prelude::v1::test]
+fn rename_and_delete_work_on_a_video_that_is_not_loaded() {
+    let (_dir, engine, view, vcx, id) = open_session("bookmark_unloaded");
+    add_at(&view, vcx, 4.0);
+    let row = rows(&engine, id).remove(0);
+    // The player moves on; the info panel's cache holds the list.
+    view.update(vcx, |app, cx| {
+        app.video.item = None;
+        app.panel_bookmarks = Some(crate::app::panel_bookmarks::PanelBookmarks {
+            id,
+            path: std::path::PathBuf::new(),
+            list: vec![row.clone()],
+        });
+        let undo_len = app.undo.undo_stack.len();
+        app.begin_bookmark_rename(id, row.id, true, cx);
+        app.video.bookmarks.rename_buffer = " Cut ".into();
+        app.commit_bookmark_rename(cx);
+        assert_eq!(app.undo.undo_stack.len(), undo_len + 1, "one undo entry");
+        assert_eq!(
+            app.panel_bookmarks.as_ref().unwrap().list[0]
+                .name
+                .as_deref(),
+            Some("Cut")
+        );
+        app.delete_bookmark(id, row.id, cx);
+        assert_eq!(app.undo.undo_stack.len(), undo_len + 2, "one undo entry");
+        assert!(app.panel_bookmarks.as_ref().unwrap().list.is_empty());
+    });
+    assert!(rows(&engine, id).is_empty(), "the catalog reflects both");
 }

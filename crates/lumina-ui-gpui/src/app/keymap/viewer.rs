@@ -307,7 +307,9 @@ impl LuminaApp {
             }
             "backspace" | "delete" => {
                 if let Some(id) = focused_id {
-                    self.delete_bookmark(id, cx);
+                    if let Some(media) = self.bookmark_media() {
+                        self.delete_bookmark(media, id, cx);
+                    }
                 }
             }
             "escape" => {

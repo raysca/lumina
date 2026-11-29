@@ -121,7 +121,10 @@ pub(super) fn render_popover(this: &LuminaApp, cx: &mut Context<LuminaApp>) -> i
         .children(state.list.iter().enumerate().map(|(n, bookmark)| {
             let id = bookmark.id;
             let key = id as u64;
-            let renaming = state.renaming == Some(id);
+            let renaming = state
+                .renaming
+                .is_some_and(|r| !r.in_panel && r.bookmark == id);
+            let media = bookmark.media_id;
             let focused = state.focused == Some(n);
             let named = bookmark
                 .name
@@ -187,7 +190,7 @@ pub(super) fn render_popover(this: &LuminaApp, cx: &mut Context<LuminaApp>) -> i
                         )
                         .on_click(cx.listener(
                             move |this, _e: &ClickEvent, _w, cx| {
-                                this.begin_bookmark_rename(id, cx);
+                                this.begin_bookmark_rename(media, id, false, cx);
                             },
                         )),
                     )
@@ -200,7 +203,7 @@ pub(super) fn render_popover(this: &LuminaApp, cx: &mut Context<LuminaApp>) -> i
                         )
                         .on_click(cx.listener(
                             move |this, _e: &ClickEvent, _w, cx| {
-                                this.delete_bookmark(id, cx);
+                                this.delete_bookmark(media, id, cx);
                             },
                         )),
                     )

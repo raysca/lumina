@@ -1,9 +1,11 @@
 //! The info panel's Bookmarks section: rows for a selected video (loaded or
 //! not), no stale rows after a selection change, click to jump, and the
-//! highlight that follows the playhead.
+//! highlight that follows the playhead, and rename and delete from the rows.
 
 use crate::app::info_details::INFO_DETAILS_SETTLE;
-use crate::tests::helpers::{app_with_library, click, leak, render_ui};
+use crate::app::video_bookmarks::BOOKMARK_WRITE_FAILS;
+use crate::tests::helpers::{app_with_library, click, focus_app, keystrokes, leak, render_ui};
+use crate::views::sidebar::AlbumSelection;
 use crate::LuminaApp;
 use gpui::{Entity, VisualTestContext};
 use lumina_core::{LuminaEngine, MediaItem, MediaType};
@@ -285,4 +287,260 @@ fn rows_are_buttons_with_labels() {
         "BOOKMARKS",
         "the title comes from the catalog"
     );
+}
+
+fn names(lib: &Lib, id: lumina_core::MediaId) -> Vec<Option<String>> {
+    lib.engine
+        .bookmarks_for(id)
+        .unwrap()
+        .into_iter()
+        .map(|b| b.name)
+        .collect()
+}
+
+fn rename_with(view: &Entity<LuminaApp>, vcx: &mut VisualTestContext, text: &str) {
+    click(vcx, "inspector-bookmark-rename-btn-1");
+    view.update(vcx, |app, _| {
+        app.video.bookmarks.rename_buffer = text.into()
+    });
+    keystrokes(vcx, "enter");
+}
+
+#[core::prelude::v1::test]
+fn rename_prefills_saves_trimmed_clears_blank_and_caps_at_200() {
+    let lib = lib("rename");
+    let id = lib
+        .engine
+        .add_bookmark(lib.a.id, 5_000)
+        .unwrap()
+        .unwrap()
+        .id;
+    lib.engine.rename_bookmark(id, "Old").unwrap();
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app(&mut cx, &lib);
+    select(&view, vcx, &lib.a);
+    focus_app(vcx, &view);
+    click(vcx, "inspector-bookmark-rename-btn-1");
+    assert!(
+        vcx.debug_bounds("inspector-bookmark-rename-1").is_some(),
+        "the inline field shows"
+    );
+    view.update(vcx, |app, _| {
+        assert_eq!(app.video.bookmarks.rename_buffer, "Old", "prefilled");
+    });
+    view.update(vcx, |app, _| {
+        app.video.bookmarks.rename_buffer = "  Intro  ".into()
+    });
+    keystrokes(vcx, "enter");
+    assert_eq!(names(&lib, lib.a.id), vec![Some("Intro".to_string())]);
+    rename_with(&view, vcx, "   ");
+    assert_eq!(names(&lib, lib.a.id), vec![None], "blank clears the name");
+    rename_with(&view, vcx, &"x".repeat(250));
+    assert_eq!(
+        names(&lib, lib.a.id)[0].as_ref().map(|n| n.chars().count()),
+        Some(200),
+        "250 characters store 200"
+    );
+}
+
+#[core::prelude::v1::test]
+fn escape_keeps_the_name_and_leaves_panel_and_viewer_open() {
+    let lib = lib("escape");
+    let id = lib
+        .engine
+        .add_bookmark(lib.a.id, 5_000)
+        .unwrap()
+        .unwrap()
+        .id;
+    lib.engine.rename_bookmark(id, "Keep").unwrap();
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app(&mut cx, &lib);
+    load(&view, vcx, &lib.a);
+    focus_app(vcx, &view);
+    click(vcx, "inspector-bookmark-rename-btn-1");
+    view.update(vcx, |app, _| {
+        app.video.bookmarks.rename_buffer = "Nope".into()
+    });
+    keystrokes(vcx, "escape");
+    assert_eq!(names(&lib, lib.a.id), vec![Some("Keep".to_string())]);
+    view.update(vcx, |app, _| {
+        assert!(app.video.bookmarks.renaming.is_none(), "field closed");
+        assert!(app.is_fullscreen_viewer, "viewer stays open");
+        assert!(app.inspector_open, "panel stays open");
+    });
+    assert!(shown(vcx, 1));
+}
+
+#[core::prelude::v1::test]
+fn typing_in_the_panel_field_changes_nothing_else() {
+    let lib = lib("absorb");
+    lib.engine.add_bookmark(lib.a.id, 5_000).unwrap();
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app(&mut cx, &lib);
+    select(&view, vcx, &lib.a);
+    focus_app(vcx, &view);
+    click(vcx, "inspector-bookmark-rename-btn-1");
+    let snap = |view: &Entity<LuminaApp>, vcx: &mut VisualTestContext| {
+        view.update(vcx, |app, _| {
+            (
+                app.selected_item.as_ref().map(|i| i.id),
+                app.get_item_rating(&lib.a),
+                app.video.playback_time,
+                app.video.bookmarks.list.len(),
+                app.selected_item.as_ref().map(|i| i.is_trashed),
+            )
+        })
+    };
+    let before = snap(&view, vcx);
+    for k in ["delete", "right", "down", "space", "b", "]", "1"] {
+        keystrokes(vcx, k);
+    }
+    assert_eq!(snap(&view, vcx), before, "no shortcut leaks past the field");
+    assert_eq!(lib.engine.bookmarks_for(lib.a.id).unwrap().len(), 1);
+    assert!(!lib.engine.get_item_by_id(lib.a.id).unwrap().is_trashed);
+}
+
+#[core::prelude::v1::test]
+fn popover_rename_closes_the_panel_rename() {
+    let lib = lib("exclusive");
+    lib.engine.add_bookmark(lib.a.id, 5_000).unwrap();
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app(&mut cx, &lib);
+    load(&view, vcx, &lib.a);
+    click(vcx, "inspector-bookmark-rename-btn-1");
+    view.update(vcx, |app, cx| {
+        let id = app.video.bookmarks.list[0].id;
+        app.begin_bookmark_rename(lib.a.id, id, false, cx);
+    });
+    render_ui(vcx);
+    assert!(
+        vcx.debug_bounds("inspector-bookmark-rename-1").is_none(),
+        "the panel field closed"
+    );
+    view.update(vcx, |app, _| {
+        assert!(app.video.bookmarks.renaming.is_some_and(|r| !r.in_panel));
+    });
+}
+
+#[core::prelude::v1::test]
+fn delete_removes_the_row_everywhere_without_trashing() {
+    let lib = lib("delete");
+    for ms in [5_000, 10_000, 20_000] {
+        lib.engine.add_bookmark(lib.a.id, ms).unwrap();
+    }
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app(&mut cx, &lib);
+    load(&view, vcx, &lib.a);
+    view.update(vcx, |app, cx| {
+        app.video.bookmarks.menu_open = true;
+        cx.notify();
+    });
+    render_ui(vcx);
+    assert!(vcx.debug_bounds("video-bookmark-marker-2").is_some());
+    click(vcx, "inspector-bookmark-delete-1");
+    assert_eq!(lib.engine.bookmarks_for(lib.a.id).unwrap().len(), 2);
+    assert!(shown(vcx, 2) && !shown(vcx, 3), "the panel shows 2 rows");
+    assert!(vcx.debug_bounds("video-bookmark-row-1").is_some());
+    assert!(vcx.debug_bounds("video-bookmark-row-2").is_none());
+    assert!(vcx.debug_bounds("video-bookmark-marker-1").is_some());
+    assert!(vcx.debug_bounds("video-bookmark-marker-2").is_none());
+    assert!(!lib.engine.get_item_by_id(lib.a.id).unwrap().is_trashed);
+    view.update(vcx, |app, _| {
+        assert!(app.is_fullscreen_viewer, "no jump or close from the click");
+    });
+}
+
+#[core::prelude::v1::test]
+fn undo_and_redo_of_a_panel_delete_on_an_unloaded_video() {
+    let lib = lib("undo");
+    let id = lib
+        .engine
+        .add_bookmark(lib.a.id, 7_000)
+        .unwrap()
+        .unwrap()
+        .id;
+    lib.engine.rename_bookmark(id, "Keep me").unwrap();
+    let original = lib.engine.bookmarks_for(lib.a.id).unwrap();
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app(&mut cx, &lib);
+    select(&view, vcx, &lib.a);
+    focus_app(vcx, &view);
+    click(vcx, "inspector-bookmark-delete-1");
+    assert!(lib.engine.bookmarks_for(lib.a.id).unwrap().is_empty());
+    assert!(!shown(vcx, 1));
+    keystrokes(vcx, "cmd-z");
+    render_ui(vcx);
+    assert_eq!(
+        lib.engine.bookmarks_for(lib.a.id).unwrap(),
+        original,
+        "position, name and creation time restored"
+    );
+    assert!(shown(vcx, 1), "the panel shows it again");
+    keystrokes(vcx, "cmd-shift-z");
+    render_ui(vcx);
+    assert!(lib.engine.bookmarks_for(lib.a.id).unwrap().is_empty());
+    assert!(!shown(vcx, 1), "redo removes it again");
+}
+
+#[core::prelude::v1::test]
+fn failed_panel_rename_shows_the_banner_and_the_catalogs_name() {
+    let lib = lib("fail");
+    let id = lib
+        .engine
+        .add_bookmark(lib.a.id, 5_000)
+        .unwrap()
+        .unwrap()
+        .id;
+    lib.engine.rename_bookmark(id, "Real").unwrap();
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app(&mut cx, &lib);
+    select(&view, vcx, &lib.a);
+    focus_app(vcx, &view);
+    BOOKMARK_WRITE_FAILS.with(|f| f.set(true));
+    rename_with(&view, vcx, "Typed");
+    BOOKMARK_WRITE_FAILS.with(|f| f.set(false));
+    render_ui(vcx);
+    view.update(vcx, |app, _| {
+        assert!(app.error_message.is_some(), "the banner shows the error");
+        assert_eq!(
+            app.panel_bookmarks_for(&lib.a)[0].name.as_deref(),
+            Some("Real"),
+            "the panel shows the catalog's name"
+        );
+    });
+}
+
+#[core::prelude::v1::test]
+fn trashed_video_shows_rows_without_actions() {
+    let lib = lib("trash");
+    lib.engine.add_bookmark(lib.a.id, 5_000).unwrap();
+    lib.engine.batch_set_trashed(&[lib.a.id], true).unwrap();
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app(&mut cx, &lib);
+    view.update(vcx, |app, cx| app.select_album(AlbumSelection::Trash, cx));
+    render_ui(vcx);
+    let item = lib.engine.get_item_by_id(lib.a.id).unwrap();
+    select(&view, vcx, &item);
+    assert!(shown(vcx, 1), "the row shows in the Trash");
+    for sel in [
+        "inspector-bookmark-rename-btn-1",
+        "inspector-bookmark-delete-1",
+    ] {
+        assert!(vcx.debug_bounds(sel).is_none(), "{sel} hidden in the Trash");
+    }
+}
+
+#[core::prelude::v1::test]
+fn row_actions_are_present_with_selectors_when_editable() {
+    let lib = lib("actions_a11y");
+    lib.engine.add_bookmark(lib.a.id, 5_000).unwrap();
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app(&mut cx, &lib);
+    select(&view, vcx, &lib.a);
+    for sel in [
+        "inspector-bookmark-rename-btn-1",
+        "inspector-bookmark-delete-1",
+    ] {
+        assert!(vcx.debug_bounds(sel).is_some(), "{sel} shows");
+    }
 }

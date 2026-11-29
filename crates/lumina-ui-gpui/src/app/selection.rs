@@ -183,6 +183,7 @@ impl LuminaApp {
         {
             self.discard_edit_draft();
         }
+        self.cancel_panel_bookmark_rename();
         self.selected_item = Some(item.clone());
         self.sync_missing_card();
         self.watch_missing_drive(cx);
@@ -265,6 +266,7 @@ impl LuminaApp {
                         // with no remaining target are reset. The request bump
                         // stops a late tag load for the deselected card.
                         self.selected_index = None;
+                        self.cancel_panel_bookmark_rename();
                         self.selected_item = None;
                         self.set_viewer_image(None);
                         self.selected_item_tags.clear();
@@ -361,6 +363,7 @@ impl LuminaApp {
         self.selected_indices.clear();
         self.selection_anchor = None;
         self.selected_index = None;
+        self.cancel_panel_bookmark_rename();
         self.selected_item = None;
         self.set_viewer_image(None);
         self.selected_item_tags.clear();
