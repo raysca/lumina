@@ -127,15 +127,15 @@ fn builder_is_fully_keyboard_driven() {
     keystrokes(vcx, "secondary-k n e w space s m a r t enter");
     view.update(vcx, |app, _| assert!(app.album_draft.modal_open));
 
-    // Match: Tab, Space opens, Down, Enter picks "any".
-    keystrokes(vcx, "tab space down enter");
+    // Match: Tab past Pin and 4 Presets, Space opens, Down, Enter picks "any".
+    keystrokes(vcx, "tab tab tab tab tab tab space down enter");
     view.update(vcx, |app, _| {
         assert_eq!(app.album_draft.match_mode, MatchMode::Any);
         assert_eq!(app.album_draft.popup, None);
     });
 
-    // Field: Favourite → Date (one down).
-    keystrokes(vcx, "tab enter down enter");
+    // Field: Tab past Add Sub-group to row 0's Field, Favourite → Date (one down).
+    keystrokes(vcx, "tab tab enter down enter");
     view.update(vcx, |app, _| {
         assert_eq!(app.album_draft.rows[0].field, RuleField::Date)
     });
@@ -559,7 +559,7 @@ fn footer_preview_and_pin_option() {
         "zero matches hide the More tile"
     );
 
-    // Favorite is No: all 10 match; 8 tiles and "+2 more".
+    // Favorite is No: all 10 match; 7 tiles and "+3 more" fit cleanly in 8 slots.
     click(vcx, "album-rule-value-0");
     pick_option(vcx, &view, DraftFocus::Value(0), "No");
     render_ui(vcx);
@@ -574,22 +574,28 @@ fn footer_preview_and_pin_option() {
         "10 > 8 shows More"
     );
     assert!(
-        vcx.debug_bounds("album-builder-more-text:+2").is_some(),
-        "the More tile reads +2"
+        vcx.debug_bounds("album-builder-more-text:+3").is_some(),
+        "7 shown + More tile reads +3"
+    );
+    let card = vcx.debug_bounds("album-builder-card").unwrap();
+    let more_bounds = vcx.debug_bounds("album-builder-more").unwrap();
+    assert!(
+        more_bounds.bottom_right().x <= card.bottom_right().x,
+        "the +N more tile fits inside the modal without clipping: {more_bounds:?} in {card:?}"
     );
     assert_eq!(
-        more_label(Some(1248), 8).as_deref(),
-        Some("+1,240"),
+        more_label(Some(1248), 7).as_deref(),
+        Some("+1,241"),
         "grouped digits"
     );
     assert_eq!(more_label(Some(3), 3), None, "never \"+0\" or negative");
     let tile = vcx
         .debug_bounds(leak(format!("album-builder-preview-{}", preview[0].id.0)))
         .unwrap();
-    let width = f32::from(tile.size.width);
     assert!(
-        (68.0..=92.0).contains(&width),
-        "tile width {width} is 68-92"
+        f32::from(tile.size.width) >= 68.0,
+        "tile width {:?} is at least 68px",
+        tile.size.width
     );
 
     // Three favourites, Favorite is Yes: no More tile.
@@ -1190,13 +1196,13 @@ fn tab_to_a_row_below_the_fold_scrolls_it_into_view() {
     let (view, vcx) = app_with_library(&mut cx, engine);
     sheet_with_rows(vcx, &view, 15);
 
-    // Shift-Tab from row 0: Match, Title, wrap to Save, Cancel, Pin, row 14's Add.
+    // Shift-Tab from row 0: AddGroup, Match, 4 Presets, Pin, Title, Icon, wrap to Save, Cancel, row 14's Add.
     let rows = vcx.debug_bounds("album-builder-conditions").unwrap();
     let add = vcx.debug_bounds("album-rule-add-14").unwrap();
     assert!(add.top() > rows.bottom(), "row 14 starts below the fold");
     keystrokes(
         vcx,
-        "shift-tab shift-tab shift-tab shift-tab shift-tab shift-tab",
+        "shift-tab shift-tab shift-tab shift-tab shift-tab shift-tab shift-tab shift-tab shift-tab shift-tab shift-tab shift-tab",
     );
     view.update(vcx, |app, _| {
         assert_eq!(app.album_draft.focus, DraftFocus::Add(14))
@@ -1543,4 +1549,308 @@ fn preview_queries_run_off_the_ui_thread_and_stale_results_are_dropped() {
         );
         assert!(app.album_draft.preview.is_empty());
     });
+}
+
+#[core::prelude::v1::test]
+fn icon_picker_selects_and_persists_icon() {
+    let (_dir, engine, _ids) = library("sab_icon_picker");
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, engine.clone());
+    open_sheet(vcx, &view);
+
+    click(vcx, "album-builder-badge");
+    assert!(
+        vcx.debug_bounds("album-builder-icon-popover").is_some(),
+        "clicking badge opens the icon picker popover"
+    );
+    click(vcx, "album-builder-icon-camera");
+    view.update(vcx, |app, _| {
+        assert_eq!(app.album_draft.icon_name, "camera");
+        assert_eq!(app.album_draft.popup, None, "picking closes the popover");
+    });
+
+    click(vcx, "album-builder-save");
+    let saved = engine.list_smart_albums();
+    assert_eq!(saved.len(), 1);
+    assert_eq!(saved[0].icon_name, "camera");
+
+    // Reopening for edit restores the saved icon.
+    view.update(vcx, |app, cx| {
+        app.open_album_builder_for_edit(saved[0].clone(), cx)
+    });
+    render_ui(vcx);
+    view.update(vcx, |app, _| {
+        assert_eq!(app.album_draft.icon_name, "camera");
+    });
+}
+
+#[core::prelude::v1::test]
+fn presets_bar_applies_for_new_and_existing_albums() {
+    let (_dir, engine, _ids) = library("sab_presets");
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, engine.clone());
+    open_sheet(vcx, &view);
+
+    // Preset 0: "5★ Favorites"
+    click(vcx, "album-builder-preset-0");
+    render_ui(vcx);
+    view.update(vcx, |app, _| {
+        assert_eq!(app.album_draft.album_title, "5★ Favorites");
+        assert_eq!(app.album_draft.icon_name, "star");
+        assert_eq!(app.album_draft.rows.len(), 2);
+    });
+
+    // Save with a custom title, reopen for edit, and confirm Presets bar is
+    // still visible and preserves the custom title when clicked.
+    let created = engine
+        .create_smart_album(
+            "Custom Title",
+            "sparkles",
+            MatchMode::All,
+            &[SmartAlbumRule {
+                field: RuleField::IsFavorite,
+                operator: RuleOperator::Equals,
+                value: RuleValue::Bool(true),
+            }],
+        )
+        .unwrap();
+    view.update(vcx, |app, cx| {
+        app.close_album_builder(cx);
+        app.open_album_builder_for_edit(created, cx);
+    });
+    render_ui(vcx);
+    assert!(
+        vcx.debug_bounds("album-builder-presets").is_some(),
+        "presets bar stays available when editing an existing smart album"
+    );
+    click(vcx, "album-builder-preset-3"); // Untagged
+    render_ui(vcx);
+    view.update(vcx, |app, _| {
+        assert_eq!(
+            app.album_draft.album_title, "Custom Title",
+            "preset preserves an existing custom title"
+        );
+        assert_eq!(app.album_draft.icon_name, "tag");
+        assert_eq!(app.album_draft.rows[0].field, RuleField::Tag);
+        assert_eq!(app.album_draft.rows[0].operator, RuleOperator::IsEmpty);
+    });
+}
+
+#[core::prelude::v1::test]
+fn nested_sub_group_and_per_rule_counts_save_and_reopen() {
+    let (_dir, engine, ids) = library("sab_subgroup");
+    engine.set_ratings(&[(ids[0], 5)]).unwrap();
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, engine.clone());
+    open_sheet(vcx, &view);
+
+    assert!(
+        vcx.debug_bounds("album-rule-count-0").is_some(),
+        "top-level rule displays its per-rule hit count badge"
+    );
+
+    // Add the single nested sub-group.
+    click(vcx, "album-builder-add-group");
+    render_ui(vcx);
+    assert!(
+        vcx.debug_bounds("album-builder-sub-group").is_some(),
+        "nested sub-group renders"
+    );
+    assert!(
+        vcx.debug_bounds("album-builder-add-group").is_none(),
+        "at most 1 sub-group can be added"
+    );
+    assert!(vcx.debug_bounds("album-group-count").is_some());
+    assert!(vcx.debug_bounds("album-group-rule-count-0").is_some());
+
+    // Change the sub-group's rule to Rating >= 5, then add a second rule in the group.
+    click(vcx, "album-group-rule-field-0");
+    click(vcx, "album-builder-option-4"); // Rating
+    click(vcx, "album-group-rule-star-0-5");
+    click(vcx, "album-group-add");
+    render_ui(vcx);
+    view.update(vcx, |app, _| {
+        let group = app.album_draft.sub_group.as_ref().expect("sub-group");
+        assert_eq!(group.match_mode, MatchMode::Any);
+        assert_eq!(group.rows.len(), 2);
+        assert_eq!(app.album_draft.match_count, Some(2));
+    });
+
+    click(vcx, "album-builder-save");
+    let saved = engine.list_smart_albums();
+    assert_eq!(saved.len(), 1);
+    assert!(saved[0].sub_group.is_some());
+    assert_eq!(saved[0].sub_group.as_ref().unwrap().rules.len(), 2);
+
+    // Reopen and verify the nested sub-group restores intact.
+    view.update(vcx, |app, cx| {
+        app.open_album_builder_for_edit(saved[0].clone(), cx)
+    });
+    render_ui(vcx);
+    view.update(vcx, |app, _| {
+        let group = app
+            .album_draft
+            .sub_group
+            .as_ref()
+            .expect("reopened sub-group");
+        assert_eq!(group.match_mode, MatchMode::Any);
+        assert_eq!(group.rows.len(), 2);
+    });
+}
+
+/// Picking an icon from the keyboard clears the preset highlight, as a click
+/// does: the draft no longer matches the preset.
+#[core::prelude::v1::test]
+fn keyboard_icon_pick_clears_the_active_preset() {
+    let (_dir, engine, _ids) = library("sab_icon_keys_preset");
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, engine);
+    open_sheet(vcx, &view);
+    click(vcx, "album-builder-preset-0");
+    let before = view.update(vcx, |app, cx| {
+        assert!(app.album_draft.active_preset.is_some(), "test premise");
+        app.set_draft_focus(DraftFocus::Icon, cx);
+        app.album_draft.icon_name.clone()
+    });
+    keystrokes(vcx, "enter");
+    view.update(vcx, |app, _| {
+        assert!(app.album_draft.popup.is_some(), "↵ opens the icon picker")
+    });
+    keystrokes(vcx, "down enter");
+    view.update(vcx, |app, _| {
+        assert_ne!(
+            app.album_draft.icon_name, before,
+            "the keys pick another icon"
+        );
+        assert_eq!(
+            app.album_draft.active_preset, None,
+            "an icon picked from the keyboard must clear the preset highlight"
+        );
+    });
+}
+
+/// Tabbing into the nested sub-group below the fold scrolls it into the
+/// conditions box, as it does for top-level rows.
+#[core::prelude::v1::test]
+fn tab_into_a_nested_row_below_the_fold_scrolls_it_into_view() {
+    let (_dir, engine, _ids) = library("sab_group_scroll");
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, engine);
+    sheet_with_rows(vcx, &view, 15);
+    view.update(vcx, |app, cx| {
+        app.add_draft_sub_group(cx);
+        app.set_draft_focus(DraftFocus::Field(0), cx);
+    });
+    render_ui(vcx);
+    render_ui(vcx);
+    let rows = vcx.debug_bounds("album-builder-conditions").unwrap();
+    let field = vcx.debug_bounds("album-group-rule-field-0").unwrap();
+    assert!(
+        field.top() > rows.bottom(),
+        "test premise: the group starts below the fold"
+    );
+
+    // Shift-Tab from row 0: Match, 4 Presets, Pin, Title, Icon, wrap to
+    // Save, Cancel, then the group's last control (its row's remove).
+    keystrokes(
+        vcx,
+        "shift-tab shift-tab shift-tab shift-tab shift-tab shift-tab shift-tab shift-tab shift-tab shift-tab shift-tab",
+    );
+    view.update(vcx, |app, _| {
+        assert!(
+            matches!(app.album_draft.focus, DraftFocus::GroupRowRemove(0)),
+            "focus is on the nested row: {:?}",
+            app.album_draft.focus
+        )
+    });
+    render_ui(vcx);
+    render_ui(vcx);
+    let rows = vcx.debug_bounds("album-builder-conditions").unwrap();
+    let field = vcx.debug_bounds("album-group-rule-field-0").unwrap();
+    assert!(
+        field.top() >= rows.top() && field.bottom() <= rows.bottom(),
+        "the focused nested row must be scrolled into the conditions box: {field:?} in {rows:?}"
+    );
+}
+
+/// The icon picker overlaps the presets bar, which comes later in the card:
+/// a click on an icon over a preset chip picks the icon, not the preset.
+/// (The picker is also deferred so it paints above them; headless tests
+/// cannot see paint order, so only the click is checked here.)
+#[core::prelude::v1::test]
+fn a_click_on_an_icon_over_a_preset_picks_the_icon() {
+    let (_dir, engine, _ids) = library("sab_icon_layer");
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, engine);
+    open_sheet(vcx, &view);
+    click(vcx, "album-builder-badge");
+    render_ui(vcx);
+    let chips: Vec<_> = (0..8)
+        .filter_map(|i| vcx.debug_bounds(leak(format!("album-builder-preset-{i}"))))
+        .collect();
+    let over = crate::app::smart_draft::SMART_ALBUM_ICONS
+        .iter()
+        .map(|(id, _, _)| *id)
+        .find(|id| {
+            vcx.debug_bounds(leak(format!("album-builder-icon-{id}")))
+                .is_some_and(|b| chips.iter().any(|chip| chip.contains(&b.center())))
+        })
+        .expect("test premise: an icon sits over a preset chip");
+    click(vcx, leak(format!("album-builder-icon-{over}")));
+    view.update(vcx, |app, _| {
+        assert_eq!(
+            app.album_draft.icon_name, over,
+            "a click on the icon picks it, not what is painted under it"
+        );
+        assert_eq!(app.album_draft.active_preset, None, "no preset was applied");
+    });
+}
+
+/// In a sub-group taller than the conditions box, Tab scrolls to the
+/// focused nested row itself, not to the top of the group.
+#[core::prelude::v1::test]
+fn tab_through_a_tall_sub_group_keeps_the_focused_row_in_view() {
+    let (_dir, engine, _ids) = library("sab_tall_group");
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, engine);
+    sheet_with_rows(vcx, &view, 1);
+    vcx.simulate_resize(gpui::size(gpui::px(1200.0), gpui::px(700.0)));
+    view.update(vcx, |app, cx| {
+        app.add_draft_sub_group(cx);
+        while app.album_draft.sub_group.as_ref().unwrap().rows.len() < 14 {
+            app.add_draft_group_row(cx);
+        }
+        app.set_draft_focus(DraftFocus::GroupField(0), cx);
+    });
+    render_ui(vcx);
+    render_ui(vcx);
+    let rows = vcx.debug_bounds("album-builder-conditions").unwrap();
+    let group = vcx.debug_bounds("album-builder-sub-group").unwrap();
+    assert!(
+        group.size.height > rows.size.height,
+        "test premise: the sub-group is taller than the conditions box"
+    );
+
+    for _ in 0..200 {
+        let focus = view.update(vcx, |app, _| app.album_draft.focus);
+        if focus == DraftFocus::GroupField(12) {
+            break;
+        }
+        keystrokes(vcx, "tab");
+        render_ui(vcx);
+    }
+    view.update(vcx, |app, _| {
+        assert_eq!(
+            app.album_draft.focus,
+            DraftFocus::GroupField(12),
+            "Tab reaches row 12"
+        )
+    });
+    render_ui(vcx);
+    let rows = vcx.debug_bounds("album-builder-conditions").unwrap();
+    let field = vcx.debug_bounds("album-group-rule-field-12").unwrap();
+    assert!(
+        field.top() >= rows.top() && field.bottom() <= rows.bottom(),
+        "the focused nested row must be in view, not the group's top: {field:?} in {rows:?}"
+    );
 }

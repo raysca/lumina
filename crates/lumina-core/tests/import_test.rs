@@ -377,3 +377,57 @@ fn checking_and_copying_report_progress() {
     });
     assert_eq!(copying, Some((3, 3)), "the copy ends with a full count");
 }
+
+#[test]
+fn read_only_source_file_imports_and_keeps_mtime() {
+    let fx = Fixture::new("readonly");
+    let source = fx.source().join("locked.jpg");
+    write_jpeg(&source, 1);
+    set_mtime(&source, may_sixth());
+    let mut perms = std::fs::metadata(&source).unwrap().permissions();
+    perms.set_readonly(true);
+    std::fs::set_permissions(&source, perms).unwrap();
+
+    let report = fx.import(std::slice::from_ref(&source));
+
+    // Restore write bit so TempDir cleanup succeeds on every platform.
+    let mut restore = std::fs::metadata(&source).unwrap().permissions();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        restore.set_mode(restore.mode() | 0o200);
+    }
+    #[cfg(not(unix))]
+    restore.set_readonly(false);
+    let _ = std::fs::set_permissions(&source, restore);
+
+    assert_eq!(report.copied, 1, "failures: {:?}", report.failed);
+    assert!(report.failed.is_empty());
+    let dest = fx.media().join("Imports/2024/2024-05-06/locked.jpg");
+    assert!(dest.exists(), "the read-only source is copied");
+    assert_eq!(
+        std::fs::metadata(&dest).unwrap().modified().unwrap(),
+        may_sixth(),
+        "the copy keeps the source's modified time"
+    );
+    assert!(
+        !std::fs::metadata(&dest).unwrap().permissions().readonly(),
+        "the imported copy in the library is writable"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn symlinked_source_folder_imports_its_files() {
+    let fx = Fixture::new("symlink_dir");
+    write_jpeg(&fx.source().join("a.jpg"), 1);
+    let link = fx.root.join("linked_source");
+    std::os::unix::fs::symlink(fx.source(), &link).unwrap();
+
+    let report = fx.import(&[link]);
+
+    assert_eq!(
+        report.copied, 1,
+        "a symlinked folder dropped for import must have its files walked"
+    );
+}

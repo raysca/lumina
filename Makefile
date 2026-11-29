@@ -1,4 +1,4 @@
-.PHONY: all help dev run run-release build build-release test test-verbose bench check lint fmt fmt-fix clean install icon bundle bundle-linux dmg release release-linux notarize ui-smoke ui-e2e
+.PHONY: all help dev run run-release build build-release test test-verbose bench check lint fmt fmt-fix clean install icon bundle bundle-linux dmg release release-linux notarize ui-smoke ui-e2e release-prep release-tag release-dry-run
 
 # Keep in sync with crates/*/Cargo.toml and resources/Info.plist
 VERSION := 0.2.0
@@ -37,6 +37,13 @@ help:
 	@echo "  $(CYAN)lint$(RESET)          Run Clippy linter across workspace"
 	@echo "  $(CYAN)fmt$(RESET)           Check code formatting"
 	@echo "  $(CYAN)fmt-fix$(RESET)       Automatically format all Rust source files"
+	@echo ""
+	@echo "$(BOLD)Releasing:$(RESET)"
+	@echo "  $(CYAN)release-dry-run$(RESET) Print current/next version and what a bump would change"
+	@echo "  $(CYAN)release-prep$(RESET)    Bump the version (BUMP=major|minor|patch, default patch) and print the release steps"
+	@echo "  $(CYAN)release-tag$(RESET)     Create and push the release tag for the merged bump (see RELEASING.md)"
+	@echo "  $(CYAN)release$(RESET)         Build the macOS zip + DMG locally"
+	@echo "  $(CYAN)notarize$(RESET)        Sign, notarize, staple and package the macOS app"
 
 ## Run GPUI native desktop application in debug mode
 dev:
@@ -127,3 +134,55 @@ notarize:
 ## Clean cargo build artifacts
 clean:
 	cargo clean
+
+# --- Release ---------------------------------------------------------------
+# The release procedure in three steps (see RELEASING.md):
+#   1. make release-prep BUMP=patch   bump and commit on a release branch
+#   2. open and merge the PR          the version commit lands on main
+#   3. make release-tag               tag the merged commit and push the tag
+# Pushing the tag runs the release workflow; its gates and publish policy are
+# described in RELEASING.md.
+
+## Bump the version everywhere and print the next step (BUMP=major|minor|patch, default patch)
+release-prep:
+	@BUMP="$(or $(BUMP),patch)"; \
+	set -e; \
+	./scripts/version.sh bump "$$BUMP"; \
+	NEW="$$(./scripts/version.sh current)"; \
+	echo ""; \
+	echo "Version is now $$NEW."; \
+	echo "The bump is the only change; commit and push it on a release branch:"; \
+	echo "  git checkout -b release/v$$NEW"; \
+	echo "  git commit -am 'chore(release): v$$NEW'"; \
+	echo "  git push -u origin release/v$$NEW"; \
+	echo "Then open a PR to main. After it merges, run 'make release-tag'."
+
+## Create and push the annotated tag for the current version (after the bump PR merged)
+release-tag:
+	@VERSION="$$(./scripts/version.sh current)"; \
+	set -e; \
+	NAME="v$$VERSION"; \
+	if ! git merge-base --is-ancestor HEAD origin/main 2>/dev/null; then \
+		echo "error: HEAD is not on origin/main; check out the merged main and retry" >&2; \
+		exit 1; \
+	fi; \
+	./scripts/version.sh tag "$$VERSION" >/dev/null; \
+	git push origin "$$NAME"; \
+	echo "Pushed $$NAME; the release workflow builds and publishes per RELEASING.md."
+
+## Print the current version, the next one for each part, and what a bump would change
+release-dry-run:
+	@VERSION="$$(./scripts/version.sh current)"; \
+	echo "current version: $$VERSION"; \
+	echo "next major:     $$(./scripts/version.sh next major)"; \
+	echo "next minor:     $$(./scripts/version.sh next minor)"; \
+	echo "next patch:     $$(./scripts/version.sh next patch)"; \
+	echo ""; \
+	echo "version files (must agree; 'make release-prep' rewrites all of them plus Cargo.lock):"; \
+	./scripts/version.sh check >/dev/null 2>&1 \
+		&& echo "  every file already agrees on $$VERSION" \
+		|| { echo "  mismatch:"; ./scripts/version.sh check 2>&1 | sed 's/^/    /'; }; \
+	echo ""; \
+	echo "a bump would modify:"; \
+	echo "  crates/lumina-core/Cargo.toml  crates/lumina-ui-gpui/Cargo.toml"; \
+	echo "  resources/Info.plist (CFBundleShortVersionString, CFBundleVersion)  Makefile  Cargo.lock"

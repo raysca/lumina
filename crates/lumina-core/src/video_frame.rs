@@ -28,6 +28,8 @@ mod ffi {
             out_width: *mut c_int,
             out_height: *mut c_int,
             out_data: *mut *mut u8,
+            out_error: *mut c_char,
+            error_len: c_int,
         ) -> c_int;
         pub fn lumina_video_frames(
             path: *const c_char,
@@ -67,6 +69,7 @@ pub(crate) fn decode(
     let c_path = CString::new(path.as_os_str().as_bytes())?;
     let max_size = i32::try_from(target_size)?;
     let (mut width, mut height, mut data) = (0, 0, std::ptr::null_mut());
+    let mut err_buf = [0u8; 256];
     // SAFETY: the path is a valid C string; the out-pointers live for the call.
     let ok = unsafe {
         ffi::lumina_video_frame(
@@ -76,10 +79,20 @@ pub(crate) fn decode(
             &mut width,
             &mut height,
             &mut data,
+            err_buf.as_mut_ptr() as *mut std::os::raw::c_char,
+            err_buf.len() as std::os::raw::c_int,
         )
     };
     if ok == 0 || data.is_null() {
-        return Err(anyhow!("AVFoundation could not read a frame"));
+        let detail = std::ffi::CStr::from_bytes_until_nul(&err_buf)
+            .ok()
+            .and_then(|s| s.to_str().ok())
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        return match detail {
+            Some(reason) => Err(anyhow!("AVFoundation could not read a frame: {reason}")),
+            None => Err(anyhow!("AVFoundation could not read a frame")),
+        };
     }
     let len = width as usize * height as usize * 4;
     // SAFETY: on success the bridge returns a malloc'd buffer of exactly

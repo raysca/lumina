@@ -1,7 +1,6 @@
 use gpui::*;
 use lumina_core::{MatchMode, MediaId, MediaItem, SmartAlbum, SortSpec, SystemAlbum};
 use std::collections::{BTreeSet, HashMap, HashSet};
-use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -92,12 +91,12 @@ pub struct QueryBarState {
 #[derive(Default)]
 pub struct VideoPlaybackState {
     pub player: Option<player::NativeVideoPlayer>,
-    /// Rejects late Linux background loads after close or a subsequent open.
+    /// Rejects late background loads after close or a subsequent open.
     pub(crate) load_generation: u64,
     /// Media the player session belongs to. Set when a load is attempted, so
     /// it survives a backend that cannot decode the file.
     pub item: Option<lumina_core::MediaItem>,
-    /// Most recent seek requested before an asynchronous Linux player load
+    /// Most recent seek requested before an asynchronous player load
     /// finishes. Applied when its native handle is installed.
     pub(crate) pending_load_seek: Option<f64>,
     /// True while the session is presented in the floating PiP window rather
@@ -150,9 +149,21 @@ pub struct VideoPlaybackState {
     /// the app cannot predict, so the paused refresh accepts the first frame
     /// whose position differs from this one.
     pub step_from: Option<f64>,
-    pub ticker_active: Option<Arc<AtomicBool>>,
-    pub ticker_handle: Option<std::thread::JoinHandle<()>>,
-    pub frame_pending: Arc<AtomicBool>,
+    /// Playback (or a paused seek refresh) needs frame ticks. The window
+    /// presenting the video then runs the tick on each of its display frames
+    /// (`arm_video_frame_loop`), in step with the display.
+    pub ticker_active: bool,
+    /// The window with a display-frame tick scheduled, if any.
+    pub(crate) frame_loop_window: Option<WindowId>,
+    /// When the display-frame loop last ticked; the fallback tick runs only
+    /// once it has stalled.
+    pub(crate) last_display_tick: Option<std::time::Instant>,
+    /// The fallback tick timer while ticks are needed (it ends itself).
+    pub(crate) fallback_tick: Option<Task<()>>,
+    /// Inside a display-frame tick on the PiP window: `Some(true)` once the
+    /// tick asks for a repaint. That window is leased to the callback and
+    /// cannot be updated from inside it, so the callback refreshes it.
+    pub(crate) pip_tick_repaint: Option<bool>,
     /// Decoded scrub-preview frames for the open video, once built.
     pub(crate) preview_strip: Option<crate::app::scrub_preview::ScrubStrip>,
     /// The open video's one strip request (in flight, done or failed).
@@ -277,14 +288,26 @@ pub struct KeywordState {
 pub struct AlbumDraftState {
     pub modal_open: bool,
     pub editing_album_id: Option<i64>,
+    /// Selected icon key from `SMART_ALBUM_ICONS`.
+    pub icon_name: String,
     /// Empty means "Untitled Smart Album".
     pub album_title: String,
     pub match_mode: MatchMode,
     pub rows: Vec<crate::app::smart_draft::DraftRow>,
+    /// Optional nested sub-group (limited to 1 sub-group).
+    pub sub_group: Option<crate::app::smart_draft::DraftGroup>,
+    /// Active preset id when a preset was applied and not yet modified.
+    pub active_preset: Option<&'static str>,
     pub focus: crate::app::smart_draft::DraftFocus,
     pub popup: Option<crate::app::smart_draft::DraftPopup>,
     /// Live match count; `None` while any row is invalid.
     pub match_count: Option<usize>,
+    /// Standalone hit count per top-level row.
+    pub rule_counts: Vec<Option<usize>>,
+    /// Standalone hit count for the nested sub-group as a whole.
+    pub sub_group_count: Option<usize>,
+    /// Standalone hit count per row inside the nested sub-group.
+    pub sub_group_rule_counts: Vec<Option<usize>>,
     /// The first few matches, shown as thumbnails.
     pub preview: Vec<MediaItem>,
     /// Bumped by every preview refresh; a background result for an older
@@ -296,6 +319,9 @@ pub struct AlbumDraftState {
     pub confirm_delete: Option<i64>,
     /// The conditions list; keyboard focus scrolls its row into view.
     pub scroll: gpui::ScrollHandle,
+    /// The nested sub-group's rows as last laid out, so focus can scroll a
+    /// row into view: they are not the list's direct children.
+    pub(crate) group_row_bounds: std::rc::Rc<std::cell::RefCell<Vec<Bounds<Pixels>>>>,
     /// "Pin to sidebar", and whether the album was pinned when opened.
     pub pin: bool,
     pub pinned_before: bool,
@@ -322,17 +348,24 @@ impl Default for AlbumDraftState {
         Self {
             modal_open: false,
             editing_album_id: None,
+            icon_name: "sparkles".to_string(),
             album_title: String::new(),
             match_mode: MatchMode::All,
             rows: Vec::new(),
+            sub_group: None,
+            active_preset: None,
             focus: crate::app::smart_draft::DraftFocus::Title,
             popup: None,
             match_count: None,
+            rule_counts: Vec::new(),
+            sub_group_count: None,
+            sub_group_rule_counts: Vec::new(),
             preview: Vec::new(),
             preview_epoch: 0,
             problem: None,
             confirm_delete: None,
             scroll: gpui::ScrollHandle::new(),
+            group_row_bounds: Default::default(),
             pin: false,
             pinned_before: false,
             token: None,
@@ -560,6 +593,9 @@ pub struct LuminaApp {
 
     // Delete confirmation
     pub delete_confirm_state: Option<DeleteConfirmState>,
+    /// A confirmed permanent delete or Empty Trash is still running in the
+    /// background; deletes and restores wait for it.
+    pub delete_in_flight: bool,
     /// The library a "Delete Library" confirmation is asking about.
     pub library_delete: Option<crate::app::library_delete::LibraryDeleteState>,
     /// Test-only: where a closed library's catalog and thumbnail cache live,
@@ -662,6 +698,11 @@ pub struct LuminaApp {
     /// The running slideshow; `None` when there is none.
     pub(crate) slideshow: Option<crate::app::slideshow::SlideshowState>,
     pub(crate) event_receiver_thread: Option<std::thread::JoinHandle<()>>,
+    /// Event readers of libraries switched away from, by library folder.
+    /// Each runs until its engine's last holder lets go; reopening or
+    /// deleting that folder joins them first (off the UI thread), so two
+    /// engines never share one catalog.
+    pub(crate) retired_receivers: Vec<(std::path::PathBuf, std::thread::JoinHandle<()>)>,
     /// Bumped per opened library; see `UiMessage::LibraryEvent`.
     pub(crate) library_generation: u64,
     /// The sidebar count refresh that engine events run off the UI thread.
@@ -835,6 +876,7 @@ impl LuminaApp {
             session_save: SessionSaveState::default(),
             album_draft: AlbumDraftState::default(),
             delete_confirm_state: None,
+            delete_in_flight: false,
             library_delete: None,
             #[cfg(test)]
             catalog_dir_override: None,
@@ -866,7 +908,6 @@ impl LuminaApp {
                 is_muted: config.video_muted,
                 is_looping: true,
                 volume: config.restored_video_volume(),
-                frame_pending: Arc::new(AtomicBool::new(false)),
                 ..Default::default()
             },
             total_library_count: 0,
@@ -904,6 +945,7 @@ impl LuminaApp {
             stacks: Default::default(),
             slideshow: None,
             event_receiver_thread: None,
+            retired_receivers: Vec::new(),
             library_generation: 0,
             count_refresh: Default::default(),
             duplicate_scan: Default::default(),
@@ -1253,12 +1295,14 @@ pub(crate) fn on_thumbnail_result(
     requested_size: u32,
     frame: Option<lumina_core::DecodedFrame>,
 ) {
-    // Mark the failure before releasing the in-flight claim, so a render in
-    // between cannot see the id as neither and queue a duplicate decode.
+    // A frame keeps its in-flight claim: the UI thread releases it when it
+    // installs the texture. Released here, a frame drawn before that would
+    // see the id as neither cached nor in flight and decode it again. A
+    // failure is marked before its claim goes, for the same reason.
     if frame.is_none() {
         failures.lock().insert(id);
+        in_flight.lock().remove(&id);
     }
-    in_flight.lock().remove(&id);
     // A closed receiver means the app is gone; nothing is left to repaint.
     let _ = match frame {
         Some(frame) => tx.send_blocking(UiMessage::ThumbnailLoaded {

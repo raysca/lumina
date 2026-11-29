@@ -4,23 +4,120 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Build and run the gates, but create no tag or release"
+        type: boolean
+        default: false
+      publish_unsupported_preview:
+        description: "Override: publish this draft as a PRE-RELEASE (never stable). Needs the release-override environment approval"
+        type: boolean
+        default: false
+      ref:
+        description: "Branch or SHA to build with dry_run (default: the checked-out ref)"
+        type: string
+        default: ""
 
 permissions:
   contents: read
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
-  release:
-    name: build, sign and package
+  # Decides whether the commit may become a release, before anything is built.
+  # Blocking gates: version files agree and name the tag, the tag is plain
+  # semver, the commit is on main, ci.yml is green for it, and no published
+  # release exists. Its result (release-gates.json) is the input to the publish
+  # policy; the signing gates are filled in by the jobs below.
+  preflight:
+    name: release gates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      dry_run: ${{ steps.resolve.outputs.dry_run }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ inputs.ref || github.ref }}
+
+      - name: Resolve the target (tag or dry-run commit)
+        id: resolve
+        run: |
+          set -euo pipefail
+          if [[ "${{ inputs.dry_run }}" == "true" ]]; then
+            echo "dry_run=true" >> "$GITHUB_OUTPUT"
+            echo "target=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          else
+            echo "dry_run=false" >> "$GITHUB_OUTPUT"
+            echo "target=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout main so ancestry is checked against the server
+        run: git fetch --no-tags origin "+refs/heads/main:refs/remotes/origin/main"
+
+      - name: Evaluate the gates
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          ./scripts/release_gates.sh "${{ steps.resolve.outputs.target }}" release-gates.json
+
+      - name: Summarize
+        if: always()
+        run: |
+          {
+            echo "## Release gates"
+            if [[ -f release-gates.json ]]; then
+              echo ""
+              echo "| gate | result |"
+              echo "| --- | --- |"
+              jq -r '.gates | to_entries[] | "| \(.key) | \(.value) |"' release-gates.json
+              echo ""
+              if [[ "$(jq -r '.skipped | length' release-gates.json)" -gt 0 ]]; then
+                echo "**Skipped:**"
+                jq -r '.skipped[] | "- \(.)"' release-gates.json
+                echo ""
+              fi
+              if [[ "$(jq -r '.failures | length' release-gates.json)" -gt 0 ]]; then
+                echo "**Failures:**"
+                jq -r '.failures[] | "- \(.)"' release-gates.json
+              fi
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the gates
+        if: always() && hashFiles('release-gates.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-gates
+          path: release-gates.json
+          retention-days: 30
+
+  # Builds, signs, notarizes and packages the universal macOS app. It does not
+  # create a release: the publish job is the only one that does, so no partial
+  # draft can appear.
+  macos:
+    name: build, sign and package (macOS)
+    needs: preflight
     runs-on: macos-latest
     permissions:
-      contents: write
+      contents: read
     env:
-      # `secrets` is not available in `if:`; expose whether it is set.
       HAS_SIGNING_CERT: ${{ secrets.APPLE_CERTIFICATE_P12 != '' }}
-      # An ad-hoc preview must not pick up a stale identity or notary secret.
       LUMINA_NOTARIZE: ${{ secrets.APPLE_CERTIFICATE_P12 != '' && (secrets.LUMINA_NOTARY_PROFILE != '' || secrets.APPLE_ID != '') && '1' || '0' }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+
+      - name: Download the gates
+        uses: actions/download-artifact@v4
+        with:
+          name: release-gates
+          path: .
 
       - name: Install Rust toolchain (universal targets)
         uses: dtolnay/rust-toolchain@stable
@@ -51,8 +148,6 @@ jobs:
       - name: Build, sign and package
         env:
           LUMINA_UNIVERSAL: "1"
-          # Without the certificate, ignore any leftover identity secret: the
-          # ad-hoc preview must not try to sign with a key the runner lacks.
           LUMINA_SIGN_IDENTITY: ${{ secrets.APPLE_CERTIFICATE_P12 != '' && secrets.APPLE_SIGN_IDENTITY || '' }}
           LUMINA_NOTARY_PROFILE: ${{ secrets.LUMINA_NOTARY_PROFILE }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
@@ -65,15 +160,15 @@ jobs:
           fi
           ./scripts/package_release.sh
 
+      - name: Verify and record the signing gates
+        env:
+          LUMINA_VERIFY_NOTARIZED: ${{ env.LUMINA_NOTARIZE }}
+        run: ./scripts/verify_macos_release.sh release-gates.json
+
       - name: Warn about an ad-hoc preview draft
         if: success() && env.HAS_SIGNING_CERT != 'true'
         run: |
-          echo "::warning::This draft is ad-hoc signed and is marked as a pre-release. Publish it only as the documented preview: include the System Settings > Privacy & Security > Open Anyway steps in the notes, and say that these installs cannot self-update (a later Developer ID build needs one manual install)."
-
-      - name: Warn about a signed-only draft
-        if: success() && env.HAS_SIGNING_CERT == 'true' && env.LUMINA_NOTARIZE != '1'
-        run: |
-          echo "::warning::This draft is Developer ID signed but not notarized. Gatekeeper blocks the first launch and the in-app updater refuses it: add the System Settings > Privacy & Security > Open Anyway steps to the release notes, and expect manual updates until a notarized release ships."
+          echo "::warning::This draft is ad-hoc signed. Published only as the documented preview: the notes carry the System Settings > Privacy & Security > Open Anyway steps and say these installs cannot self-update (RELEASING.md)."
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
@@ -84,36 +179,47 @@ jobs:
             target/release/bundle/osx/*.dmg
             target/release/bundle/osx/SHA256SUMS.txt
 
-      - name: Create draft GitHub release
-        uses: softprops/action-gh-release@v2
+      - name: Upload the updated gates
+        if: always()
+        uses: actions/upload-artifact@v4
         with:
-          draft: true
-          # An ad-hoc build is a preview: `releases/latest` skips pre-releases,
-          # so installed apps are never offered one (RELEASING.md).
-          prerelease: ${{ env.HAS_SIGNING_CERT != 'true' }}
-          generate_release_notes: true
-          files: |
-            target/release/bundle/osx/*.zip
-            target/release/bundle/osx/*.dmg
-            target/release/bundle/osx/SHA256SUMS.txt
+          name: release-gates-macos
+          path: release-gates.json
 
-  # The Linux package joins the same draft release only when a release key is
-  # configured: a draft must never carry an unsigned Linux artifact
-  # (RELEASING.md). Without the key the build still runs and its files stay a
-  # short-lived workflow artifact.
+      - name: Summarize
+        if: always()
+        run: |
+          {
+            echo "## macOS build"
+            echo ""
+            echo "- signing: $([[ "$(jq -r '.gates.macos_signed' release-gates.json 2>/dev/null)" == "true" ]] && echo "Developer ID" || echo "ad-hoc")"
+            echo "- notarization: $([[ "$(jq -r '.gates.macos_notarized' release-gates.json 2>/dev/null)" == "true" ]] && echo "notarized" || echo "no")"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Builds, checks and (when the release key is set) signs the Debian package.
+  # It runs in parallel with the macOS job and attaches nothing to a release:
+  # the publish job decides what is published, so a macOS failure leaves no
+  # partial draft. An unsigned package stays a short-lived workflow artifact.
   linux:
     name: build, check and sign Linux package (amd64)
-    needs: release
+    needs: preflight
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
-      contents: write
+      contents: read
     env:
       LINUX_SIGNING_KEY: ${{ secrets.LINUX_SIGNING_KEY }}
-      # `secrets` is not available in `if:`; expose whether both are set.
       HAS_LINUX_SIGNING_KEY: ${{ secrets.LINUX_GPG_PRIVATE_KEY != '' && secrets.LINUX_SIGNING_KEY != '' }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+
+      - name: Download the gates
+        uses: actions/download-artifact@v4
+        with:
+          name: release-gates
+          path: .
 
       - name: Install Linux build and media dependencies
         run: ./scripts/install_linux_deps.sh
@@ -165,6 +271,14 @@ jobs:
           LINUX_SIGNING_PASSPHRASE: ${{ secrets.LINUX_GPG_PASSPHRASE }}
         run: ./scripts/sign_linux_release.sh target/release/bundle/linux-dist
 
+      - name: Record the Linux signing gate
+        run: |
+          if [ "$HAS_LINUX_SIGNING_KEY" = "true" ]; then
+            ./scripts/record_gate.sh release-gates.json linux_signed true
+          else
+            ./scripts/record_gate.sh release-gates.json linux_signed false "LINUX_SIGNING_KEY not set: the .deb is not attached to a release"
+          fi
+
       - name: Upload Linux package artifact
         uses: actions/upload-artifact@v4
         with:
@@ -172,28 +286,43 @@ jobs:
           path: target/release/bundle/linux-dist/*
           retention-days: 30
 
-      - name: Attach to the draft release
-        if: env.HAS_LINUX_SIGNING_KEY == 'true'
-        uses: softprops/action-gh-release@v2
+      - name: Upload the updated gates
+        if: always()
+        uses: actions/upload-artifact@v4
         with:
-          draft: true
-          files: target/release/bundle/linux-dist/*
+          name: release-gates-linux
+          path: release-gates.json
 
-  # Every platform verifies this manifest before installing an update. It is
-  # created after the artifacts exist, so it names exactly what the draft
-  # release carries. Without the key the release has no manifest and
-  # installed apps can only update by hand.
+      - name: Summarize
+        if: always()
+        run: |
+          {
+            echo "## Linux package"
+            echo ""
+            echo "- signing: $([[ "$(jq -r '.gates.linux_signed' release-gates.json 2>/dev/null)" == "true" ]] && echo "signed checksums" || echo "unsigned (workflow artifact only)")"
+            echo "- Linux is in development and is not a supported release (RELEASING.md)."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Builds the signed update manifest from the artifacts the other jobs
+  # produced. Every platform verifies it before installing an update, so it must
+  # name exactly what the publish job will attach. Without the signing key there
+  # is no manifest and installed apps can only update by hand.
   manifest:
     name: sign the update manifest
-    needs: [release, linux]
+    needs: [macos, linux]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
-      contents: write
+      contents: read
     env:
       HAS_UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY != '' }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+
+      - name: Install jq
+        run: sudo apt-get update && sudo apt-get install -y jq
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -214,19 +343,39 @@ jobs:
           name: lumina-linux-amd64
           path: dist/linux
 
+      # The gates travel through each build job; the macOS and Linux jobs each
+      # upload their own copy with the signing gate they recorded. Merge both,
+      # or one platform's signing result is lost before the publish decision.
+      - name: Download the preflight gates
+        uses: actions/download-artifact@v4
+        with:
+          name: release-gates-macos
+          path: gates/macos
+
+      - name: Download the Linux gates
+        uses: actions/download-artifact@v4
+        with:
+          name: release-gates-linux
+          path: gates/linux
+
+      # The macOS artifact carries the preflight gates plus macos_signed /
+      # macos_notarized, so it is the base; the Linux copy adds linux_signed.
+      # Both were derived from the same preflight output, so merging is safe.
+      - name: Merge the gates
+        run: |
+          set -euo pipefail
+          ./scripts/merge_gates.sh release-gates.json \
+            gates/macos/release-gates.json gates/linux/release-gates.json
+
       - name: Assemble and sign the manifest
-        if: env.HAS_UPDATE_SIGNING_KEY == 'true'
+        if: "env.HAS_UPDATE_SIGNING_KEY == 'true' && !inputs.dry_run"
         env:
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
         run: |
           set -euo pipefail
-          VERSION="$(sed -n 's/^version = "\([^"]*\)"/\1/p' crates/lumina-ui-gpui/Cargo.toml | head -1)"
-          TAG="${GITHUB_REF_NAME#v}"
-          if [[ "$TAG" != "$VERSION" ]]; then
-            echo "Tag $GITHUB_REF_NAME does not match the Cargo version $VERSION" >&2
-            exit 1
-          fi
-          PAGE="https://github.com/${GITHUB_REPOSITORY}/releases/tag/${GITHUB_REF_NAME}"
+          VERSION="$(jq -r '.version' release-gates.json)"
+          TAG="$(jq -r '.tag' release-gates.json)"
+          PAGE="https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}"
           args=()
           for zip in dist/macos/Lumina-v*-macos-*.zip; do
             [[ -f "$zip" ]] || continue
@@ -254,11 +403,17 @@ jobs:
           cargo run -q -p lumina-core --example make_update_manifest -- \
             dist/update.json "$VERSION" "$PAGE" "${args[@]}"
           ./scripts/sign_update_manifest.sh dist/update.json
+          ./scripts/record_gate.sh release-gates.json manifest_signed true
 
       - name: Warn when updates cannot be signed
         if: env.HAS_UPDATE_SIGNING_KEY != 'true'
         run: |
           echo "::warning::UPDATE_SIGNING_KEY is not set; this release has no update manifest, so installed apps can only update by hand."
+          ./scripts/record_gate.sh release-gates.json manifest_signed false "UPDATE_SIGNING_KEY not set: no update manifest"
+
+      - name: Record a dry run's manifest gate
+        if: inputs.dry_run
+        run: './scripts/record_gate.sh release-gates.json manifest_signed false "dry run: no release manifest"'
 
       - name: Upload the manifest
         if: env.HAS_UPDATE_SIGNING_KEY == 'true'
@@ -270,11 +425,192 @@ jobs:
             dist/update.json.sig
           retention-days: 30
 
-      - name: Attach the manifest to the draft release
-        if: env.HAS_UPDATE_SIGNING_KEY == 'true'
+      - name: Upload the final gates
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-gates-final
+          path: release-gates.json
+
+      - name: Summarize
+        if: always()
+        run: |
+          {
+            echo "## Update manifest"
+            echo ""
+            echo "- manifest: $([[ "$(jq -r '.gates.manifest_signed' release-gates.json 2>/dev/null)" == "true" ]] && echo "signed" || echo "missing (installed apps update by hand)")"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # The only job that creates or publishes a release. It reads the final gates
+  # and applies the policy: a fully signed release publishes itself; anything
+  # degraded stays a draft (a pre-release when the macOS app is not notarized),
+  # for a human to review. A macOS failure fails this job before it runs, so no
+  # partial release can appear.
+  publish:
+    name: publish release
+    needs: [preflight, macos, linux, manifest]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      # The manual override publishes a draft the policy would keep draft; it
+      # needs a human approver. Configure `release-override` under Settings >
+      # Environments with required reviewers. The dry-run and normal publish
+      # paths do not need it.
+    environment: ${{ inputs.publish_unsupported_preview && 'release-override' || '' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+
+      - name: Install jq
+        run: sudo apt-get update && sudo apt-get install -y jq
+
+      - name: Download the gates
+        uses: actions/download-artifact@v4
+        with:
+          name: release-gates-final
+          path: .
+
+      - name: Download the macOS artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: lumina-release
+          path: dist/macos
+
+      - name: Download the Linux artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: lumina-linux-amd64
+          path: dist/linux
+
+      - name: Download the manifest
+        if: hashFiles('release-gates.json') != '' && inputs.dry_run != true
+        uses: actions/download-artifact@v4
+        with:
+          name: lumina-update-manifest
+          path: dist
+        continue-on-error: true
+
+      - name: Decide the verdict
+        id: verdict
+        run: |
+          set -euo pipefail
+          # The manual override may only ever publish a preview: it can lift a
+          # draft, never make a non-notarized build a normal stable release.
+          if [[ "${{ inputs.publish_unsupported_preview }}" == "true" ]]; then
+            if [[ "$(jq -r '.gates.macos_notarized' release-gates.json)" == "true" ]]; then
+              echo "error: publish_unsupported_preview is for a non-notarized preview; a notarized build publishes itself" >&2
+              exit 1
+            fi
+            echo "verdict=publish-prerelease" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          verdict="$(./scripts/publish_policy.sh release-gates.json || true)"
+          echo "verdict=$verdict" >> "$GITHUB_OUTPUT"
+          echo "policy verdict: $verdict"
+
+      - name: Assemble the release files
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          cp dist/macos/*.zip dist/macos/*.dmg dist/macos/SHA256SUMS.txt release/ 2>/dev/null || true
+          cp dist/linux/* release/ 2>/dev/null || true
+          cp dist/update.json dist/update.json.sig release/ 2>/dev/null || true
+          # An unsigned Linux package is never attached: Linux is not a
+          # supported release yet (RELEASING.md).
+          if [[ "$(jq -r '.gates.linux_signed' release-gates.json)" != "true" ]]; then
+            rm -f release/*.deb release/SHA256SUMS-linux.txt release/SHA256SUMS-linux.txt.asc \
+              release/lumina-linux-signing-key.asc
+          fi
+          ls -lh release
+
+      - name: Write the release notes
+        run: |
+          set -euo pipefail
+          VERSION="$(jq -r '.version' release-gates.json)"
+          COMMIT="$(jq -r '.commit' release-gates.json)"
+          TAG="$(jq -r '.tag' release-gates.json)"
+          {
+            echo "Lumina v$VERSION"
+            echo ""
+            echo "Commit: \`$COMMIT\`"
+            echo ""
+            if [[ "$(jq -r '.gates.macos_notarized' release-gates.json)" != "true" ]]; then
+              echo "> **Preview build.** This macOS app is not signed with a Developer ID and notarized,"
+              echo "> so macOS will ask you to approve it. Open **System Settings › Privacy & Security**,"
+              echo "> click **Open Anyway** (macOS 12–14: right-click Lumina › Open), and confirm."
+              echo ">"
+              echo "> **Updates:** this build cannot install a downloaded release automatically; install"
+              echo "> a later version by hand."
+              echo ""
+            fi
+            if [[ "$(jq -r '.gates.linux_signed' release-gates.json)" == "true" ]]; then
+              echo "Linux: the .deb is in development and is not a supported release yet. Linux is"
+              echo "in development as a whole on Linux; see RELEASING.md."
+              echo ""
+            fi
+            echo "## Artifacts"
+            echo ""
+            for f in release/*; do echo "- \`$(basename "$f")\`"; done
+          } > release-notes.md
+          cat release-notes.md
+
+      - name: Read the tag
+        id: tag
+        run: echo "name=$(jq -r '.tag' release-gates.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Publish (or draft)
+        if: steps.verdict.outputs.verdict != '' && inputs.dry_run != true
         uses: softprops/action-gh-release@v2
         with:
-          draft: true
-          files: |
-            dist/update.json
-            dist/update.json.sig
+          tag_name: ${{ steps.tag.outputs.name }}
+          # Only `publish` is a normal, stable release. A degraded build stays a
+          # draft; the manual override publishes a draft as a pre-release, never
+          # as stable.
+          draft: ${{ steps.verdict.outputs.verdict == 'draft' || steps.verdict.outputs.verdict == 'draft-prerelease' }}
+          prerelease: ${{ steps.verdict.outputs.verdict == 'draft-prerelease' || steps.verdict.outputs.verdict == 'publish-prerelease' }}
+          body_path: release-notes.md
+          files: release/*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Summarize
+        if: always()
+        run: |
+          {
+            echo "## Publish"
+            echo ""
+            echo "- verdict: \`${{ steps.verdict.outputs.verdict }}\`"
+            if [[ "${{ inputs.dry_run }}" == "true" ]]; then
+              echo "- dry run: no tag or release was created"
+            fi
+            echo ""
+            echo "## Release gates"
+            echo ""
+            echo "| gate | result |"
+            echo "| --- | --- |"
+            jq -r '.gates | to_entries[] | "| \(.key) | \(.value) |"' release-gates.json
+            echo ""
+            echo "- version: \`$(jq -r '.version' release-gates.json)\`  tag: \`$(jq -r '.tag' release-gates.json)\`  commit: \`$(jq -r '.commit' release-gates.json)\`"
+            if [[ "$(jq -r '.skipped | length' release-gates.json)" -gt 0 ]]; then
+              echo ""
+              echo "**Skipped / not done:**"
+              jq -r '.skipped[] | "- \(.)"' release-gates.json
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Write the dry-run summary file
+        if: inputs.dry_run == true
+        run: cp "$GITHUB_STEP_SUMMARY" release-summary.md
+
+      - name: Upload the dry-run summary
+        if: inputs.dry_run == true
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-dry-run
+          path: |
+            release-gates.json
+            release-notes.md
+            release-summary.md
+          retention-days: 14

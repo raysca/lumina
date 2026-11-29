@@ -2,6 +2,14 @@
 //! inspector read. Fetching them is a couple of dozen catalog reads (four of
 //! them over every item), so the fetch is a plain value built off the UI
 //! thread when it can be, and applied on it in one step.
+//!
+//! A user action cannot wait for that: its view and selection must match
+//! at once. So an action reads everything but the system-album and duplicate
+//! counts on the UI thread (a few full-catalog counts that took about 135 ms
+//! of 160 at 100k items), plus the count of the system album on screen, and
+//! the rest follows from a background fetch. Until it lands, the counts it
+//! has not refreshed are marked stale: the sidebar keeps showing them, but
+//! `cached_active_count` never trusts them.
 
 use gpui::*;
 use lumina_core::{
@@ -22,13 +30,15 @@ thread_local! {
 /// One read of everything [`LuminaApp::apply_sidebar_counts`] sets.
 pub(crate) struct SidebarCounts {
     total: usize,
+    /// Every system album's count, or only the one on screen (a quick fetch).
     system: HashMap<SystemAlbum, usize>,
     smart_albums: Vec<SmartAlbum>,
     smart_counts: HashMap<i64, usize>,
     albums: Vec<(Album, usize)>,
     tag_counts: Vec<(String, usize)>,
     untagged: usize,
-    duplicates: usize,
+    /// `None` in a quick fetch outside Duplicates.
+    duplicates: Option<usize>,
     ratings: HashMap<MediaId, u8>,
     color_labels: HashMap<MediaId, u8>,
     flags: HashMap<MediaId, Flag>,
@@ -45,9 +55,24 @@ impl SidebarCounts {
     /// Reads every count and map. Blocking: run it off the UI thread
     /// unless the caller must see the result at once.
     pub(crate) fn fetch(engine: &LuminaEngine, duplicates_shown: bool) -> Self {
+        Self::fetch_system(engine, duplicates_shown, SystemAlbum::all())
+    }
+
+    /// Reads every count and map, but only `system` of the system-album
+    /// counts, and the duplicate count only while Duplicates is shown.
+    fn fetch_quick(
+        engine: &LuminaEngine,
+        duplicates_shown: bool,
+        system: Option<SystemAlbum>,
+    ) -> Self {
+        Self::fetch_system(engine, duplicates_shown, system.as_slice())
+    }
+
+    fn fetch_system(engine: &LuminaEngine, duplicates_shown: bool, albums: &[SystemAlbum]) -> Self {
         #[cfg(test)]
         COUNT_FETCHES.with(|n| n.set(n.get() + 1));
-        let system = SystemAlbum::all()
+        let complete = albums.len() == SystemAlbum::all().len();
+        let system = albums
             .iter()
             .map(|album| (*album, engine.query_system_album_count(*album)))
             .collect();
@@ -64,7 +89,7 @@ impl SidebarCounts {
             albums: engine.list_albums_with_counts(),
             tag_counts: engine.query_tag_counts(),
             untagged: engine.query_untagged_count(),
-            duplicates: engine.query_duplicate_count(),
+            duplicates: (complete || duplicates_shown).then(|| engine.query_duplicate_count()),
             ratings: engine.get_ratings_map(),
             color_labels: engine.get_color_labels_map(),
             flags: engine.get_flags_map(),
@@ -87,12 +112,44 @@ pub(crate) struct CountRefresh {
     again: bool,
     /// The catalog revision when the running fetch started.
     started_at: u64,
+    /// System albums whose cached count a quick fetch left behind a write.
+    pub(crate) stale_system: HashSet<SystemAlbum>,
+    /// The cached duplicate count is behind a write (a quick fetch).
+    pub(crate) duplicates_stale: bool,
 }
 
 impl LuminaApp {
-    /// Refreshes every count and map now, on the calling thread. User
-    /// actions use this so the sidebar matches the action at once.
+    /// Refreshes the counts and maps after a user action: on the calling
+    /// thread for everything the view and the selection read, so they match
+    /// the action at once, then the rest in the background (see the module
+    /// doc).
     pub fn refresh_album_counts(&mut self) {
+        let Some(engine) = self.grid_state.as_ref().map(|state| state.engine.clone()) else {
+            self.after_count_refresh();
+            return;
+        };
+        let shown = match self.selection {
+            AlbumSelection::System(album) => Some(album),
+            AlbumSelection::Trash => Some(SystemAlbum::RecentlyDeleted),
+            _ => None,
+        };
+        let counts = SidebarCounts::fetch_quick(&engine, self.duplicates_shown(), shown);
+        self.apply_sidebar_counts(counts);
+        // No `cx` here, so the background half starts from the UI channel.
+        // Unbounded, so this never blocks; it fails only once the app is
+        // gone.
+        if self
+            .ui_tx
+            .try_send(crate::app::types::UiMessage::RefreshCountsSoon)
+            .is_err()
+        {
+            log::warn!("could not queue the background count refresh");
+        }
+    }
+
+    /// Refreshes every count and map now, on the calling thread.
+    #[cfg(test)]
+    fn refresh_all_counts_now(&mut self) {
         if let Some(engine) = self.grid_state.as_ref().map(|state| state.engine.clone()) {
             let counts = SidebarCounts::fetch(&engine, self.duplicates_shown());
             self.apply_sidebar_counts(counts);
@@ -109,7 +166,7 @@ impl LuminaApp {
         #[cfg(test)]
         {
             let _ = cx;
-            self.refresh_album_counts();
+            self.refresh_all_counts_now();
         }
         #[cfg(not(test))]
         self.refresh_album_counts_in_background(cx);
@@ -187,14 +244,24 @@ impl LuminaApp {
             duplicate_groups,
         } = counts;
         self.total_library_count = total;
-        self.system_album_counts = system;
+        // A quick fetch read only the album on screen: the others keep their
+        // shown counts but are stale until the full fetch lands.
+        self.count_refresh.stale_system = SystemAlbum::all()
+            .iter()
+            .filter(|album| !system.contains_key(album))
+            .copied()
+            .collect();
+        self.system_album_counts.extend(system);
         self.user_album_counts = smart_counts;
         self.user_smart_albums = smart_albums;
         self.albums.counts = albums.iter().map(|(album, n)| (album.id, *n)).collect();
         self.albums.list = albums.into_iter().map(|(album, _)| album).collect();
         self.library_tag_counts = tag_counts;
         self.untagged_count = untagged;
-        self.duplicate_items_count = duplicates;
+        self.count_refresh.duplicates_stale = duplicates.is_none();
+        if let Some(duplicates) = duplicates {
+            self.duplicate_items_count = duplicates;
+        }
         // The cached groups now, the hashing scan on its own thread: never
         // hash files on the UI thread.
         if let Some(groups) = duplicate_groups.filter(|_| self.duplicates_shown()) {

@@ -1,6 +1,5 @@
 use gpui::*;
 use lumina_core::{MediaId, MediaItem, MediaType};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -17,6 +16,10 @@ use crate::player::VideoPlayerBackend;
 /// destination time and playhead still update on every move. Releasing the
 /// pointer always commits the final destination immediately.
 const SCRUB_SEEK_INTERVAL: Duration = Duration::from_millis(50);
+
+/// How close to the end a paused clip counts as finished, so Play restarts
+/// it. A player rarely reports exactly the duration.
+const END_REWIND_SECS: f64 = 0.05;
 
 /// Playback progress (in seconds) between background resume-point updates.
 ///
@@ -58,14 +61,111 @@ impl VideoSettings {
 /// `AVPlayer.seekToTime` with zero tolerance completes asynchronously, so the
 /// destination frame is not guaranteed to exist when the seek returns. The
 /// viewer therefore polls for a bounded window after a seek instead of
-/// blocking or leaving a timer running forever. Playback keeps its normal
-/// continuous frame loop and does not use this window.
-const SEEK_REFRESH_WINDOW: Duration = Duration::from_millis(300);
+/// blocking or leaving a timer running forever. Long-GOP and 4K clips can
+/// take well over 300 ms to decode the destination, which left the old
+/// frame on screen, so the window covers a slow decode. Polling stops as
+/// soon as the frame lands. Playback keeps its normal continuous frame loop
+/// and does not use this window.
+const SEEK_REFRESH_WINDOW: Duration = Duration::from_secs(2);
 
 /// Resolve a 0..=1 scrub fraction against the playback duration.
 fn scrub_target_time(duration: f64, pct: f64) -> f64 {
     let duration = duration.max(0.0);
     (duration * pct.clamp(0.0, 1.0)).clamp(0.0, duration)
+}
+
+/// AVPlayer does not rewind a clip that played to its end (the item's end
+/// action is "none"): Play there would report playing with nothing moving.
+/// Every Play path calls this first to start over, as QuickTime does. A loop
+/// range wraps on the tick instead.
+pub(super) fn rewind_if_ended(
+    player: &mut crate::player::NativeVideoPlayer,
+    playback_time: &mut f64,
+    duration: f64,
+    loop_range: &super::loop_range::LoopRange,
+) {
+    if !loop_range.is_set() && duration > 0.0 && player.position() >= duration - END_REWIND_SECS {
+        player.seek(0.0);
+        *playback_time = 0.0;
+    }
+}
+
+/// Retires a player off the UI thread so AVFoundation teardown (`dispatch_sync`
+/// on the frame pump and `replaceCurrentItemWithPlayerItem:nil`) never blocks
+/// the main thread when VideoToolbox is busy. Tests drop inline for determinism.
+pub(super) fn retire_video_player(player: Option<crate::player::NativeVideoPlayer>) {
+    let Some(mut player) = player else {
+        return;
+    };
+    player.pause();
+    #[cfg(test)]
+    {
+        drop(player);
+    }
+    #[cfg(not(test))]
+    {
+        if std::thread::Builder::new()
+            .name("lumina-player-teardown".to_string())
+            .spawn(move || drop(player))
+            .is_err()
+        {
+            log::warn!("could not spawn player teardown thread");
+        }
+    }
+}
+
+/// How often the fallback tick checks for a stalled display-frame loop.
+/// A hidden window (minimised, covered, another Space, app hidden) gets no
+/// display frames, but audio plays on, so the loop range, end of clip and
+/// resume progress still need ticks.
+const FALLBACK_TICK: Duration = Duration::from_millis(100);
+
+/// Runs one frame tick on `window`'s next display frame, then schedules the
+/// next while ticks are still needed there. Stops on its own when playback
+/// stops or the video moves to the other window. While the window is hidden
+/// the fallback tick (`ensure_fallback_tick`) takes over.
+fn schedule_video_frame(window: &mut Window, app: WeakEntity<LuminaApp>) {
+    window.on_next_frame(move |window, cx| {
+        let id = window.window_handle().window_id();
+        let (again, refresh_here) = app
+            .update(cx, |app, cx| {
+                // A loop superseded by one on another window (the video moved
+                // while this callback waited) ends without touching state.
+                if app.video.frame_loop_window != Some(id) {
+                    return (false, false);
+                }
+                if !app.video.ticker_active {
+                    app.video.frame_loop_window = None;
+                    return (false, false);
+                }
+                if !app.presents_video(window) {
+                    // The video moved windows: the other one arms on repaint.
+                    app.video.frame_loop_window = None;
+                    app.repaint_for_video_frame(cx);
+                    return (false, false);
+                }
+                app.video.last_display_tick = Some(Instant::now());
+                // This is the PiP window when in PiP. It is leased to this
+                // callback, so a repaint must come back here as a flag.
+                if app.video.in_pip {
+                    app.video.pip_tick_repaint = Some(false);
+                }
+                app.video_frame_tick(cx);
+                let refresh_here = app.video.pip_tick_repaint.take() == Some(true);
+                let again = app.video.ticker_active && app.presents_video(window);
+                if !again {
+                    app.video.frame_loop_window = None;
+                }
+                (again, refresh_here)
+            })
+            .unwrap_or((false, false));
+        if refresh_here {
+            window.refresh();
+        }
+        if again {
+            schedule_video_frame(window, app);
+        }
+    });
 }
 
 impl LuminaApp {
@@ -198,9 +298,7 @@ impl LuminaApp {
         if self.video.player.is_some() && self.persist_video_resume_now() {
             self.save_config();
         }
-        if let Some(mut player) = self.video.player.take() {
-            player.pause();
-        }
+        retire_video_player(self.video.player.take());
         self.video.surface = None;
         // A failed clip has no resume point to finish.
         if let Some(state) = self.grid_state.as_ref() {
@@ -248,7 +346,7 @@ impl LuminaApp {
         if let Some(state) = self.grid_state.as_ref() {
             state.video_resume.finish();
         }
-        self.video.player = None;
+        retire_video_player(self.video.player.take());
         self.video.surface = None;
         self.video.item = None;
         self.video.pending_load_seek = None;
@@ -282,13 +380,13 @@ impl LuminaApp {
         }
     }
 
-    /// Starts the frame ticker only when it is not already running.
+    /// Starts frame ticks only when they are not already running.
     ///
-    /// The paused post-seek refresh arms a deadline on every coalesced seek, so
-    /// restarting the thread each time would churn. `ticker_active` is the
-    /// authoritative running flag (cleared by `stop_video_ticker`).
+    /// The paused post-seek refresh arms a deadline on every coalesced seek;
+    /// restarting each time would queue a redundant first tick. `ticker_active`
+    /// is the authoritative flag (cleared by `stop_video_ticker`).
     fn ensure_video_ticker(&mut self) {
-        if self.video.ticker_active.is_none() {
+        if !self.video.ticker_active {
             self.start_video_ticker();
         }
     }
@@ -308,39 +406,79 @@ impl LuminaApp {
         self.ensure_video_ticker();
     }
 
+    /// Starts frame ticks. The window presenting the video runs them on its
+    /// display frames (see [`Self::arm_video_frame_loop`]); this first tick
+    /// goes through the UI channel, whose handler repaints that window so
+    /// its render arms the loop and starts the fallback tick. So callers
+    /// need no window, but must start ticks here, not by setting the flag.
     pub fn start_video_ticker(&mut self) {
-        self.stop_video_ticker();
-        let active = Arc::new(AtomicBool::new(true));
-        self.video.ticker_active = Some(active.clone());
-        let frame_pending = self.video.frame_pending.clone();
-        frame_pending.store(false, Ordering::Release);
-        let ui_tx = self.ui_tx.clone();
-        let handle = std::thread::Builder::new()
-            .name("lumina-video-ticker".to_string())
-            .spawn(move || {
-                while active.load(Ordering::Relaxed) {
-                    std::thread::sleep(std::time::Duration::from_millis(16));
-                    if !active.load(Ordering::Relaxed) {
-                        break;
+        self.video.ticker_active = true;
+        // A stamp from an earlier run must not hold off the fallback.
+        self.video.last_display_tick = None;
+        // Unbounded, so this never blocks; a closed receiver means the app
+        // is gone.
+        let _ = self.ui_tx.try_send(UiMessage::VideoFrameTick);
+    }
+
+    /// Keeps a slow timer ticking while ticks are needed, for the times the
+    /// presenting window is hidden and gets no display frames. It does
+    /// nothing while the display-frame loop is ticking.
+    pub(crate) fn ensure_fallback_tick(&mut self, cx: &mut Context<Self>) {
+        if self.video.fallback_tick.is_some() {
+            return;
+        }
+        self.video.fallback_tick = Some(cx.spawn(async move |this, cx| loop {
+            cx.background_executor().timer(FALLBACK_TICK).await;
+            let go = this
+                .update(cx, |app, cx| {
+                    if !app.video.ticker_active {
+                        app.video.fallback_tick = None;
+                        return false;
                     }
-                    // Backpressure: drop tick if previous frame has not yet been processed by the UI thread
-                    if frame_pending
-                        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Relaxed)
-                        .is_ok()
-                        && ui_tx.send_blocking(UiMessage::VideoFrameTick).is_err()
-                    {
-                        break;
+                    let stalled = app
+                        .video
+                        .last_display_tick
+                        .is_none_or(|at| at.elapsed() >= FALLBACK_TICK);
+                    if stalled {
+                        app.video_frame_tick(cx);
                     }
-                }
-            })
-            .ok();
-        self.video.ticker_handle = handle;
+                    true
+                })
+                .unwrap_or(false);
+            if !go {
+                break;
+            }
+        }));
     }
 
     pub fn stop_video_ticker(&mut self) {
-        if let Some(active) = self.video.ticker_active.take() {
-            active.store(false, Ordering::Relaxed);
-            self.video.ticker_handle = None;
+        // A scheduled display-frame tick sees this and does not reschedule.
+        self.video.ticker_active = false;
+    }
+
+    /// True when `window` is where the video shows: the PiP window while in
+    /// PiP, otherwise the main window.
+    fn presents_video(&self, window: &Window) -> bool {
+        let is_pip_window = self
+            .floating_pip_window
+            .is_some_and(|pip| pip.window_id() == window.window_handle().window_id());
+        is_pip_window == self.video.in_pip
+    }
+
+    /// Schedules the frame tick on `window`'s next display frame while
+    /// ticks are needed and the window presents the video. Both windows'
+    /// renders call it. A tick polled from a timer thread instead drifted
+    /// against the display and held frames for one or three refreshes.
+    pub(crate) fn arm_video_frame_loop(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let id = window.window_handle().window_id();
+        if self.video.ticker_active
+            && self.video.frame_loop_window != Some(id)
+            && self.presents_video(window)
+        {
+            // Keyed by window, not a flag: closing PiP drops its pending
+            // callback, which would otherwise leave the loop marked armed.
+            self.video.frame_loop_window = Some(id);
+            schedule_video_frame(window, cx.entity().downgrade());
         }
     }
 
@@ -363,6 +501,12 @@ impl LuminaApp {
                 self.persist_video_resume_now();
                 self.save_config();
             } else {
+                rewind_if_ended(
+                    player,
+                    &mut self.video.playback_time,
+                    self.video.duration,
+                    &self.video.loop_range,
+                );
                 player.play();
                 self.video.is_playing = true;
                 // Continuous playback owns frame updates; a paused seek refresh
@@ -425,18 +569,23 @@ impl LuminaApp {
     }
 
     /// Moves the player and the tracked position to target without fetching a
-    /// frame. This is the cheap half of a seek, used for coalesced drag updates.
+    /// frame. This is the cheap half of a seek, used for coalesced drag
+    /// updates: a chasing seek, so a long-GOP clip lands each one instead of
+    /// cancelling it. The player may still be on an earlier target, so the
+    /// refresh takes the first frame after the position moves (as frame
+    /// stepping does); release seeks exactly.
     fn apply_video_scrub_position(&mut self, target: f64) {
         self.video.playback_time = target;
-        let mut seeked = false;
+        let mut from = None;
         if let Some(ref mut player) = self.video.player {
-            player.seek(target);
-            seeked = true;
+            from = Some(player.position());
+            player.seek_scrub(target);
         } else if self.video.item.is_some() && self.video.load_error.is_none() {
             self.video.pending_load_seek = Some(target);
         }
-        if seeked {
+        if let Some(from) = from {
             self.arm_seek_refresh();
+            self.video.step_from = Some(from);
         }
     }
 
@@ -623,14 +772,7 @@ impl LuminaApp {
 
     pub fn set_video_hover_scrub(&mut self, hover_pct: Option<f32>, cx: &mut Context<Self>) {
         if let Some(pct) = hover_pct {
-            let duration = if self.video.duration > 0.0 {
-                self.video.duration
-            } else {
-                self.selected_item
-                    .as_ref()
-                    .map(|i| i.duration_secs())
-                    .unwrap_or(0.0)
-            };
+            let duration = self.video_scrub_duration();
             let pct_clamped = pct.clamp(0.0, 1.0);
             self.video.hover_pct = Some(pct_clamped);
             self.video.hover_time = Some(duration * (pct_clamped as f64));

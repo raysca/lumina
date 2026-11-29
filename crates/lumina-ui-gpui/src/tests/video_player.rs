@@ -944,6 +944,70 @@ fn a_late_load_for_the_previous_video_is_ignored() {
     });
 }
 
+/// Regression: the tick looked for a playback error only once the rate
+/// dropped, but AVFoundation reports a decode error partway through a clip
+/// while the rate stays up (see `tests/frame_pump.rs`). The clip froze
+/// "playing", with no frames and no message.
+#[cfg(target_os = "macos")]
+#[core::prelude::v1::test]
+fn a_decode_error_while_the_rate_stays_up_shows_the_failed_card() {
+    use crate::player::VideoPlayerBackend;
+    let mut cx = crate::tests::TestApp::single();
+    let (_fixture, view, vcx) = open_video(&mut cx);
+    let clip = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clip.mp4");
+    view.update(vcx, |app, cx| {
+        let item = app.selected_item.clone().expect("the video is shown");
+        let settings = crate::app::video_actions::VideoSettings::of(&app.video);
+        let loaded = crate::app::video_load::load_video_in_background(&clip, None, settings);
+        app.finish_video_load(app.video.load_generation, item.id, loaded, cx);
+        if !app.video.is_playing {
+            app.toggle_video_play(cx);
+        }
+        let player = app.video.player.as_ref().expect("the fixture loads");
+        assert!(player.is_playing(), "test premise: the player's rate is up");
+        player.post_test_error();
+        app.handle_ui_message(crate::app::types::UiMessage::VideoFrameTick, cx);
+        assert!(
+            app.video.load_error.is_some(),
+            "a decode error while the rate is up must show the playback-failed card"
+        );
+        assert!(!app.video.is_playing, "a failed clip stops playing");
+        assert!(app.video.player.is_none(), "a failed clip drops its player");
+    });
+}
+
+/// A paused seek into a damaged part of a clip shows the failed card too,
+/// not a stale frame once the refresh window runs out.
+#[cfg(target_os = "macos")]
+#[core::prelude::v1::test]
+fn a_decode_error_during_a_paused_seek_refresh_shows_the_failed_card() {
+    let mut cx = crate::tests::TestApp::single();
+    let (_fixture, view, vcx) = open_video(&mut cx);
+    let clip = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clip.mp4");
+    view.update(vcx, |app, cx| {
+        let item = app.selected_item.clone().expect("the video is shown");
+        let settings = crate::app::video_actions::VideoSettings::of(&app.video);
+        let loaded = crate::app::video_load::load_video_in_background(&clip, None, settings);
+        app.finish_video_load(app.video.load_generation, item.id, loaded, cx);
+        if app.video.is_playing {
+            app.toggle_video_play(cx);
+        }
+        app.video.seek_refresh_until =
+            Some(std::time::Instant::now() + std::time::Duration::from_secs(60));
+        app.video
+            .player
+            .as_ref()
+            .expect("the fixture loads")
+            .post_test_error();
+        app.handle_ui_message(crate::app::types::UiMessage::VideoFrameTick, cx);
+        assert!(
+            app.video.load_error.is_some(),
+            "a decode error during a paused seek refresh must show the failed card"
+        );
+        assert!(app.video.player.is_none(), "a failed clip drops its player");
+    });
+}
+
 #[core::prelude::v1::test]
 fn alt_i_sets_in_point_without_toggling_inspector() {
     let mut cx = crate::tests::TestApp::single();

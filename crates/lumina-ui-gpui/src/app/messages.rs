@@ -2,7 +2,6 @@
 
 use gpui::*;
 use lumina_core::EngineEvent;
-use std::sync::atomic::Ordering;
 use std::time::Instant;
 
 use crate::app::history::NavigationSnapshot;
@@ -376,107 +375,16 @@ impl LuminaApp {
             UiMessage::ImportPicked(paths) => {
                 self.begin_import(paths, cx);
             }
+            UiMessage::RefreshCountsSoon => self.refresh_album_counts_soon(cx),
             UiMessage::VideoFrameTick => {
-                self.video.frame_pending.store(false, Ordering::Release);
-                let playing = self.video.is_playing;
-                let mut frame = None;
-                let mut surface = None;
-                let mut playback_ended = false;
-                let mut playback_error = None;
-                let mut stop_ticker = false;
-
-                if let Some(ref mut player) = self.video.player {
-                    if playing {
-                        self.video.playback_time = player.position();
-                        if player.is_playing() {
-                            frame = player.next_frame();
-                            surface = player.take_surface();
-                        } else if let Some(error) = player.take_playback_error() {
-                            playback_error = Some(error);
-                        } else {
-                            playback_ended = true;
-                        }
-                    } else if let Some(deadline) = self.video.seek_refresh_until {
-                        // Bounded post-seek refresh while paused. `seek_video_to_time`
-                        // and the coalesced drag seeks arm this deadline; polling
-                        // stops as soon as the frame arrives or the window expires,
-                        // so a missing frame can never keep the ticker alive.
-                        if Instant::now() >= deadline {
-                            stop_ticker = true;
-                        } else {
-                            // Only trust a frame once the player has actually
-                            // moved to the requested time; before that the
-                            // output would hand back the pre-seek frame.
-                            let position = player.position();
-                            let landed = match self.video.step_from {
-                                Some(from) => position != from,
-                                None => {
-                                    (position - self.video.playback_time).abs()
-                                        <= SEEK_FRAME_TOLERANCE_SECS
-                                }
-                            };
-                            if landed {
-                                self.video.playback_time = position;
-                                frame = player.next_frame();
-                                surface = player.take_surface();
-                            }
-                        }
-                    } else {
-                        // No playback and no pending refresh: the ticker has no
-                        // work. Stop it instead of polling a paused player.
-                        stop_ticker = true;
-                    }
-                } else {
-                    self.video.seek_refresh_until = None;
-                    stop_ticker = true;
-                }
-
-                // Decoding failed mid-clip: show it as failed, like a load.
-                if let Some(error) = playback_error {
-                    self.record_video_failure(error);
-                    cx.notify();
-                    return;
-                }
-
-                if playing && self.enforce_loop_range(playback_ended) {
-                    playback_ended = false;
-                    frame = None;
-                    surface = None;
-                }
-
-                if playback_ended {
-                    self.video.is_playing = false;
-                    // Playback can end while a scrub drag is active. Do not
-                    // leave the transport/playhead stuck in scrub mode.
-                    self.video.is_scrubbing = false;
-                    self.video.scrub_time = None;
-                    self.video.last_scrub_seek = None;
-                    self.video.seek_refresh_until = None;
-                    self.stop_video_ticker();
-                    cx.notify();
-                } else if frame.is_some() || surface.is_some() {
-                    if let Some(surface) = surface {
-                        self.video.surface = Some(surface);
-                    }
-                    if let Some(img) = frame.and_then(|frame| video_frame_to_gpui_image(frame).ok())
-                    {
-                        self.show_video_frame(img);
-                    }
-                    if !playing {
-                        // One frame is all the paused refresh needs.
-                        self.video.seek_refresh_until = None;
-                        self.stop_video_ticker();
-                    }
+                self.video_frame_tick(cx);
+                // Sent once per start (`start_video_ticker`): repaint the
+                // window presenting the video so its render arms the
+                // display-frame loop if it is not already running there.
+                if self.video.ticker_active {
+                    self.ensure_fallback_tick(cx);
                     self.repaint_for_video_frame(cx);
-                } else if stop_ticker {
-                    if !playing {
-                        self.video.seek_refresh_until = None;
-                    }
-                    self.stop_video_ticker();
                 }
-                // Throttled by playback progress, not wall-clock time, so tests
-                // stay deterministic and the map does not churn every frame.
-                self.note_video_resume_progress();
             }
             UiMessage::FloatingInspectorClosed => {
                 self.floating_inspector_closed(cx);
@@ -519,6 +427,119 @@ impl LuminaApp {
             }
             UiMessage::OpenFloatingInspector | UiMessage::OpenFloatingPip => {}
         }
+    }
+}
+
+impl LuminaApp {
+    /// One frame tick: polls the player for the newest frame, ends playback
+    /// at the end of the clip, runs the paused post-seek refresh, and stops
+    /// ticks once nothing needs them.
+    pub(crate) fn video_frame_tick(&mut self, cx: &mut Context<Self>) {
+        let playing = self.video.is_playing;
+        let mut frame = None;
+        let mut surface = None;
+        let mut playback_ended = false;
+        let mut playback_error = None;
+        let mut stop_ticker = false;
+
+        if let Some(ref mut player) = self.video.player {
+            if playing {
+                self.video.playback_time = player.position();
+                let running = player.is_playing();
+                // Every tick, not only once the rate drops: AVFoundation
+                // reports a decode error partway through a clip while the
+                // rate stays up, which froze the clip "playing". After
+                // `is_playing`, which on Linux takes the error off the bus.
+                if let Some(error) = player.take_playback_error() {
+                    playback_error = Some(error);
+                } else if running {
+                    frame = player.next_frame();
+                    surface = player.take_surface();
+                } else {
+                    playback_ended = true;
+                }
+            } else if let Some(deadline) = self.video.seek_refresh_until {
+                // Bounded post-seek refresh while paused. `seek_video_to_time`
+                // and the coalesced drag seeks arm this deadline; polling
+                // stops as soon as the frame arrives or the window expires,
+                // so a missing frame can never keep the ticker alive.
+                if let Some(error) = player.take_playback_error() {
+                    // A seek into a damaged part of the clip.
+                    playback_error = Some(error);
+                } else if Instant::now() >= deadline {
+                    stop_ticker = true;
+                } else {
+                    // Only trust a frame once the player has actually
+                    // moved to the requested time; before that the
+                    // output would hand back the pre-seek frame.
+                    let position = player.position();
+                    let landed = match self.video.step_from {
+                        Some(from) => position != from,
+                        None => {
+                            (position - self.video.playback_time).abs() <= SEEK_FRAME_TOLERANCE_SECS
+                        }
+                    };
+                    if landed {
+                        self.video.playback_time = position;
+                        frame = player.next_frame();
+                        surface = player.take_surface();
+                    }
+                }
+            } else {
+                // No playback and no pending refresh: the ticker has no
+                // work. Stop it instead of polling a paused player.
+                stop_ticker = true;
+            }
+        } else {
+            self.video.seek_refresh_until = None;
+            stop_ticker = true;
+        }
+
+        // Decoding failed mid-clip: show it as failed, like a load.
+        if let Some(error) = playback_error {
+            self.record_video_failure(error);
+            cx.notify();
+            return;
+        }
+
+        if playing && self.enforce_loop_range(playback_ended) {
+            playback_ended = false;
+            frame = None;
+            surface = None;
+        }
+
+        if playback_ended {
+            self.video.is_playing = false;
+            // Playback can end while a scrub drag is active. Do not
+            // leave the transport/playhead stuck in scrub mode.
+            self.video.is_scrubbing = false;
+            self.video.scrub_time = None;
+            self.video.last_scrub_seek = None;
+            self.video.seek_refresh_until = None;
+            self.stop_video_ticker();
+            cx.notify();
+        } else if frame.is_some() || surface.is_some() {
+            if let Some(surface) = surface {
+                self.video.surface = Some(surface);
+            }
+            if let Some(img) = frame.and_then(|frame| video_frame_to_gpui_image(frame).ok()) {
+                self.show_video_frame(img);
+            }
+            if !playing {
+                // One frame is all the paused refresh needs.
+                self.video.seek_refresh_until = None;
+                self.stop_video_ticker();
+            }
+            self.repaint_for_video_frame(cx);
+        } else if stop_ticker {
+            if !playing {
+                self.video.seek_refresh_until = None;
+            }
+            self.stop_video_ticker();
+        }
+        // Throttled by playback progress, not wall-clock time, so tests
+        // stay deterministic and the map does not churn every frame.
+        self.note_video_resume_progress();
     }
 }
 

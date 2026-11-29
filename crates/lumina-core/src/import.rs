@@ -329,7 +329,20 @@ fn copy_file(
     fs::create_dir_all(&planned.dest_dir)?;
     let temp = planned.dest_dir.join(format!(".{name}{TEMP_SUFFIX}"));
     let result = (|| {
-        fs::copy(&planned.source, &temp)?;
+        copy_bytes(&planned.source, &temp)?;
+        // The copy preserves read-only source bits; make the library copy
+        // owner-writable before opening it to restore mtime.
+        let mut perms = fs::metadata(&temp)?.permissions();
+        if perms.readonly() {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                perms.set_mode(perms.mode() | 0o200);
+            }
+            #[cfg(not(unix))]
+            perms.set_readonly(false);
+            fs::set_permissions(&temp, perms)?;
+        }
         let modified = fs::metadata(&planned.source)?.modified()?;
         fs::File::options()
             .write(true)
@@ -345,6 +358,66 @@ fn copy_file(
     result
 }
 
+/// True when `err` means the filesystem or source does not support the call.
+///
+/// Rust's standard library maps `EOPNOTSUPP` (102 on macOS) to
+/// [`io::ErrorKind::Unsupported`], leaving macOS's `ENOTSUP` (45) as
+/// `Uncategorized`. Both `fcopyfile` and `link` return `ENOTSUP` on macOS.
+fn is_unsupported(err: &io::Error) -> bool {
+    if err.kind() == io::ErrorKind::Unsupported {
+        return true;
+    }
+    #[cfg(target_os = "macos")]
+    if err.raw_os_error() == Some(libc::ENOTSUP) {
+        return true;
+    }
+    false
+}
+
+/// Copies the bytes of `source` to `destination`.
+///
+/// `fs::copy` is preferred because on macOS it uses `fcopyfile(COPYFILE_ALL)`
+/// and carries the mode and Finder tags too. That call fails with `ENOTSUP`
+/// (os error 45) for sources it cannot read that way: iCloud files that are
+/// not downloaded yet (evicted placeholders), some network volumes, and some
+/// app-provided files, where a plain byte stream works. When `fs::copy` fails
+/// with `ENOTSUP` / `Unsupported`, fall back to `io::copy`; every other error
+/// is returned as is, so a genuine permission or space failure is not hidden.
+fn copy_bytes(source: &Path, destination: &Path) -> io::Result<()> {
+    copy_bytes_with(source, destination, |src, dst| fs::copy(src, dst))
+}
+
+fn copy_bytes_with(
+    source: &Path,
+    destination: &Path,
+    copier: impl FnOnce(&Path, &Path) -> io::Result<u64>,
+) -> io::Result<()> {
+    match copier(source, destination) {
+        Err(err) if is_unsupported(&err) => {
+            log::warn!(
+                "copyfile is unsupported for {} ({}); copying the bytes instead",
+                source.display(),
+                err
+            );
+            // `fs::copy` may have created a partial or read-only destination
+            // before `fcopyfile` failed; remove it so `File::create` starts clean.
+            if let Err(rm_err) = fs::remove_file(destination) {
+                if rm_err.kind() != io::ErrorKind::NotFound {
+                    log::warn!(
+                        "could not remove partial {} before fallback copy: {rm_err}",
+                        destination.display()
+                    );
+                }
+            }
+            let mut reader = fs::File::open(source)?;
+            let mut writer = fs::File::create(destination)?;
+            io::copy(&mut reader, &mut writer)?;
+            Ok(())
+        }
+        other => other.map(|_| ()),
+    }
+}
+
 /// Links `temp` under `name` in `dir`, or "name 2", "name 3"… when a file or
 /// a catalog row already has the name.
 pub(crate) fn claim_name(
@@ -352,6 +425,16 @@ pub(crate) fn claim_name(
     dir: &Path,
     name: &str,
     taken: &dyn Fn(&Path) -> io::Result<bool>,
+) -> io::Result<PathBuf> {
+    claim_name_with(temp, dir, name, taken, |src, dst| fs::hard_link(src, dst))
+}
+
+fn claim_name_with(
+    temp: &Path,
+    dir: &Path,
+    name: &str,
+    taken: &dyn Fn(&Path) -> io::Result<bool>,
+    linker: impl Fn(&Path, &Path) -> io::Result<()>,
 ) -> io::Result<PathBuf> {
     let (stem, ext) = match name.rsplit_once('.') {
         Some((stem, ext)) if !stem.is_empty() => (stem, format!(".{ext}")),
@@ -368,18 +451,13 @@ pub(crate) fn claim_name(
         }
         // A hard link fails if the name appeared meanwhile, where a rename
         // would replace that file.
-        match fs::hard_link(temp, &candidate) {
+        match linker(temp, &candidate) {
             Ok(()) => return Ok(candidate),
             Err(err) if err.kind() == io::ErrorKind::AlreadyExists => continue,
             // ponytail: volumes without hard links (exFAT, SMB) fall back to
             // rename, which can replace a file that appears between the check
             // and the rename.
-            Err(err)
-                if matches!(
-                    err.kind(),
-                    io::ErrorKind::Unsupported | io::ErrorKind::PermissionDenied
-                ) =>
-            {
+            Err(err) if is_unsupported(&err) || err.kind() == io::ErrorKind::PermissionDenied => {
                 fs::rename(temp, &candidate)?;
                 return Ok(candidate);
             }
@@ -416,5 +494,125 @@ pub(crate) fn remove_stale_temps(imports: &Path) {
         if let Err(err) = removed {
             log::warn!("could not remove {}: {err}", entry.path().display());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    struct TempTestDir(PathBuf);
+
+    impl TempTestDir {
+        fn new(name: &str) -> Self {
+            let nanos = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .expect("clock after epoch")
+                .as_nanos();
+            let path = std::env::temp_dir().join(format!(
+                "lumina_import_unit_{name}_{}_{nanos}",
+                std::process::id()
+            ));
+            fs::create_dir_all(&path).expect("create temp test dir");
+            Self(path)
+        }
+    }
+
+    impl Drop for TempTestDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn enotsup_error() -> io::Error {
+        #[cfg(target_os = "macos")]
+        {
+            io::Error::from_raw_os_error(libc::ENOTSUP)
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            io::Error::new(io::ErrorKind::Unsupported, "operation not supported")
+        }
+    }
+
+    #[test]
+    fn unsupported_recognizes_enotsup_and_kind_unsupported() {
+        assert!(
+            is_unsupported(&io::Error::new(io::ErrorKind::Unsupported, "unsupported")),
+            "ErrorKind::Unsupported must be recognized"
+        );
+        assert!(
+            is_unsupported(&enotsup_error()),
+            "macOS ENOTSUP (os error 45) must be treated as unsupported"
+        );
+        assert!(
+            !is_unsupported(&io::Error::new(io::ErrorKind::PermissionDenied, "denied")),
+            "PermissionDenied must not be treated as unsupported"
+        );
+        assert!(
+            !is_unsupported(&io::Error::new(io::ErrorKind::NotFound, "missing")),
+            "NotFound must not be treated as unsupported"
+        );
+    }
+
+    #[test]
+    fn copy_bytes_falls_back_to_stream_copy_on_enotsup() {
+        let dir = TempTestDir::new("copy_enotsup");
+        let source = dir.0.join("clip.mp4");
+        let dest = dir.0.join(".clip.mp4.lumina-import");
+        let payload = b"sample-video-bytes";
+        fs::write(&source, payload).expect("write source");
+
+        copy_bytes_with(&source, &dest, |_, dst| {
+            // Simulate fs::copy creating a partial read-only file before fcopyfile fails.
+            fs::write(dst, b"partial").expect("write partial");
+            let mut perms = fs::metadata(dst).expect("meta").permissions();
+            perms.set_readonly(true);
+            fs::set_permissions(dst, perms).expect("set readonly");
+            Err(enotsup_error())
+        })
+        .expect("ENOTSUP from fs::copy should fall back to io::copy");
+
+        assert_eq!(
+            fs::read(&dest).expect("read copied dest"),
+            payload,
+            "fallback stream copy must write the complete source bytes"
+        );
+    }
+
+    #[test]
+    fn copy_bytes_preserves_other_errors() {
+        let dir = TempTestDir::new("copy_err");
+        let source = dir.0.join("clip.mp4");
+        let dest = dir.0.join(".clip.mp4.lumina-import");
+        fs::write(&source, b"sample").expect("write source");
+
+        let err = copy_bytes_with(&source, &dest, |_, _| {
+            Err(io::Error::new(io::ErrorKind::PermissionDenied, "denied"))
+        })
+        .expect_err("non-unsupported errors must not fall back");
+
+        assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
+        assert!(
+            !dest.exists(),
+            "destination must not be created on other errors"
+        );
+    }
+
+    #[test]
+    fn claim_name_falls_back_to_rename_on_enotsup() {
+        let dir = TempTestDir::new("claim_enotsup");
+        let temp = dir.0.join(".clip.mp4.lumina-import");
+        fs::write(&temp, b"video").expect("write temp");
+
+        let claimed = claim_name_with(&temp, &dir.0, "clip.mp4", &|_| Ok(false), |_, _| {
+            Err(enotsup_error())
+        })
+        .expect("ENOTSUP from hard_link should fall back to rename");
+
+        assert_eq!(claimed, dir.0.join("clip.mp4"));
+        assert!(claimed.exists(), "renamed destination must exist");
+        assert!(!temp.exists(), "temp file must be moved");
     }
 }

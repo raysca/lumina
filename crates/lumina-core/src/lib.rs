@@ -58,9 +58,9 @@ pub use geocoder::{GeoLocation, OfflineGeocoder};
 pub use scanner::{extract_video_duration, extract_video_size, Scanner};
 pub use search::StructuredQuery;
 pub use smart_albums::{
-    from_portable_json, parse_rule_date, split_date_range, to_portable_json, MatchMode,
-    PortableSmartAlbum, RuleField, RuleOperator, RuleValue, SmartAlbum, SmartAlbumRule,
-    SystemAlbum, MAX_PORTABLE_BYTES,
+    from_portable_json, parse_rule_date, split_date_range, to_portable_json, DraftPreviewRequest,
+    DraftPreviewResult, MatchMode, PortableSmartAlbum, RuleField, RuleOperator, RuleValue,
+    SmartAlbum, SmartAlbumGroup, SmartAlbumRule, SystemAlbum, MAX_PORTABLE_BYTES,
 };
 pub use sort::{SortDirection, SortField, SortSpec};
 pub use stacks::{Stack, StackKind};
@@ -141,18 +141,26 @@ impl LuminaEngine {
         let (event_tx, event_rx) = unbounded();
 
         let db_existed = db_path.exists();
-        let catalog = Catalog::open(&db_path)?;
+        // Check and back up before `Catalog::open` migrates: the backup must be
+        // the last healthy catalog, never a damaged or half-migrated one.
         if db_existed {
-            match catalog.quick_check() {
-                Ok(()) => log::info!("catalog integrity check passed"),
-                Err(err) => log::error!("catalog integrity check failed: {err:?}"),
-            }
-            match catalog.daily_backup() {
-                Ok(Some(path)) => log::info!("catalog backup created at {}", path.display()),
-                Ok(None) => {}
-                Err(err) => log::warn!("catalog backup failed: {err:?}"),
+            match Catalog::check_file(&db_path) {
+                Ok(()) => match Catalog::back_up_file(&db_path) {
+                    Ok(Some(path)) => log::info!("catalog backup created at {}", path.display()),
+                    Ok(None) => {}
+                    Err(err) => log::warn!("catalog backup failed: {err:?}"),
+                },
+                Err(err) => {
+                    log::error!("{err:?}; the existing backup was kept");
+                    let _ = event_tx.send(EngineEvent::Error(
+                        "This library's catalog may be damaged. Lumina kept your last \
+                         backup of it instead of replacing it."
+                            .to_string(),
+                    ));
+                }
             }
         }
+        let catalog = Catalog::open(&db_path)?;
 
         catalog
             .ensure_library_root(&library_root)
@@ -458,6 +466,8 @@ impl LuminaEngine {
         })
     }
 
+    /// Shorthand for [`Self::create_smart_album_with_group`] with no
+    /// sub-group: it delegates, so both share one storage path.
     pub fn create_smart_album(
         &self,
         title: &str,
@@ -469,6 +479,20 @@ impl LuminaEngine {
             .create_smart_album(title, icon_name, match_mode, rules)
     }
 
+    pub fn create_smart_album_with_group(
+        &self,
+        title: &str,
+        icon_name: &str,
+        match_mode: MatchMode,
+        rules: &[SmartAlbumRule],
+        sub_group: Option<&SmartAlbumGroup>,
+    ) -> Result<SmartAlbum> {
+        self.catalog
+            .create_smart_album_with_group(title, icon_name, match_mode, rules, sub_group)
+    }
+
+    /// Shorthand for [`Self::update_smart_album_with_group`] with no
+    /// sub-group: it delegates, so both share one storage path.
     pub fn update_smart_album(
         &self,
         id: i64,
@@ -479,6 +503,19 @@ impl LuminaEngine {
     ) -> Result<bool> {
         self.catalog
             .update_smart_album(id, title, icon_name, match_mode, rules)
+    }
+
+    pub fn update_smart_album_with_group(
+        &self,
+        id: i64,
+        title: &str,
+        icon_name: &str,
+        match_mode: MatchMode,
+        rules: &[SmartAlbumRule],
+        sub_group: Option<&SmartAlbumGroup>,
+    ) -> Result<bool> {
+        self.catalog
+            .update_smart_album_with_group(id, title, icon_name, match_mode, rules, sub_group)
     }
 
     /// Restores a deleted smart album under its original id (undo).
@@ -625,6 +662,11 @@ impl LuminaEngine {
                 log::warn!("smart album {:?} cannot be counted: {err:#}", album.title);
                 0
             })
+    }
+
+    /// Evaluates a builder draft (total, preview slice, and per-rule hit counts).
+    pub fn preview_smart_album_draft(&self, req: &DraftPreviewRequest) -> DraftPreviewResult {
+        self.catalog.preview_smart_album_draft(req)
     }
 
     /// Every stored `(make, model)` pair, for the smart album "Camera is" list.

@@ -332,6 +332,8 @@ fn palette_hides_trash_and_retry_commands_that_cannot_act() {
         app.refresh_album_counts();
         app.set_error_with_retry("Couldn't clear cache: test", |_, _| {}, cx);
     });
+    // The Trash count comes with the background half of the refresh.
+    vcx.run_until_parked();
     assert_eq!(shown(&view, vcx, "empty trash"), 1, "trash has items");
     assert_eq!(shown(&view, vcx, "restore all"), 1, "trash has items");
     assert_eq!(

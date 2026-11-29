@@ -284,12 +284,20 @@ and a skipped check is not a pass.
 Release checks:
 
 ```bash
+make release-dry-run    # current/next version and what a bump changes
+make release-prep BUMP=patch   # bump every version file + Cargo.lock
+make release-tag        # after the bump PR merges: tag and push (starts the release)
 LUMINA_SIGN_IDENTITY="Developer ID Application: ..." make release
 LUMINA_NOTARY_PROFILE=LuminaNotary make notarize
 codesign --verify --deep --strict --verbose=2 target/release/bundle/osx/Lumina.app
 hdiutil verify target/release/bundle/osx/Lumina-*.dmg
 cd target/release/bundle/osx && shasum -a 256 -c SHA256SUMS.txt
 ```
+
+A pushed `v*` tag runs the release workflow, which publishes only a fully signed
+build automatically and otherwise leaves a draft. The release-script logic is
+covered by `scripts/tests/*` (run by the `release-scripts` CI job) and by the
+`release.yml` dry run (`gh workflow run release.yml -f dry_run=true`).
 
 Unsigned/ad-hoc artifacts are for local testing only and must not be published
 as a normal release. The one exception is the documented ad-hoc **preview**
@@ -396,10 +404,22 @@ data safety, or required documentation. Those are part of the feature.
 - Do not commit generated files, screenshots, build artifacts, or secrets.
 - Before committing: `cargo fmt --all -- --check`, clippy, tests, and the relevant
   smoke/bench checks. Report anything skipped.
-- Keep versions in sync across Cargo, Info.plist, and the Makefile. Release
-  scripts validate this and fail on mismatch.
-- Release workflow is tag-driven (`v*`) and signed/notarized only when secrets are
-  configured. See `RELEASING.md`. Unsigned artifacts are drafts, not releases.
+- Keep versions in sync across Cargo, Info.plist, and the Makefile. Change them
+  only with `make release-prep BUMP=<part>` (or `scripts/version.sh bump`); it
+  rewrites every source and `Cargo.lock`. `scripts/version.sh check` verifies
+  them.
+- Releasing: `make release-prep` bumps and prints the commit/PR; after the PR
+  merges to `main`, `make release-tag` tags the merged commit and pushes the
+  tag. Pushing a `v*` tag runs `.github/workflows/release.yml`, whose
+  `preflight` gates require the tag to be plain semver, match every version
+  file, sit on `main`, and have a green `ci.yml` run before anything builds.
+- The release auto-publishes only a fully signed build: Developer ID signed and
+  notarized macOS, a signed Linux package, and a signed `update.json`. Anything
+  less stays a draft (a pre-release when macOS is ad-hoc or signed-only). Never
+  publish an unsigned or unnotarized build as a normal release. See
+  `RELEASING.md`.
+- `make release-dry-run` and `gh workflow run release.yml -f dry_run=true` check
+  the gates and build without creating a tag or release.
 
 ## 14. Definition of done
 

@@ -128,6 +128,9 @@ impl LuminaApp {
         if self.video.load_generation != generation
             || self.video.item.as_ref().is_none_or(|item| item.id != id)
         {
+            // Superseded (arrowing through videos): its player is torn down
+            // off the UI thread, like any other retired player.
+            super::video_actions::retire_video_player(result.ok().map(|loaded| loaded.player));
             return;
         }
         match result {
@@ -326,7 +329,7 @@ mod tests {
                 "play pressed during the load plays the clip"
             );
             assert!(
-                app.video.ticker_active.is_some(),
+                app.video.ticker_active,
                 "a playing clip runs the frame ticker"
             );
             app.stop_video_player();
@@ -484,10 +487,7 @@ mod tests {
             );
             assert!(!app.video.is_playing, "a failed clip stops playing");
             assert!(app.video.player.is_none(), "a failed clip drops its player");
-            assert!(
-                app.video.ticker_active.is_none(),
-                "a failed clip stops the ticker"
-            );
+            assert!(!app.video.ticker_active, "a failed clip stops the ticker");
             assert_eq!(
                 app.video.item.as_ref().map(|shown| shown.id),
                 Some(item.id),

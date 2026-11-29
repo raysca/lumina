@@ -568,3 +568,191 @@ fn xmp_result_after_library_switch_does_not_refresh_the_new_library() {
         "the import still lands in the library it was started in"
     );
 }
+
+/// Emptying the Trash goes through the disk once per file (the Finder for
+/// the macOS Trash), which takes minutes for a big Trash: confirming it must
+/// not wait on the catalog or do that work on the UI thread.
+#[core::prelude::v1::test]
+fn emptying_the_trash_never_waits_on_the_catalog_lock() {
+    let (dir, engine) = seed_library("ui_thread_empty_trash", 4);
+    let items = engine.get_item_slice(0..2);
+    let ids: Vec<_> = items.iter().map(|item| item.id).collect();
+    engine.batch_set_trashed(&ids, true).unwrap();
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, engine.clone());
+    view.update(vcx, |app, cx| {
+        app.prompt_empty_trash(cx);
+        // PermanentDisk only touches the temp library; SystemTrash would move
+        // the files into the developer's real Trash.
+        app.set_delete_target(lumina_core::DeletionTarget::PermanentDisk, cx);
+        app.toggle_delete_permanent_acknowledged(cx);
+    });
+
+    let locks = catalog_locks_while_held(&engine, || {
+        view.update(vcx, |app, cx| app.execute_confirmed_deletion(cx));
+    });
+    assert_eq!(
+        locks, 0,
+        "confirming Empty Trash must not wait on the catalog"
+    );
+    vcx.run_until_parked();
+    for item in &items {
+        assert!(
+            engine.get_item_by_id(item.id).is_none(),
+            "the emptied item's row is gone once the delete finishes"
+        );
+        assert!(!item.path.exists(), "the emptied item's file is gone");
+    }
+    view.update(vcx, |app, _| {
+        assert!(app.error_message.is_none(), "{:?}", app.error_message);
+    });
+    drop(dir);
+}
+
+/// Files leave the disk while the background delete runs: a restore then
+/// would bring back items whose files are about to go, so it waits.
+#[core::prelude::v1::test]
+fn restoring_waits_for_a_running_empty_trash() {
+    let (dir, engine) = seed_library("ui_thread_restore_during_delete", 3);
+    let items = engine.get_item_slice(0..2);
+    let ids: Vec<_> = items.iter().map(|item| item.id).collect();
+    engine.batch_set_trashed(&ids, true).unwrap();
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, engine.clone());
+    view.update(vcx, |app, cx| {
+        app.prompt_empty_trash(cx);
+        app.set_delete_target(lumina_core::DeletionTarget::PermanentDisk, cx);
+        app.toggle_delete_permanent_acknowledged(cx);
+        app.execute_confirmed_deletion(cx);
+        app.restore_all_trash(cx);
+        assert!(
+            app.toast
+                .current()
+                .is_some_and(|t| t.message.contains("still deleting")),
+            "a restore during the delete must say it has to wait"
+        );
+    });
+    for id in &ids {
+        assert!(
+            engine
+                .get_item_by_id(*id)
+                .is_some_and(|item| item.is_trashed),
+            "a restore during the delete must not bring items back"
+        );
+    }
+    vcx.run_until_parked();
+    view.update(vcx, |app, _| {
+        assert!(!app.delete_in_flight, "the delete finished");
+    });
+    for id in &ids {
+        assert!(
+            engine.get_item_by_id(*id).is_none(),
+            "the Trash was emptied"
+        );
+    }
+    drop(dir);
+}
+
+/// Work still holding the old library's engine (an import copying a large
+/// file, a duplicate scan) must not freeze the switch to another library.
+#[core::prelude::v1::test]
+fn switching_library_never_waits_for_the_old_engine() {
+    let (start_dir, start) = seed_library("ui_thread_switch_start", 1);
+    let (old_dir, old) = seed_library("ui_thread_switch_old", 1);
+    let (new_dir, new) = seed_library("ui_thread_switch_new", 1);
+    drop((old, new));
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, start);
+    let old_engine = view.update(vcx, |app, cx| {
+        crate::tests::helpers::install_library(app, old_dir.0.clone(), cx);
+        app.grid_state
+            .as_ref()
+            .expect("old library open")
+            .engine
+            .clone()
+    });
+    // A background task keeps the old engine for HOLD, then lets it go.
+    let holder = std::thread::spawn(move || {
+        std::thread::sleep(HOLD);
+        drop(old_engine);
+    });
+
+    let started = std::time::Instant::now();
+    view.update(vcx, |app, cx| {
+        crate::tests::helpers::install_library(app, new_dir.0.clone(), cx);
+    });
+    assert!(
+        started.elapsed() < HOLD,
+        "opening another library waited for work holding the old engine"
+    );
+    holder.join().expect("the holder thread finishes");
+    drop((start_dir, view));
+}
+
+/// User actions refresh the sidebar on the UI thread so it matches at once;
+/// every read in that refresh goes through the read pool, so a scan or
+/// import holding the writer never stalls a rating, tag or undo on it.
+#[core::prelude::v1::test]
+fn the_sidebar_refresh_never_waits_on_the_catalog_lock() {
+    let (_dir, engine) = seed_library("ui_thread_sidebar_refresh", 6);
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, engine.clone());
+    render_ui(vcx);
+
+    // The refresh reads the catalog (through the read pool), so it makes
+    // catalog calls; the helper fails if it was still stuck when the writer
+    // hold ended.
+    let reads = catalog_locks_while_held(&engine, || {
+        view.update(vcx, |app, _| app.refresh_album_counts());
+    });
+    assert!(reads > 0, "control: the refresh did read the catalog");
+}
+
+/// Reopening a library whose previous engine is still finishing work waits
+/// for that engine (off the UI thread), so two engines never share one
+/// catalog.
+#[core::prelude::v1::test]
+fn reopening_a_library_waits_for_its_previous_engine() {
+    let (start_dir, start) = seed_library("ui_thread_reopen_start", 1);
+    let (old_dir, old) = seed_library("ui_thread_reopen_old", 1);
+    let (new_dir, new) = seed_library("ui_thread_reopen_new", 1);
+    drop((old, new));
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, start);
+    let old_engine = view.update(vcx, |app, cx| {
+        crate::tests::helpers::install_library(app, old_dir.0.clone(), cx);
+        app.grid_state
+            .as_ref()
+            .expect("old library open")
+            .engine
+            .clone()
+    });
+    view.update(vcx, |app, cx| {
+        crate::tests::helpers::install_library(app, new_dir.0.clone(), cx);
+    });
+    let released = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let holder = std::thread::spawn({
+        let released = released.clone();
+        move || {
+            std::thread::sleep(Duration::from_millis(500));
+            drop(old_engine);
+            released.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    });
+
+    view.update(vcx, |app, cx| app.open_library_inner(old_dir.0.clone(), cx));
+    vcx.run_until_parked();
+    view.update(vcx, |app, _| {
+        let open = app.grid_state.as_ref().expect("a library is open");
+        assert!(
+            crate::app::library_delete::same_library(open.engine.library_root(), &old_dir.0),
+            "the library reopened"
+        );
+    });
+    assert!(
+        released.load(std::sync::atomic::Ordering::SeqCst),
+        "the library reopened while its previous engine was still alive"
+    );
+    holder.join().expect("the holder thread finishes");
+    drop((start_dir, view));
+}

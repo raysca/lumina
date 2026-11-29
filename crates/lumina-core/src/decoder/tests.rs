@@ -1096,3 +1096,36 @@ fn the_viewer_lane_does_not_wait_for_the_grid() {
     );
     drop(release);
 }
+
+#[test]
+fn video_thumbs_are_bounded_and_do_not_starve_the_grid() {
+    let pipeline = DecoderPipeline::new(2).expect("pipeline");
+    let (entered_tx, entered) = std::sync::mpsc::channel();
+    let (release_tx, release) = std::sync::mpsc::channel::<()>();
+    let release = Arc::new(parking_lot::Mutex::new(release));
+    for _ in 0..VIDEO_THUMB_THREADS {
+        let entered_tx = entered_tx.clone();
+        let release = release.clone();
+        pipeline.spawn_video(move || {
+            let _ = entered_tx.send(());
+            let _ = release.lock().recv();
+        });
+    }
+    for _ in 0..VIDEO_THUMB_THREADS {
+        entered
+            .recv_timeout(Duration::from_secs(10))
+            .expect("video thumb workers start");
+    }
+
+    // Even with all video workers blocked, photo grid decodes run immediately.
+    let (photo_tx, photo_done) = std::sync::mpsc::channel();
+    pipeline.spawn_newest_first(move || {
+        let _ = photo_tx.send(());
+    });
+    assert!(
+        photo_done.recv_timeout(Duration::from_secs(5)).is_ok(),
+        "stalled video thumbnails must not starve photo grid decodes"
+    );
+
+    drop(release_tx);
+}

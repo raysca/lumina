@@ -336,9 +336,11 @@ impl Catalog {
         self.db_path.as_deref()
     }
 
-    /// Runs SQLite's fast integrity check (bounded to one error).
-    pub fn quick_check(&self) -> Result<()> {
-        let conn = self.conn.lock();
+    /// Runs SQLite's fast integrity check (bounded to one error) on a catalog
+    /// file before it is opened, so a damaged catalog is caught before any
+    /// migration writes to it or a backup copies it.
+    pub fn check_file(db_path: &Path) -> Result<()> {
+        let conn = Connection::open(db_path)?;
         let result: String = conn.query_row("PRAGMA quick_check(1);", [], |row| row.get(0))?;
         if result == "ok" {
             Ok(())
@@ -347,12 +349,12 @@ impl Catalog {
         }
     }
 
-    /// Creates a consistent single-generation backup next to the catalog file,
-    /// at most once per database modification (newer DB than backup).
-    pub fn daily_backup(&self) -> Result<Option<PathBuf>> {
-        let Some(db_path) = self.db_path.as_ref() else {
-            return Ok(None);
-        };
+    /// Backs up a catalog file next to itself, at most once per modification
+    /// (newer DB than backup). Call it before [`Catalog::open`] and only after
+    /// [`Catalog::check_file`] passed: the backup must hold the last healthy,
+    /// unmigrated catalog. It is written to a temp file and renamed over the
+    /// old one, so a failed copy never leaves the library without a backup.
+    pub fn back_up_file(db_path: &Path) -> Result<Option<PathBuf>> {
         if !db_path.exists() {
             return Ok(None);
         }
@@ -370,12 +372,17 @@ impl Catalog {
             }
         }
 
-        let _ = fs::remove_file(&backup_path);
-        let conn = self.conn.lock();
+        // VACUUM INTO refuses an existing file; a leftover is from a crash.
+        let temp_path = PathBuf::from(format!("{}.bak.tmp", db_path.display()));
+        if temp_path.exists() {
+            fs::remove_file(&temp_path)?;
+        }
+        let conn = Connection::open(db_path)?;
         conn.execute(
             "VACUUM INTO ?1;",
-            params![backup_path.to_string_lossy().to_string()],
+            params![temp_path.to_string_lossy().to_string()],
         )?;
+        fs::rename(&temp_path, &backup_path)?;
         Ok(Some(backup_path))
     }
 

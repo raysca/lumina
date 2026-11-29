@@ -589,6 +589,9 @@ impl LuminaApp {
             AlbumDraft => match self.album_draft.focus {
                 DraftFocus::Title => &mut self.album_draft.album_title,
                 DraftFocus::Value(i) => &mut self.album_draft.rows.get_mut(i)?.text,
+                DraftFocus::GroupValue(i) => {
+                    &mut self.album_draft.sub_group.as_mut()?.rows.get_mut(i)?.text
+                }
                 _ => return None,
             },
             Tag => &mut self.tag_input_buffer,

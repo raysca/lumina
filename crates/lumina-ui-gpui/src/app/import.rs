@@ -23,8 +23,10 @@ pub(crate) enum ImportDialog {
         walk: Option<(usize, usize, usize)>,
         checked: Option<(usize, usize)>,
     },
-    /// Ready to copy; an empty plan offers only OK.
-    Ready(ImportPlan),
+    /// Ready to copy; an empty plan offers only OK. Shared, because the
+    /// overlay copies the dialog every frame for its exit fade, and a plan
+    /// can list tens of thousands of files.
+    Ready(Arc<ImportPlan>),
 }
 
 /// A short ETA for the banner, from the remaining seconds.
@@ -81,6 +83,8 @@ pub(crate) struct ImportBanner {
 #[derive(Default)]
 pub(crate) struct ImportState {
     pub dialog: Option<ImportDialog>,
+    /// Finder paths currently hovering over the window drop target.
+    pub drop_paths: Option<Vec<PathBuf>>,
     /// Cancels planning when the dialog is dismissed.
     plan_cancel: Arc<AtomicBool>,
     /// Set while a copy runs; storing true stops it after the current file.
@@ -203,6 +207,7 @@ impl LuminaApp {
         self.command_palette_open
             || self.shortcuts_overlay_open
             || self.preferences_open
+            || self.library_delete.is_some()
             || self.delete_confirm_state.is_some()
             || self.album_draft.confirm_delete.is_some()
             || self.albums.confirm_delete.is_some()
@@ -264,6 +269,7 @@ impl LuminaApp {
     /// (a delete confirmation), so imports wait until it is closed.
     pub(crate) fn import_blocked_by_modal(&self) -> bool {
         self.dialog_open()
+            || self.slideshow.is_some()
             || self.sort_menu_open
             || self.filter_menu.is_some()
             || self.downloads.open
@@ -371,7 +377,7 @@ impl LuminaApp {
                     return;
                 }
                 match result {
-                    Ok(plan) => app.import.dialog = Some(ImportDialog::Ready(plan)),
+                    Ok(plan) => app.import.dialog = Some(ImportDialog::Ready(Arc::new(plan))),
                     Err(err) => {
                         app.import.dialog = None;
                         app.set_error(format!("Could not read the files to import: {err:#}"), cx);
@@ -418,7 +424,9 @@ impl LuminaApp {
         let mine = cancel.clone();
         let task = cx
             .background_executor()
-            .spawn(async move { engine.run_import(plan, &cancel) });
+            // The fading dialog still shares the plan for its exit fade, so
+            // this usually copies it once, here, off the UI thread.
+            .spawn(async move { engine.run_import(Arc::unwrap_or_clone(plan), &cancel) });
         cx.spawn(async move |this, cx| {
             let report = task.await;
             let _ = this.update(cx, |app, cx| {
@@ -441,6 +449,7 @@ impl LuminaApp {
     /// copy holds that engine). Copies made so far stay in the old library.
     pub(crate) fn abandon_import(&mut self, cx: &mut Context<Self>) {
         self.import.pending_import_after_open = false;
+        self.import.drop_paths = None;
         self.cancel_import_dialog(cx);
         if let Some(cancel) = self.import.running.take() {
             cancel.store(true, Ordering::Relaxed);
@@ -471,7 +480,7 @@ impl LuminaApp {
         self.import.running = None;
         self.import.progress = None;
         self.import.started_at = None;
-        self.refresh_album_counts();
+        self.refresh_album_counts_soon(cx);
         let copied = |key: &str| {
             i18n::t(&i18n::plural_key(key, report.copied))
                 .replace("{n}", &report.copied.to_string())

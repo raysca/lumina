@@ -1,5 +1,5 @@
-//! The builder's lower half: the Pin option, the live preview strip and the
-//! footer band with the match count, Cancel and Create.
+//! The builder's lower half: the non-clipping 8-slot live preview strip and
+//! the footer band with match count, Cancel and Save/Create.
 
 use gpui::prelude::FluentBuilder;
 use gpui::*;
@@ -12,9 +12,8 @@ use crate::theme;
 use crate::views::page_header::text_marker;
 use crate::LuminaApp;
 
-const TILE_H: f32 = 96.0;
-const TILE_MIN_W: f32 = 68.0;
-const TILE_MAX_W: f32 = 92.0;
+const TILE_H: f32 = 90.0;
+const PREVIEW_SLOTS: usize = 8;
 
 /// The footer's status and its colour: the count, or why OK is disabled.
 pub(crate) fn footer_status(draft: &AlbumDraftState) -> (String, Rgba) {
@@ -36,7 +35,7 @@ pub(crate) fn footer_status(draft: &AlbumDraftState) -> (String, Rgba) {
     }
 }
 
-/// "+N" for the matches beyond the shown tiles; `None` when all are shown.
+/// "+N" for the matches beyond the shown tiles; `None` when all fit in 8 slots.
 pub(crate) fn more_label(matches: Option<usize>, shown: usize) -> Option<String> {
     let rest = matches?.checked_sub(shown).filter(|n| *n > 0)?;
     Some(format!("+{}", count(rest)))
@@ -51,161 +50,153 @@ pub(crate) fn save_label(editing: bool) -> String {
     })
 }
 
-/// "Pin to sidebar": a 16 px checkbox and its label; Space toggles it when
-/// focused (Tab order: after the rows, before Cancel).
-pub(super) fn render_options(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> impl IntoElement {
-    let draft = &app.album_draft;
-    let on = draft.pin;
-    let label = t("smart_album.pin");
-    let box_ = div()
-        .flex_none()
-        .size(px(16.0))
-        .rounded(theme::RADIUS_SM)
-        .flex()
-        .items_center()
-        .justify_center()
-        .map(|b| {
-            if on {
-                b.bg(theme::accent()).child(render_icon(
-                    Icon::Check,
-                    theme::ICON_XS,
-                    theme::on_accent(),
-                ))
-            } else {
-                b.bg(theme::bg_0()).border_1().border_color(theme::line_2())
-            }
-        });
-    div().flex().flex_row().gap(px(22.0)).child(
-        div()
-            .id("album-builder-pin")
-            .debug_selector(|| "album-builder-pin".to_string())
-            .role(Role::CheckBox)
-            .aria_toggled(if on { Toggled::True } else { Toggled::False })
-            .aria_label(label.clone())
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap(px(8.0))
-            .px(px(4.0))
-            .py(px(2.0))
-            .rounded(theme::RADIUS_MD)
-            .border_1()
-            .border_color(if draft.focus == DraftFocus::Pin {
-                theme::focus_ring()
-            } else {
-                theme::card_surface()
-            })
-            .cursor_pointer()
-            .children(text_marker(
-                "album-builder-pin",
-                &(if on { "on" } else { "off" }).into(),
-            ))
-            .child(box_)
-            .child(
-                div()
-                    .text_size(theme::TEXT_SMALL)
-                    .text_color(if on { theme::t1() } else { theme::t2() })
-                    .child(label),
-            )
-            .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
-                this.toggle_draft_pin(cx);
-            })),
-    )
-}
-
-/// The first matches as thumbnails (width by aspect ratio), then "+N more".
-/// Tiles decode like grid cards; nothing here queries the catalog.
+/// Up to 8 equal-width preview slots: when > 8 items match, renders 7 tiles +
+/// the "+N more" slot so the "+N" card never clips on the right edge.
 pub(super) fn render_preview(app: &LuminaApp) -> impl IntoElement {
     let draft = &app.album_draft;
     let textures = app.grid_state.as_ref().map(|state| &state.texture_cache);
-    let tiles = draft.preview.iter().map(|item| {
-        let id = item.id;
-        let texture = textures.and_then(|cache| cache.lock().get(&id).map(|t| t.image.clone()));
-        if texture.is_none() {
-            app.queue_thumbnail_request(id);
+    let has_more = draft.match_count.is_some_and(|n| n > PREVIEW_SLOTS);
+    let tile_limit = if has_more {
+        PREVIEW_SLOTS - 1
+    } else {
+        PREVIEW_SLOTS
+    };
+    let shown_items = &draft.preview[..draft.preview.len().min(tile_limit)];
+
+    let mut slots: Vec<AnyElement> = shown_items
+        .iter()
+        .map(|item| {
+            let id = item.id;
+            let texture = textures.and_then(|cache| cache.lock().get(&id).map(|t| t.image.clone()));
+            if texture.is_none() {
+                app.queue_thumbnail_request(id);
+            }
+            div()
+                .debug_selector(move || format!("album-builder-preview-{}", id.0))
+                .flex_1()
+                .min_w_0()
+                .h(px(TILE_H))
+                .rounded(theme::RADIUS_MD)
+                .overflow_hidden()
+                .bg(theme::bg_2())
+                .border_1()
+                .border_color(theme::line())
+                .children(texture.map(|t| img(t).size_full().object_fit(ObjectFit::Cover)))
+                .into_any_element()
+        })
+        .collect();
+
+    if has_more {
+        if let Some(more) = more_label(draft.match_count, shown_items.len()) {
+            let marker = text_marker("album-builder-more", &more.clone().into());
+            slots.push(
+                div()
+                    .debug_selector(|| "album-builder-more".to_string())
+                    .flex_1()
+                    .min_w_0()
+                    .h(px(TILE_H))
+                    .rounded(theme::RADIUS_MD)
+                    .bg(theme::bg_2())
+                    .border_1()
+                    .border_color(theme::line_2())
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .justify_center()
+                    .children(marker)
+                    .child(
+                        div()
+                            .font_family(theme::FONT_SANS)
+                            .font_features(theme::tabular_figures())
+                            .text_size(theme::TEXT_BODY)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme::t1())
+                            .child(more),
+                    )
+                    .child(
+                        div()
+                            .text_size(theme::TEXT_CAPTION)
+                            .text_color(theme::t3())
+                            .child(t("smart_album.more")),
+                    )
+                    .into_any_element(),
+            );
         }
-        let aspect = if item.height > 0 {
-            item.width as f32 / item.height as f32
-        } else {
-            1.0
-        };
-        div()
-            .debug_selector(move || format!("album-builder-preview-{}", id.0))
-            .flex_none()
-            .h(px(TILE_H))
-            .w(px((TILE_H * aspect).clamp(TILE_MIN_W, TILE_MAX_W)))
-            .rounded(theme::RADIUS_MD)
-            .overflow_hidden()
-            .bg(theme::bg_2())
-            .children(texture.map(|t| img(t).size_full().object_fit(ObjectFit::Cover)))
-    });
-    let more = more_label(draft.match_count, draft.preview.len()).map(|more| {
-        let marker = text_marker("album-builder-more", &more.clone().into());
-        div()
-            .debug_selector(|| "album-builder-more".to_string())
-            .flex_none()
-            .h(px(TILE_H))
-            .w(px(TILE_MIN_W))
-            .rounded(theme::RADIUS_MD)
-            .bg(theme::bg_2())
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .children(marker)
-            .child(
-                div()
-                    .font_family(theme::FONT_SANS)
-                    .font_features(theme::tabular_figures())
-                    .text_size(theme::TEXT_BODY)
-                    .text_color(theme::t1())
-                    .child(more),
-            )
-            .child(
-                div()
-                    .text_size(theme::TEXT_CAPTION)
-                    .text_color(theme::t3())
-                    .child(t("smart_album.more")),
-            )
-    });
+    }
+
+    // Pad remaining slots with invisible spacers so tiles keep consistent size.
+    while slots.len() < PREVIEW_SLOTS {
+        slots.push(div().flex_1().min_w_0().h(px(TILE_H)).into_any_element());
+    }
+
     let strip = if draft.match_count == Some(0) {
         div()
             .debug_selector(|| "album-builder-preview-empty".to_string())
+            .h(px(TILE_H))
+            .rounded(theme::RADIUS_MD)
+            .bg(theme::bg_2())
+            .border_1()
+            .border_color(theme::line())
+            .flex()
+            .items_center()
+            .justify_center()
             .text_size(theme::TEXT_SMALL)
             .text_color(theme::t3())
             .child(t("smart_album.preview_empty"))
     } else {
         div()
+            .w_full()
             .flex()
             .flex_row()
-            .gap(px(7.0))
-            .overflow_hidden()
-            .children(tiles)
-            .children(more)
+            .gap(px(8.0))
+            .children(slots)
     };
+
+    let ratio = draft.match_count.map(|total| {
+        t("smart_album.showing_matches")
+            .replace("{shown}", &count(shown_items.len()))
+            .replace("{total}", &count(total))
+    });
+
     div()
         .flex()
         .flex_col()
-        .gap(px(10.0))
+        .gap(px(8.0))
         .child(
             div()
                 .flex()
                 .flex_row()
                 .items_baseline()
-                .gap_2()
-                .child(theme::section_label(t("smart_album.live_preview")))
+                .justify_between()
                 .child(
                     div()
-                        .debug_selector(|| "album-builder-preview-help".to_string())
-                        .text_size(theme::TEXT_SMALL)
-                        .text_color(theme::t2())
-                        .child(t("smart_album.preview_help")),
-                ),
+                        .flex()
+                        .flex_row()
+                        .items_baseline()
+                        .gap_2()
+                        .child(theme::section_label(t("smart_album.live_preview")))
+                        .child(
+                            div()
+                                .debug_selector(|| "album-builder-preview-help".to_string())
+                                .text_size(theme::TEXT_SMALL)
+                                .text_color(theme::t2())
+                                .child(t("smart_album.preview_help")),
+                        ),
+                )
+                .children(ratio.map(|label| {
+                    div()
+                        .debug_selector(|| "album-builder-preview-ratio".to_string())
+                        .font_family(theme::FONT_SANS)
+                        .font_features(theme::tabular_figures())
+                        .text_size(theme::TEXT_CAPTION)
+                        .text_color(theme::t3())
+                        .child(label)
+                })),
         )
         .child(strip)
 }
 
-/// A footer key hint: 20 tall, r5, mono 11.
+/// A footer key hint: 20 tall, r5, sans tabular 11.
 fn key_hint(label: String, bg: Rgba, color: Rgba) -> Div {
     div()
         .h(px(20.0))
@@ -221,7 +212,7 @@ fn key_hint(label: String, bg: Rgba, color: Rgba) -> Div {
         .child(label)
 }
 
-/// The band under the dialog: count, then Cancel (Esc) and Create (↵).
+/// The band under the dialog: count, then Cancel (Esc) and Create/Save (⏎).
 pub(super) fn render_footer(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> impl IntoElement {
     let draft = &app.album_draft;
     let valid = draft.match_count.is_some() && draft.problem.is_none();
@@ -238,7 +229,7 @@ pub(super) fn render_footer(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> imp
             .id(id)
             .debug_selector(move || id.to_string())
             .h(px(36.0))
-            .px(px(12.0))
+            .px(px(14.0))
             .rounded(theme::RADIUS_LG)
             .border_1()
             .flex()
@@ -293,8 +284,8 @@ pub(super) fn render_footer(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> imp
     div()
         .flex_none()
         .w_full()
-        .h(px(63.5))
-        .px(px(20.0))
+        .h(px(64.0))
+        .px(px(24.0))
         .bg(theme::bg_2())
         .border_t_1()
         .border_color(theme::line())

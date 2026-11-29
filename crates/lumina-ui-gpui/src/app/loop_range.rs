@@ -1,7 +1,7 @@
 //! Video loop range: in and out points for the open video.
 //!
 //! The range lasts as long as the player session and is never saved. It is
-//! enforced on the frame tick (`UiMessage::VideoFrameTick`). While a range is
+//! enforced on the frame tick (`video_frame_tick`). While a range is
 //! set the player's own end-of-file loop is off: that loop would restart at
 //! zero, not at the in point, so the tick owns the end of the file too.
 

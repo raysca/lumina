@@ -237,7 +237,11 @@ fn card(this: &LuminaApp, album: &SmartAlbum, cx: &mut Context<LuminaApp>) -> An
                                 .flex_row()
                                 .items_center()
                                 .gap(px(6.0))
-                                .child(render_icon(Icon::Sparkles, theme::ICON_SM, theme::accent()))
+                                .child(render_icon(
+                                    crate::app::smart_draft::smart_album_icon(&album.icon_name),
+                                    theme::ICON_SM,
+                                    theme::accent(),
+                                ))
                                 .child(
                                     div()
                                         .min_w_0()
@@ -296,7 +300,8 @@ fn mosaic(this: &LuminaApp, id: i64) -> Div {
 /// A chip per rule, at most two and a "+N" for the rest.
 fn chips(album: &SmartAlbum) -> Div {
     let id = album.id;
-    let extra = album.rules.len().saturating_sub(CHIP_LIMIT);
+    let total = album.rule_count();
+    let extra = total.saturating_sub(CHIP_LIMIT);
     let chip = |n: usize, icon: Option<Icon>, label: SharedString| {
         div()
             .debug_selector(move || format!("smart-chip-{id}-{n}"))
@@ -319,8 +324,7 @@ fn chips(album: &SmartAlbum) -> Div {
             .child(div().min_w_0().truncate().child(label))
     };
     let mut chips: Vec<Div> = album
-        .rules
-        .iter()
+        .all_rules()
         .take(CHIP_LIMIT)
         .enumerate()
         .map(|(n, rule)| chip(n, Some(rule_icon(&rule.field)), rule_label(rule).into()))

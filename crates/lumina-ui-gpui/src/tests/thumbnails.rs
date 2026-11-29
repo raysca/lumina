@@ -175,7 +175,11 @@ fn thumbnail_callback_marks_and_messages_on_none() {
         !failures.lock().contains(&other),
         "a frame never marks failed"
     );
-    assert!(!in_flight.lock().contains(&other));
+    assert!(
+        in_flight.lock().contains(&other),
+        "a frame keeps its claim until the UI installs the texture: released \
+         here, a frame drawn before that queues the same decode again"
+    );
     assert!(
         matches!(rx.try_recv(), Ok(UiMessage::ThumbnailLoaded { id: got, .. }) if got == other),
         "a frame is sent as ThumbnailLoaded"
@@ -463,9 +467,14 @@ fn small_tiles_keep_state_badges_apart() {
     let (view, vcx) = cx.add_window_view(|_window, cx| crate::LuminaApp::new(cx));
     vcx.simulate_resize(gpui::size(gpui::px(1280.0), gpui::px(840.0)));
     // Small tiles from the first draw: debug_bounds accumulates across frames.
-    view.update(vcx, |app, cx| {
+    view.update(vcx, |app, _| {
         app.grid_state = Some(GridState::new(engine.clone()));
         app.refresh_album_counts();
+    });
+    // Let the background half of the refresh land before faking state it
+    // would reload.
+    vcx.run_until_parked();
+    view.update(vcx, |app, cx| {
         app.grid_columns = 8;
         app.missing_items.insert(clip);
         app.edits.edited_ids.insert(clip);

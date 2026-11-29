@@ -37,16 +37,25 @@
     /// Pulls the item's frames off the UI thread (macos_frames.m).
     LuminaFramePump *_pump;
     /// The mid-clip playback error not yet taken by the app. Written by the
-    /// notification on AVFoundation's thread, read on the UI thread.
+    /// notification on AVFoundation's thread, read on the UI thread. Under
+    /// its own lock: the end-of-item block calls AVPlayer while holding
+    /// self's, and must never wait on a thread that waits on it.
     NSString *_playbackError;
+    NSObject *_errorLock;
     /// The item's failed status was already reported, so it is not again.
     BOOL _statusErrorTaken;
+    /// Scrub seek chasing (Apple QA1820): one exact seek in flight, plus the
+    /// latest target to seek to when it completes. Guarded by self.
+    BOOL _chasing;
+    BOOL _hasChaseTarget;
+    double _chaseTarget;
 }
 
 - (instancetype)init {
     self = [super init];
     if (self) {
         _isLooping = YES;
+        _errorLock = [NSObject new];
         _targetRate = 1.0f;
         _isPlayingState = NO;
         _volume = 1.0f;
@@ -65,35 +74,57 @@
 }
 
 - (void)teardown {
-    if (_endObserver) {
-        [[NSNotificationCenter defaultCenter] removeObserver:_endObserver];
-        _endObserver = nil;
-    }
-    [_pump stop];
-    _pump = nil;
-    if (_failedObserver) {
-        [[NSNotificationCenter defaultCenter] removeObserver:_failedObserver];
-        _failedObserver = nil;
-    }
+    // The app retires players on a background thread while the end-of-item
+    // block can be running on the main thread. Detach under the lock that
+    // block takes, then do the slow work on local references, so the block
+    // either sees nil or holds its own strong references, and the main
+    // thread never waits on AVFoundation teardown.
+    id endObserver, failedObserver;
+    LuminaFramePump *pump;
+    AVPlayer *player;
+    AVPlayerItem *item;
     @synchronized (self) {
+        endObserver = _endObserver;
+        failedObserver = _failedObserver;
+        pump = _pump;
+        player = _player;
+        item = _playerItem;
+        _endObserver = nil;
+        _failedObserver = nil;
+        _pump = nil;
+        _player = nil;
+        _playerItem = nil;
+        // A reload starts with no chase in flight, whether or not the
+        // cancelled seek's completion has run yet.
+        _chasing = NO;
+        _hasChaseTarget = NO;
+        // Under the lock too: the end-of-item block reads and writes the
+        // playing state on the main thread.
+        _isPlayingState = NO;
+        _audioGroup = nil;
+        _chapterStarts = nil;
+        _chapterTitles = nil;
+    }
+    @synchronized (_errorLock) {
         _playbackError = nil;
     }
+    if (endObserver) {
+        [[NSNotificationCenter defaultCenter] removeObserver:endObserver];
+    }
+    if (failedObserver) {
+        [[NSNotificationCenter defaultCenter] removeObserver:failedObserver];
+    }
+    [pump stop];
     _statusErrorTaken = NO;
-    if (_player) {
-        [_player pause];
+    if (player) {
+        [player pause];
         // Detach the item so decoding stops now, not whenever the player is
         // finally released (which can be after the process starts exiting).
-        [_player replaceCurrentItemWithPlayerItem:nil];
-        _player = nil;
+        [player replaceCurrentItemWithPlayerItem:nil];
     }
-    for (AVPlayerItemOutput *output in [_playerItem.outputs copy]) {
-        [_playerItem removeOutput:output];
+    for (AVPlayerItemOutput *output in [item.outputs copy]) {
+        [item removeOutput:output];
     }
-    _playerItem = nil;
-    _isPlayingState = NO;
-    _audioGroup = nil;
-    _chapterStarts = nil;
-    _chapterTitles = nil;
 }
 
 /// Loads `path` and waits up to `waitSecs` for the item to be ready to play.
@@ -184,9 +215,12 @@
     if (composition) {
         _playerItem.videoComposition = composition;
     }
-    _pump = [[LuminaFramePump alloc] initWithItem:_playerItem
-                                    snapshotWidth:_scaledWidth
-                                           height:_scaledHeight];
+    LuminaFramePump *pump = [[LuminaFramePump alloc] initWithItem:_playerItem
+                                                    snapshotWidth:_scaledWidth
+                                                           height:_scaledHeight];
+    @synchronized (self) {
+        _pump = pump;
+    }
 
     // The UI thread (the main thread) drives the player; the loop seek and
     // the playing state must not race it, so the end is handled there.
@@ -208,7 +242,10 @@
                     [weakSelf notePlaybackError:err];
                 }];
 
-    _player = [AVPlayer playerWithPlayerItem:_playerItem];
+    AVPlayer *player = [AVPlayer playerWithPlayerItem:_playerItem];
+    @synchronized (self) {
+        _player = player;
+    }
     _player.actionAtItemEnd = AVPlayerActionAtItemEndNone;
 
     // The asset reads above can succeed for a file the item still cannot
@@ -263,7 +300,7 @@
 }
 
 - (void)notePlaybackError:(NSError *)err {
-    @synchronized (self) {
+    @synchronized (_errorLock) {
         _playbackError = err.description ?: @"playback failed";
     }
 }
@@ -272,7 +309,7 @@
 /// notification, or the item's failed status. Nil when there is none.
 - (NSString *)takePlaybackError {
     NSString *taken = nil;
-    @synchronized (self) {
+    @synchronized (_errorLock) {
         taken = _playbackError;
         _playbackError = nil;
     }
@@ -299,17 +336,26 @@
 }
 
 - (void)onItemEnd {
-    if (_isLooping && _player) {
-        [_player seekToTime:kCMTimeZero toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero];
-        if (_isPlayingState) {
-            [_player play];
-            _player.rate = _targetRate;
+    // Teardown can run on another thread. The whole transition holds its
+    // lock: teardown detaches under it and pauses only after, so a retired
+    // player is never restarted here. (Holding references and acting after
+    // the lock let a loop's `play` land after teardown's `pause`.) Seek,
+    // play and pause only queue work, so the lock is held briefly.
+    @synchronized (self) {
+        AVPlayer *player = _player;
+        if (!player) {
+            return;
         }
-    } else {
-        _isPlayingState = NO;
-        [_pump setPlaying:NO];
-        if (_player) {
-            [_player pause];
+        if (_isLooping) {
+            [player seekToTime:kCMTimeZero toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero];
+            if (_isPlayingState) {
+                [player play];
+                player.rate = _targetRate;
+            }
+        } else {
+            _isPlayingState = NO;
+            [_pump setPlaying:NO];
+            [player pause];
         }
     }
 }
@@ -337,13 +383,65 @@
 }
 
 - (void)seekTo:(double)seconds {
+    [self dropChaseTarget];
     if (!_player) return;
     CMTime t = CMTimeMakeWithSeconds(seconds, 60000);
     [_pump discardPending];
     [_player seekToTime:t toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero];
 }
 
+/// A drag's seek (Apple QA1820): exact, but never issued while another is
+/// in flight. A seek cancels the one before it, so exact seeks at drag rate
+/// on a long-GOP clip never complete and the picture freezes; chasing lands
+/// every seek and always heads for the latest pointer target. Completions
+/// arrive on the main queue; a seek cancelled by a newer one completes
+/// synchronously inside that newer `seekToTime` call.
+- (void)seekChasing:(double)seconds {
+    @synchronized (self) {
+        _chaseTarget = seconds;
+        _hasChaseTarget = YES;
+        if (_chasing) return;
+        _chasing = YES;
+    }
+    [self chaseNext];
+}
+
+/// Seeks to the pending chase target, or ends the chase when there is none.
+/// Runs on the caller's thread first, then from each seek's completion.
+- (void)chaseNext {
+    AVPlayer *player;
+    LuminaFramePump *pump;
+    double target;
+    @synchronized (self) {
+        if (!_hasChaseTarget || !_player) {
+            _chasing = NO;
+            return;
+        }
+        target = _chaseTarget;
+        _hasChaseTarget = NO;
+        player = _player;
+        pump = _pump;
+    }
+    [pump discardPending];
+    __weak LuminaPlayerBridge *weakSelf = self;
+    [player seekToTime:CMTimeMakeWithSeconds(target, 60000)
+       toleranceBefore:kCMTimeZero
+        toleranceAfter:kCMTimeZero
+     completionHandler:^(BOOL __unused finished) {
+         [weakSelf chaseNext];
+     }];
+}
+
+/// An exact seek or step supersedes a drag still chasing: its pending
+/// target must not land after it.
+- (void)dropChaseTarget {
+    @synchronized (self) {
+        _hasChaseTarget = NO;
+    }
+}
+
 - (void)stepFrames:(NSInteger)frames {
+    [self dropChaseTarget];
     if (!_player || !_player.currentItem) return;
     [_player pause];
     [_pump setPlaying:NO];
@@ -493,6 +591,14 @@ void lumina_player_seek(void* player, double seconds) {
     @autoreleasepool {
         LuminaPlayerBridge *bridge = (__bridge LuminaPlayerBridge *)player;
         [bridge seekTo:seconds];
+    }
+}
+
+void lumina_player_seek_chasing(void* player, double seconds) {
+    if (!player) return;
+    @autoreleasepool {
+        LuminaPlayerBridge *bridge = (__bridge LuminaPlayerBridge *)player;
+        [bridge seekChasing:seconds];
     }
 }
 

@@ -4,13 +4,15 @@
 #include <stdatomic.h>
 #include <string.h>
 
-/// Poll period while frames are flowing: under half a 60 fps frame.
-static const uint64_t PULL_PERIOD_NS = 8 * NSEC_PER_MSEC;
+/// Poll period while frames are flowing: a quarter of a 60 fps frame, so a
+/// new frame waits at most 4 ms before the next display-frame tick can take
+/// it. A poll without a new frame copies nothing.
+static const uint64_t PULL_PERIOD_NS = 4 * NSEC_PER_MSEC;
 /// Snapshot period while playing (about two a second).
 static const double SNAPSHOT_PERIOD_SECS = 0.5;
 /// Empty polls before the pump sleeps until AVFoundation says new frames are
 /// coming (about half a second), so a paused video costs no wakeups.
-static const int IDLE_POLLS = 60;
+static const int IDLE_POLLS = 120;
 
 static void *const kFrameQueueKey = (void *)&kFrameQueueKey;
 

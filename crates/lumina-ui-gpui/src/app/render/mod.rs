@@ -81,6 +81,8 @@ impl Render for LuminaApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let root = self.focus_handle.clone();
         self.sync_field_input(window, &root, false, cx);
+        // Outside PiP, this window's display frames drive the video ticks.
+        self.arm_video_frame_loop(window, cx);
         // Tiles mark themselves again only where a grid paints this frame;
         // a page without one (Albums, Tags, Downloads) must not leave the
         // viewer zooming from where a grid tile used to be.
@@ -513,11 +515,16 @@ impl LuminaApp {
             |a, cx| crate::views::command_palette::render_command_palette(a, cx).into_any_element(),
             cx,
         );
+        let drop_target_allowed =
+            self.grid_state.is_some() && !self.import_blocked_by_modal() && !self.import.is_busy();
+        if !drop_target_allowed || !cx.has_active_drag() {
+            self.import.drop_paths = None;
+        }
         root.child(palette)
             // 14. Files dragged in from Finder (shown only during a drag)
             .children(
-                (self.grid_state.is_some() && !self.import_blocked_by_modal())
-                    .then(|| crate::views::import_dialog::render_drop_target(cx)),
+                drop_target_allowed
+                    .then(|| crate::views::import_dialog::render_drop_target(self, cx)),
             )
     }
 }

@@ -94,7 +94,22 @@ impl LuminaApp {
         self.clear_selection(cx);
     }
 
+    /// True (and says so) while a permanent delete still runs: a restore or
+    /// a second delete meanwhile could act on the items it is removing.
+    fn delete_busy(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.delete_in_flight {
+            self.show_toast(
+                "Lumina is still deleting. Try again when it finishes.".to_string(),
+                cx,
+            );
+        }
+        self.delete_in_flight
+    }
+
     pub fn prompt_empty_trash(&mut self, cx: &mut Context<Self>) {
+        if self.delete_busy(cx) {
+            return;
+        }
         let count = self
             .grid_state
             .as_ref()
@@ -123,6 +138,9 @@ impl LuminaApp {
     /// Every delete (⌫, menu, dock, inspector) asks first (v3). Move to
     /// Trash is preselected, so ⌫ then ↵ stays a two-key, undoable delete.
     pub fn prompt_delete_selected(&mut self, cx: &mut Context<Self>) {
+        if self.delete_busy(cx) {
+            return;
+        }
         let items = self.get_selected_items();
         if items.is_empty() {
             return;
@@ -237,45 +255,81 @@ impl LuminaApp {
                     .map(|item| vec![item.id])
                     .unwrap_or_default(),
             };
-            if let Some(ref state) = self.grid_state {
-                let result = match st.intent {
-                    DeleteIntent::EmptyTrash => state.engine.empty_trash(st.target).map(|_| ()),
+            let Some(engine) = self.grid_state.as_ref().map(|state| state.engine.clone()) else {
+                return;
+            };
+            // Off the UI thread: each file goes through the disk (or the
+            // Finder for the Trash), which takes minutes for a big Trash.
+            let library = self.library_generation;
+            self.delete_in_flight = true;
+            let (intent, target, ids) = (st.intent, st.target, st.item_ids.clone());
+            let task = cx.background_executor().spawn(async move {
+                match intent {
+                    DeleteIntent::EmptyTrash => engine.empty_trash(target).map(|_| ()),
                     DeleteIntent::DeleteSelected
                     | DeleteIntent::LibrarySelection
-                    | DeleteIntent::Rejected => state
-                        .engine
-                        .permanently_delete_items(&st.item_ids, st.target)
-                        .map(|_| ()),
-                };
-                if let Err(err) = result {
-                    self.set_error(format!("Could not delete: {err:#}"), cx);
-                    self.refresh_album_counts();
-                    return;
+                    | DeleteIntent::Rejected => {
+                        engine.permanently_delete_items(&ids, target).map(|_| ())
+                    }
                 }
-            }
-            let closed_pip = self.close_pip_for_removed(&removed_pip, cx);
-            let mut message = match st.intent {
-                DeleteIntent::EmptyTrash => "Trash emptied".to_string(),
-                _ if st.target == DeletionTarget::CatalogOnly => {
-                    format!("Removed {} item(s) from Lumina", st.item_ids.len())
-                }
-                DeleteIntent::DeleteSelected
-                | DeleteIntent::LibrarySelection
-                | DeleteIntent::Rejected => {
-                    format!("Permanently deleted {} item(s)", st.item_ids.len())
-                }
-            };
-            if closed_pip {
-                message.push_str(" · Picture-in-Picture closed");
-                self.show_toast(message.clone(), cx);
-            }
-            self.set_last_action(message);
-            self.refresh_album_counts();
-            self.clear_selection(cx);
+            });
+            cx.spawn(async move |this, cx| {
+                let result = task.await;
+                let _ = this.update(cx, |app, cx| {
+                    app.delete_in_flight = false;
+                    // Another library opened meanwhile: its state is not ours.
+                    if app.library_generation != library {
+                        if let Err(err) = &result {
+                            log::warn!("delete in a closed library failed: {err:#}");
+                        }
+                        return;
+                    }
+                    app.finish_confirmed_deletion(st, removed_pip, result, cx);
+                });
+            })
+            .detach();
         }
     }
 
+    /// Reports a finished permanent delete or Empty Trash. The engine already
+    /// sent the removed ids, so the grid drops them through its events.
+    fn finish_confirmed_deletion(
+        &mut self,
+        st: DeleteConfirmState,
+        removed_pip: Vec<MediaId>,
+        result: anyhow::Result<()>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Err(err) = result {
+            self.set_error(format!("Could not delete: {err:#}"), cx);
+            self.refresh_album_counts_soon(cx);
+            return;
+        }
+        let closed_pip = self.close_pip_for_removed(&removed_pip, cx);
+        let mut message = match st.intent {
+            DeleteIntent::EmptyTrash => "Trash emptied".to_string(),
+            _ if st.target == DeletionTarget::CatalogOnly => {
+                format!("Removed {} item(s) from Lumina", st.item_ids.len())
+            }
+            DeleteIntent::DeleteSelected
+            | DeleteIntent::LibrarySelection
+            | DeleteIntent::Rejected => {
+                format!("Permanently deleted {} item(s)", st.item_ids.len())
+            }
+        };
+        if closed_pip {
+            message.push_str(" · Picture-in-Picture closed");
+            self.show_toast(message.clone(), cx);
+        }
+        self.set_last_action(message);
+        self.refresh_album_counts_soon(cx);
+        self.clear_selection(cx);
+    }
+
     pub fn restore_all_trash(&mut self, cx: &mut Context<Self>) {
+        if self.delete_busy(cx) {
+            return;
+        }
         let Some(result) = self
             .grid_state
             .as_ref()
@@ -297,6 +351,9 @@ impl LuminaApp {
     }
 
     pub fn restore_selected_trash(&mut self, cx: &mut Context<Self>) {
+        if self.delete_busy(cx) {
+            return;
+        }
         let items = self.get_selected_items();
         if items.is_empty() {
             return;

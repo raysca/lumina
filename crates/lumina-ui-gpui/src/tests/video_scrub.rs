@@ -86,9 +86,9 @@ fn seek_arms_bounded_refresh_without_corrupting_the_scrub_drag() {
             "committing a scrub must arm the post-seek refresh"
         );
 
-        // Tests must not leave a real ticker thread behind.
+        // Tests must not leave frame ticks running.
         app.stop_video_ticker();
-        assert!(app.video.ticker_active.is_none());
+        assert!(!app.video.ticker_active);
     });
 }
 
@@ -103,7 +103,7 @@ fn expired_seek_refresh_clears_the_deadline_and_stops_the_ticker() {
         app.video.seek_refresh_until = Some(Instant::now() - Duration::from_millis(1));
         app.start_video_ticker();
         assert!(
-            app.video.ticker_active.is_some(),
+            app.video.ticker_active,
             "test premise: the ticker must be running before the tick"
         );
 
@@ -114,11 +114,113 @@ fn expired_seek_refresh_clears_the_deadline_and_stops_the_ticker() {
             "an expired refresh must clear the deadline"
         );
         assert!(
-            app.video.ticker_active.is_none(),
+            !app.video.ticker_active,
             "an expired refresh must stop the ticker"
         );
         assert!(!app.video.is_playing, "the paused state must be preserved");
     });
+}
+
+/// Frame ticks ride the presenting window's display frames: drawing arms
+/// the loop, each display frame runs one tick and schedules the next, and
+/// the loop ends itself once ticks are no longer needed.
+#[core::prelude::v1::test]
+fn frame_ticks_run_on_the_windows_display_frames() {
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = cx.add_window_view(|_window, cx| crate::LuminaApp::new(cx));
+    open_video_in_plain_app(&view, vcx, video_sample(), 30.0);
+    let draw = |vcx: &mut gpui::VisualTestContext| {
+        vcx.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        })
+    };
+    let window_id = vcx.update(|window, _| window.window_handle().window_id());
+
+    view.update(vcx, |app, _| {
+        app.video.is_playing = false;
+        app.video.seek_refresh_until = Some(Instant::now() + Duration::from_secs(60));
+        app.start_video_ticker();
+    });
+    vcx.run_until_parked();
+    draw(vcx);
+    view.update(vcx, |app, _| {
+        assert_eq!(
+            app.video.frame_loop_window,
+            Some(window_id),
+            "drawing the presenting window must arm the display-frame loop"
+        );
+    });
+
+    // Each display frame ticks and keeps the loop going.
+    vcx.update(|window, cx| window.simulate_next_frame(cx));
+    view.update(vcx, |app, _| {
+        assert!(app.video.ticker_active, "a live refresh keeps ticking");
+        assert_eq!(
+            app.video.frame_loop_window,
+            Some(window_id),
+            "a tick that still needs frames must schedule the next one"
+        );
+        // Expire the refresh: the next display-frame tick must stop.
+        app.video.seek_refresh_until = Some(Instant::now() - Duration::from_millis(1));
+    });
+    vcx.update(|window, cx| window.simulate_next_frame(cx));
+    view.update(vcx, |app, _| {
+        assert!(
+            app.video.seek_refresh_until.is_none(),
+            "the display-frame tick must run the refresh check"
+        );
+        assert!(!app.video.ticker_active, "an expired refresh stops ticks");
+        assert_eq!(
+            app.video.frame_loop_window, None,
+            "a stopped loop must not stay armed, or the next start never ticks"
+        );
+    });
+}
+
+/// Stop then restart with no display frame between (a hidden window gets
+/// none): the callback still pending carries the restarted loop, so the
+/// next display frame ticks at display rate again, and there is exactly one
+/// loop. Clearing the loop's window on stop would schedule a second
+/// callback, and both would tick every frame.
+#[core::prelude::v1::test]
+fn a_restart_without_a_display_frame_keeps_one_loop() {
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = cx.add_window_view(|_window, cx| crate::LuminaApp::new(cx));
+    open_video_in_plain_app(&view, vcx, video_sample(), 30.0);
+    let draw = |vcx: &mut gpui::VisualTestContext| {
+        vcx.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        })
+    };
+    let refresh = || Some(Instant::now() + Duration::from_secs(60));
+    view.update(vcx, |app, _| {
+        app.video.is_playing = false;
+        app.video.seek_refresh_until = refresh();
+        app.start_video_ticker();
+    });
+    vcx.run_until_parked();
+    draw(vcx);
+
+    view.update(vcx, |app, _| {
+        app.stop_video_ticker();
+        app.video.seek_refresh_until = refresh();
+        app.start_video_ticker();
+    });
+    vcx.run_until_parked();
+    draw(vcx);
+    let ran = vcx.update(|window, cx| window.simulate_next_frame(cx));
+    assert_eq!(ran, 1, "a restart must not add a second display-frame loop");
+    view.update(vcx, |app, _| {
+        assert!(
+            app.video.frame_loop_window.is_some(),
+            "the pending callback must carry the restarted loop on"
+        );
+    });
+    let ran = vcx.update(|window, cx| window.simulate_next_frame(cx));
+    assert_eq!(ran, 1, "the loop keeps ticking once per display frame");
+    view.update(vcx, |app, _| app.stop_video_ticker());
 }
 
 #[core::prelude::v1::test]
@@ -850,4 +952,38 @@ fn test_video_scrub_resets_on_viewer_close_and_media_change() {
         assert!(app.video.scrub_time.is_none());
     });
     cx.run_until_parked();
+}
+
+/// AVPlayer does not rewind a clip that played to its end: Play there
+/// reported playing with nothing moving. It starts over, as QuickTime does.
+#[cfg(target_os = "macos")]
+#[core::prelude::v1::test]
+fn play_at_the_end_starts_over() {
+    use crate::player::VideoPlayerBackend;
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = cx.add_window_view(|_window, cx| crate::LuminaApp::new(cx));
+    view.update(vcx, |app, cx| {
+        app.grid_state = None;
+        let video = fixture_video();
+        app.select_item_at(video.clone(), 1, cx);
+        app.open_viewer(video, cx);
+        assert!(
+            app.video.player.is_some() && app.video.duration > 0.0,
+            "test premise: the real player loads the fixture"
+        );
+        if app.video.is_looping {
+            app.toggle_video_loop(cx);
+        }
+        let duration = app.video.duration;
+        app.seek_video_to_time(duration);
+        app.toggle_video_play(cx);
+        let position = app.video.player.as_ref().unwrap().position();
+        assert!(
+            position < 0.5,
+            "Play at the end must start from the beginning, got {position} of {duration}"
+        );
+        assert!(app.video.is_playing, "Play at the end plays");
+        assert_eq!(app.video.playback_time, 0.0, "the playhead starts over too");
+        app.close_viewer(cx);
+    });
 }

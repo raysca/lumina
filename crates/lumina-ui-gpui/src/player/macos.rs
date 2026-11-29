@@ -21,6 +21,7 @@ extern "C" {
     fn lumina_player_pause(player: *mut c_void);
     fn lumina_player_is_playing(player: *mut c_void) -> c_int;
     fn lumina_player_seek(player: *mut c_void, seconds: f64);
+    fn lumina_player_seek_chasing(player: *mut c_void, seconds: f64);
     fn lumina_player_step(player: *mut c_void, frames: i32);
     fn lumina_player_get_position(player: *mut c_void) -> f64;
     fn lumina_player_set_rate(player: *mut c_void, rate: f32);
@@ -96,6 +97,10 @@ pub struct AvFoundationPlayer {
     /// tests set or read this instead.
     #[cfg(test)]
     pub test_selected_audio: Option<usize>,
+    /// Test-only playback error, posted by `post_test_error`: in-process
+    /// tests never run the main run loop AVFoundation reports errors on.
+    #[cfg(test)]
+    test_error: std::cell::Cell<bool>,
 }
 
 unsafe impl Send for AvFoundationPlayer {}
@@ -109,7 +114,15 @@ impl AvFoundationPlayer {
             cached_height: 0,
             #[cfg(test)]
             test_selected_audio: None,
+            #[cfg(test)]
+            test_error: std::cell::Cell::new(false),
         }
+    }
+
+    /// Makes the next `take_playback_error` report a decode failure.
+    #[cfg(test)]
+    pub(crate) fn post_test_error(&self) {
+        self.test_error.set(true);
     }
 }
 
@@ -187,6 +200,10 @@ impl VideoPlayerBackend for AvFoundationPlayer {
 
     fn seek(&mut self, seconds: f64) {
         unsafe { lumina_player_seek(self.handle, seconds) };
+    }
+
+    fn seek_scrub(&mut self, seconds: f64) {
+        unsafe { lumina_player_seek_chasing(self.handle, seconds) };
     }
 
     fn step_frames(&mut self, frames: i32) {
@@ -284,6 +301,10 @@ impl VideoPlayerBackend for AvFoundationPlayer {
     }
 
     fn take_playback_error(&mut self) -> Option<String> {
+        #[cfg(test)]
+        if self.test_error.take() {
+            return Some(PLAYBACK_FAILED_MESSAGE.to_string());
+        }
         let raw = unsafe { lumina_player_take_error(self.handle) };
         if raw.is_null() {
             return None;

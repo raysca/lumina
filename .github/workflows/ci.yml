@@ -212,3 +212,44 @@ jobs:
       - name: Dependency advisory report (non-blocking)
         continue-on-error: true
         run: cargo audit
+
+  # The release pipeline is bash, and a bug in it fails a release. Lint it and
+  # run its tests here so they do not need a Mac: version bump/tag rules and the
+  # release gates run against fixtures with a stubbed gh and git.
+  release-scripts:
+    name: release scripts (shellcheck + tests)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install shellcheck and jq
+        run: sudo apt-get update && sudo apt-get install -y shellcheck jq
+
+      # Only the scripts this feature added or touched; the older packaging
+      # scripts stay out so their existing warnings do not block this job.
+      - name: shellcheck
+        run: |
+          shellcheck -S warning \
+            scripts/version.sh \
+            scripts/release_gates.sh \
+            scripts/publish_policy.sh \
+            scripts/record_gate.sh \
+            scripts/merge_gates.sh \
+            scripts/verify_macos_release.sh \
+            scripts/tests/version_test.sh \
+            scripts/tests/release_gates_test.sh \
+            scripts/tests/signing_test.sh \
+            scripts/tests/merge_gates_test.sh
+
+      - name: version script tests
+        run: ./scripts/tests/version_test.sh
+
+      - name: release gate tests
+        run: ./scripts/tests/release_gates_test.sh
+
+      - name: signing helper tests
+        run: ./scripts/tests/signing_test.sh
+
+      - name: merge and verdict tests
+        run: ./scripts/tests/merge_gates_test.sh

@@ -490,9 +490,7 @@ fn test_catalog_schema_version_integrity_and_backup() {
         SCHEMA_VERSION,
         "schema version must be stamped on open"
     );
-    catalog
-        .quick_check()
-        .expect("fresh catalog should be healthy");
+    Catalog::check_file(&db_path).expect("fresh catalog should be healthy");
 
     let item = sample_media_item(
         "/photos/hardening/one.jpg",
@@ -503,18 +501,76 @@ fn test_catalog_schema_version_integrity_and_backup() {
     );
     catalog.insert_or_update_batch(&[item]).unwrap();
 
-    let backup = catalog
-        .daily_backup()
+    let backup = Catalog::back_up_file(&db_path)
         .expect("backup should succeed")
         .expect("first backup should be created");
     assert!(backup.exists());
     assert!(backup.metadata().unwrap().len() > 0);
     assert!(
-        catalog.daily_backup().unwrap().is_none(),
+        Catalog::back_up_file(&db_path).unwrap().is_none(),
         "an up-to-date backup must not be rewritten"
     );
 
     drop(catalog);
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+}
+
+/// The backup is the last healthy catalog as it was before this build touched
+/// it: taken before migrations, so a migration that damages data can still be
+/// undone from it.
+#[test]
+fn backup_is_taken_before_migrations() {
+    let tmp_dir = unique_temp_dir("backup_before_migrate");
+    let db_path = tmp_dir.join("catalog.db");
+    let library = tmp_dir.join("library");
+    std::fs::create_dir_all(&library).unwrap();
+    {
+        let catalog = Catalog::open(&db_path).expect("open catalog");
+        drop(catalog);
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        conn.pragma_update(None, "user_version", 26).unwrap();
+    }
+
+    let (engine, _rx) =
+        LuminaEngine::open_with_paths(library, db_path.clone(), Some(tmp_dir.join("cache")))
+            .expect("engine opens and migrates");
+    drop(engine);
+
+    let backup = rusqlite::Connection::open(format!("{}.bak", db_path.display())).unwrap();
+    let version: i64 = backup
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .unwrap();
+    assert_eq!(
+        version, 26,
+        "the backup must hold the catalog from before migrations, not after"
+    );
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+}
+
+/// A catalog that fails its integrity check is never copied over the last
+/// good backup.
+#[test]
+fn a_damaged_catalog_does_not_replace_the_backup() {
+    let tmp_dir = unique_temp_dir("backup_damaged");
+    let db_path = tmp_dir.join("catalog.db");
+    let backup_path = tmp_dir.join("catalog.db.bak");
+    std::fs::write(&db_path, b"not a sqlite database").unwrap();
+    std::fs::write(&backup_path, b"last good backup").unwrap();
+
+    assert!(
+        Catalog::check_file(&db_path).is_err(),
+        "a damaged catalog must fail the check"
+    );
+    assert!(
+        LuminaEngine::open_with_paths(tmp_dir.clone(), db_path, Some(tmp_dir.join("cache")))
+            .is_err(),
+        "a catalog that is not a database cannot open"
+    );
+    assert_eq!(
+        std::fs::read(&backup_path).unwrap(),
+        b"last good backup",
+        "the last good backup must survive a damaged catalog"
+    );
     let _ = std::fs::remove_dir_all(&tmp_dir);
 }
 

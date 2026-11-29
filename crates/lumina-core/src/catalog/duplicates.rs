@@ -106,7 +106,7 @@ impl Catalog {
 
     /// Total number of duplicate items (across all groups with >= 2 items).
     pub fn query_duplicate_items_count(&self) -> Result<usize> {
-        let conn = self.conn.lock();
+        let conn = self.conn.read();
         let mut stmt = conn.prepare_cached(
             r#"
             SELECT COUNT(*)
