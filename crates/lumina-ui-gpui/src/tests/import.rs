@@ -1,6 +1,5 @@
-//! UI automation for import by copy: the dialog, its keys, ⇧⌘I, and the
-//! library switch. (`ExternalPaths` cannot be built in tests, so the drop
-//! handler's one call, `begin_import`, is driven directly.)
+//! UI automation for import by copy: Finder drag-and-drop, the dialog,
+//! its keys, ⇧⌘I, and the library switch.
 
 use super::helpers::{
     app_with_library, click, click_point, focus_app, keystrokes, render_ui, seed_library,
@@ -695,5 +694,325 @@ fn a_later_error_keeps_the_import_failure_line() {
         "a dismissed import failure does not come back with the next error"
     );
 
+    drop(view);
+}
+
+#[core::prelude::v1::test]
+fn external_file_drop_works_after_keyboard_navigation() {
+    use gpui::{point, px, ExternalPaths, FileDropEvent, InputEvent as _};
+
+    let (library, engine) = seed_library("import_drop_kbd", 1);
+    let source = source_folder("drop_kbd", 2);
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, engine);
+    focus_app(vcx, &view);
+    render_ui(vcx);
+
+    // Keyboard navigation sets GPUI's InputModality::Keyboard, which must not
+    // suppress Finder drag-over or drop events.
+    keystrokes(vcx, "right");
+    let drop_pos = point(px(200.0), px(200.0));
+    let paths = ExternalPaths([source.clone()].into_iter().collect());
+
+    vcx.update(|window, cx| {
+        window.dispatch_event(
+            FileDropEvent::Entered {
+                position: drop_pos,
+                paths: paths.clone(),
+            }
+            .to_platform_input(),
+            cx,
+        );
+    });
+    render_ui(vcx);
+    assert!(
+        vcx.debug_bounds("import-drop-target-pill").is_some(),
+        "drag-over overlay must appear even when the last input was keyboard"
+    );
+
+    vcx.update(|window, cx| {
+        window.dispatch_event(FileDropEvent::Exited.to_platform_input(), cx);
+    });
+    render_ui(vcx);
+    assert!(
+        vcx.debug_bounds("import-drop-target-pill").is_none(),
+        "exiting a drag hides the drop overlay"
+    );
+
+    vcx.update(|window, cx| {
+        window.dispatch_event(
+            FileDropEvent::Entered {
+                position: drop_pos,
+                paths,
+            }
+            .to_platform_input(),
+            cx,
+        );
+        window.dispatch_event(
+            FileDropEvent::Submit { position: drop_pos }.to_platform_input(),
+            cx,
+        );
+    });
+    vcx.run_until_parked();
+    render_ui(vcx);
+
+    view.update(vcx, |app, _| {
+        assert!(
+            matches!(app.import.dialog, Some(ImportDialog::Ready(ref plan)) if plan.files.len() == 2),
+            "dropping after keyboard navigation must open the import dialog with both files"
+        );
+    });
+
+    keystrokes(vcx, "enter");
+    vcx.run_until_parked();
+    view.update(vcx, |app, _| {
+        assert_eq!(
+            app.total_library_count, 3,
+            "both dropped files are catalogued"
+        );
+    });
+    assert_eq!(imported_files(&library), 2);
+
+    drop(view);
+}
+
+#[core::prelude::v1::test]
+fn drop_target_is_hidden_when_import_is_busy_or_blocked() {
+    use gpui::{point, px, ExternalPaths, FileDropEvent, InputEvent as _};
+
+    let (library, engine) = seed_library("import_drop_blocked", 1);
+    let source = source_folder("drop_blocked", 1);
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, engine);
+    render_ui(vcx);
+
+    // 1. Open import dialog already active -> drop target must not show on top of it.
+    view.update(vcx, |app, cx| app.begin_import(vec![source.clone()], cx));
+    render_ui(vcx);
+    let drop_pos = point(px(200.0), px(200.0));
+    let paths = ExternalPaths([source.clone()].into_iter().collect());
+    vcx.update(|window, cx| {
+        window.dispatch_event(
+            FileDropEvent::Entered {
+                position: drop_pos,
+                paths: paths.clone(),
+            }
+            .to_platform_input(),
+            cx,
+        );
+    });
+    render_ui(vcx);
+    assert!(
+        vcx.debug_bounds("import-drop-target-pill").is_none(),
+        "drop overlay must not appear over an already-open import dialog"
+    );
+    vcx.update(|window, cx| {
+        window.dispatch_event(FileDropEvent::Exited.to_platform_input(), cx);
+    });
+    view.update(vcx, |app, cx| app.cancel_import_dialog(cx));
+    render_ui(vcx);
+
+    // 2. Remove-library confirmation modal open -> drop must be blocked.
+    view.update(vcx, |app, cx| {
+        app.prompt_delete_library(library.clone(), cx)
+    });
+    render_ui(vcx);
+    vcx.update(|window, cx| {
+        window.dispatch_event(
+            FileDropEvent::Entered {
+                position: drop_pos,
+                paths: paths.clone(),
+            }
+            .to_platform_input(),
+            cx,
+        );
+        window.dispatch_event(
+            FileDropEvent::Submit { position: drop_pos }.to_platform_input(),
+            cx,
+        );
+    });
+    render_ui(vcx);
+    view.update(vcx, |app, _| {
+        assert!(
+            app.import.dialog.is_none(),
+            "import dialog must not open behind the remove-library modal"
+        );
+    });
+    view.update(vcx, |app, cx| app.cancel_delete_library(cx));
+    render_ui(vcx);
+
+    // 3. Running copy -> drop target stays hidden.
+    view.update(vcx, |app, _| app.import.pretend_running(1, 2));
+    render_ui(vcx);
+    vcx.update(|window, cx| {
+        window.dispatch_event(
+            FileDropEvent::Entered {
+                position: drop_pos,
+                paths,
+            }
+            .to_platform_input(),
+            cx,
+        );
+    });
+    render_ui(vcx);
+    assert!(
+        vcx.debug_bounds("import-drop-target-pill").is_none(),
+        "drop overlay must not show while an import is already copying"
+    );
+
+    drop(view);
+}
+
+/// Dispatches one Finder drag event at the window, as the platform does.
+fn finder(vcx: &mut gpui::VisualTestContext, event: gpui::FileDropEvent) {
+    use gpui::InputEvent as _;
+    vcx.update(|window, cx| window.dispatch_event(event.to_platform_input(), cx));
+    render_ui(vcx);
+}
+
+fn drop_overlay_shown(vcx: &mut gpui::VisualTestContext) -> bool {
+    vcx.debug_bounds("import-drop-target-pill").is_some()
+}
+
+/// The overlay follows a Finder drag as it enters, moves, leaves the window
+/// and comes back, and a drop outside the window imports nothing.
+#[core::prelude::v1::test]
+fn finder_drag_overlay_follows_the_pointer_in_and_out_of_the_window() {
+    use gpui::{point, px, ExternalPaths, FileDropEvent};
+
+    let (library, engine) = seed_library("import_drop_moves", 1);
+    let source = source_folder("drop_moves", 1);
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, engine);
+    render_ui(vcx);
+    let inside = point(px(200.0), px(200.0));
+    let outside = point(px(-40.0), px(200.0));
+    let paths = ExternalPaths([source.clone()].into_iter().collect());
+
+    finder(
+        vcx,
+        FileDropEvent::Entered {
+            position: inside,
+            paths,
+        },
+    );
+    assert!(drop_overlay_shown(vcx), "entering shows the overlay");
+    finder(
+        vcx,
+        FileDropEvent::Pending {
+            position: point(px(420.0), px(300.0)),
+        },
+    );
+    assert!(drop_overlay_shown(vcx), "moving inside keeps the overlay");
+
+    finder(vcx, FileDropEvent::Pending { position: outside });
+    assert!(
+        !drop_overlay_shown(vcx),
+        "the pointer outside the window hides it"
+    );
+    view.update(vcx, |app, _| {
+        assert!(
+            app.import.drop_paths.is_none(),
+            "and forgets the dragged paths"
+        )
+    });
+    finder(vcx, FileDropEvent::Pending { position: inside });
+    assert!(drop_overlay_shown(vcx), "coming back shows it again");
+
+    finder(vcx, FileDropEvent::Pending { position: outside });
+    finder(vcx, FileDropEvent::Submit { position: outside });
+    vcx.run_until_parked();
+    view.update(vcx, |app, _| {
+        assert!(
+            app.import.dialog.is_none(),
+            "a drop outside the window must not start an import"
+        )
+    });
+    finder(vcx, FileDropEvent::Ended);
+    assert!(!drop_overlay_shown(vcx));
+    assert_eq!(imported_files(&library), 0, "nothing was copied");
+    drop(view);
+}
+
+/// A drag cancelled in Finder (Esc, or dropped back where it came from)
+/// ends with no drop: the overlay goes, nothing imports, and the next drag
+/// works. A stale drop after the drag left imports nothing either.
+#[core::prelude::v1::test]
+fn a_cancelled_finder_drag_imports_nothing_and_the_next_one_works() {
+    use gpui::{point, px, ExternalPaths, FileDropEvent};
+
+    let (library, engine) = seed_library("import_drop_cancel", 1);
+    let source = source_folder("drop_cancel", 2);
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, engine);
+    render_ui(vcx);
+    let pos = point(px(200.0), px(200.0));
+    let paths = ExternalPaths([source.clone()].into_iter().collect());
+
+    // Cancelled while over the window: the platform ends the session.
+    finder(
+        vcx,
+        FileDropEvent::Entered {
+            position: pos,
+            paths: paths.clone(),
+        },
+    );
+    assert!(drop_overlay_shown(vcx));
+    finder(vcx, FileDropEvent::Ended);
+    assert!(
+        !drop_overlay_shown(vcx),
+        "a cancelled drag hides the overlay"
+    );
+    view.update(vcx, |app, _| {
+        assert!(app.import.drop_paths.is_none(), "and forgets its paths");
+        assert!(app.import.dialog.is_none(), "and imports nothing");
+    });
+
+    // Left the window, then a drop event arrives anyway.
+    finder(
+        vcx,
+        FileDropEvent::Entered {
+            position: pos,
+            paths: paths.clone(),
+        },
+    );
+    finder(vcx, FileDropEvent::Exited);
+    finder(vcx, FileDropEvent::Submit { position: pos });
+    vcx.run_until_parked();
+    view.update(vcx, |app, _| {
+        assert!(
+            app.import.dialog.is_none(),
+            "a drop after the drag left the window must not import"
+        )
+    });
+    finder(vcx, FileDropEvent::Ended);
+
+    // The next drag still imports.
+    finder(
+        vcx,
+        FileDropEvent::Entered {
+            position: pos,
+            paths,
+        },
+    );
+    assert!(
+        drop_overlay_shown(vcx),
+        "a new drag shows the overlay again"
+    );
+    finder(vcx, FileDropEvent::Submit { position: pos });
+    vcx.run_until_parked();
+    render_ui(vcx);
+    view.update(vcx, |app, _| {
+        assert!(
+            matches!(app.import.dialog, Some(ImportDialog::Ready(ref plan)) if plan.files.len() == 2),
+            "the drag after a cancelled one imports both files"
+        );
+        assert!(app.import.drop_paths.is_none(), "a drop clears the dragged paths");
+    });
+    assert!(
+        !drop_overlay_shown(vcx),
+        "the overlay is gone after the drop"
+    );
+    assert_eq!(imported_files(&library), 0, "nothing copies before ↵");
     drop(view);
 }

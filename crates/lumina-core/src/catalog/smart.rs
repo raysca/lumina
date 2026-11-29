@@ -3,7 +3,10 @@ use rusqlite::{params, OptionalExtension};
 
 use super::Catalog;
 use crate::now_ms;
-use crate::smart_albums::{MatchMode, SmartAlbum, SmartAlbumRule, SystemAlbum};
+use crate::smart_albums::{
+    decode_stored_rules, encode_stored_rules, DraftPreviewRequest, DraftPreviewResult, MatchMode,
+    SmartAlbum, SmartAlbumGroup, SmartAlbumRule, SystemAlbum,
+};
 use crate::text::{clean_text, MAX_NAME_CHARS};
 use crate::{MediaItem, SortSpec};
 
@@ -48,7 +51,7 @@ impl Catalog {
     /// again by id).
     pub fn restore_smart_album(&self, album: &SmartAlbum) -> Result<()> {
         let conn = self.conn.lock();
-        let rules_json = serde_json::to_string(&album.rules)?;
+        let rules_json = encode_stored_rules(&album.rules, album.sub_group.as_ref())?;
         let match_str = match album.match_mode {
             MatchMode::All => "all",
             MatchMode::Any => "any",
@@ -70,6 +73,9 @@ impl Catalog {
     }
 
     /// Creates and persists a user-defined Smart Album.
+    ///
+    /// Shorthand for [`Self::create_smart_album_with_group`] with no
+    /// sub-group: it delegates, so both share one storage path.
     pub fn create_smart_album(
         &self,
         title: &str,
@@ -77,9 +83,21 @@ impl Catalog {
         match_mode: MatchMode,
         rules: &[SmartAlbumRule],
     ) -> Result<SmartAlbum> {
+        self.create_smart_album_with_group(title, icon_name, match_mode, rules, None)
+    }
+
+    /// Creates and persists a Smart Album with an optional nested sub-group.
+    pub fn create_smart_album_with_group(
+        &self,
+        title: &str,
+        icon_name: &str,
+        match_mode: MatchMode,
+        rules: &[SmartAlbumRule],
+        sub_group: Option<&SmartAlbumGroup>,
+    ) -> Result<SmartAlbum> {
         let title = clean_text(title, MAX_NAME_CHARS);
         let conn = self.conn.lock();
-        let rules_json = serde_json::to_string(rules)?;
+        let rules_json = encode_stored_rules(rules, sub_group)?;
         let match_str = match match_mode {
             MatchMode::All => "all",
             MatchMode::Any => "any",
@@ -102,6 +120,7 @@ impl Catalog {
             icon_name: icon_name.to_string(),
             match_mode,
             rules: rules.to_vec(),
+            sub_group: sub_group.cloned(),
             created_at_epoch_ms: now_ms,
             pinned: false,
         })
@@ -134,7 +153,7 @@ impl Catalog {
                 } else {
                     MatchMode::All
                 };
-                let rules = decode_rules(id, &rules_json);
+                let (rules, sub_group) = decode_rules(id, &rules_json);
 
                 Ok(SmartAlbum {
                     id,
@@ -142,6 +161,7 @@ impl Catalog {
                     icon_name,
                     match_mode,
                     rules,
+                    sub_group,
                     created_at_epoch_ms: created_at,
                     pinned: pinned != 0,
                 })
@@ -175,7 +195,7 @@ impl Catalog {
             } else {
                 MatchMode::All
             };
-            let rules = decode_rules(id, &rules_json);
+            let (rules, sub_group) = decode_rules(id, &rules_json);
 
             Ok(SmartAlbum {
                 id,
@@ -183,6 +203,7 @@ impl Catalog {
                 icon_name,
                 match_mode,
                 rules,
+                sub_group,
                 created_at_epoch_ms: created_at,
                 pinned: pinned != 0,
             })
@@ -191,6 +212,8 @@ impl Catalog {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Shorthand for [`Self::update_smart_album_with_group`] with no
+    /// sub-group: it delegates, so both share one storage path.
     pub fn update_smart_album(
         &self,
         id: i64,
@@ -199,9 +222,21 @@ impl Catalog {
         match_mode: MatchMode,
         rules: &[SmartAlbumRule],
     ) -> Result<bool> {
+        self.update_smart_album_with_group(id, title, icon_name, match_mode, rules, None)
+    }
+
+    pub fn update_smart_album_with_group(
+        &self,
+        id: i64,
+        title: &str,
+        icon_name: &str,
+        match_mode: MatchMode,
+        rules: &[SmartAlbumRule],
+        sub_group: Option<&SmartAlbumGroup>,
+    ) -> Result<bool> {
         let title = clean_text(title, MAX_NAME_CHARS);
         let conn = self.conn.lock();
-        let rules_json = serde_json::to_string(rules)?;
+        let rules_json = encode_stored_rules(rules, sub_group)?;
         let match_str = match match_mode {
             MatchMode::All => "all",
             MatchMode::Any => "any",
@@ -263,6 +298,91 @@ impl Catalog {
         Ok(count as usize)
     }
 
+    /// Evaluates a builder draft in a single read pass: total match count,
+    /// preview items, and standalone hit counts for each valid rule/sub-group.
+    pub fn preview_smart_album_draft(&self, req: &DraftPreviewRequest) -> DraftPreviewResult {
+        let conn = self.conn.read();
+        let count_album = |album: &SmartAlbum| -> Result<usize> {
+            let (sql, params) = album.synthesize_count_query()?;
+            let count: i64 =
+                conn.query_row(&sql, rusqlite::params_from_iter(params.iter()), |row| {
+                    row.get(0)
+                })?;
+            Ok(count as usize)
+        };
+        let count_single = |rule: &Option<SmartAlbumRule>| -> Option<usize> {
+            let rule = rule.as_ref()?;
+            let single = SmartAlbum::new(
+                String::new(),
+                String::new(),
+                MatchMode::All,
+                vec![rule.clone()],
+            );
+            count_album(&single).ok()
+        };
+
+        let rule_counts: Vec<Option<usize>> = req.rules.iter().map(count_single).collect();
+        let (sub_group_count, sub_group_rule_counts, valid_group) = match &req.sub_group {
+            Some((mode, group_rules)) => {
+                let per_rule: Vec<Option<usize>> = group_rules.iter().map(count_single).collect();
+                let valid: Option<Vec<SmartAlbumRule>> = group_rules.iter().cloned().collect();
+                let group = valid.map(|rules| SmartAlbumGroup {
+                    match_mode: *mode,
+                    rules,
+                });
+                let g_count = group.as_ref().and_then(|g| {
+                    let g_album = SmartAlbum::new(
+                        String::new(),
+                        String::new(),
+                        g.match_mode,
+                        g.rules.clone(),
+                    );
+                    count_album(&g_album).ok()
+                });
+                (g_count, per_rule, Some(group))
+            }
+            None => (None, Vec::new(), None),
+        };
+
+        let top_valid: Option<Vec<SmartAlbumRule>> = req.rules.iter().cloned().collect();
+        let group_ready = match valid_group {
+            None => Some(None),
+            Some(Some(g)) => Some(Some(g)),
+            Some(None) => None,
+        };
+        let (total, items) = match (top_valid, group_ready) {
+            (Some(rules), Some(group)) => {
+                let album = SmartAlbum::new(String::new(), String::new(), req.match_mode, rules)
+                    .with_sub_group(group);
+                match count_album(&album) {
+                    Ok(count) => {
+                        let items = album
+                            .synthesize_query_sorted(req.limit, 0, SortSpec::default())
+                            .and_then(|(sql, params)| {
+                                let mut stmt = conn.prepare_cached(&sql)?;
+                                Self::map_query_rows(
+                                    &mut stmt,
+                                    rusqlite::params_from_iter(params.iter()),
+                                )
+                            })
+                            .unwrap_or_default();
+                        (Ok(count), items)
+                    }
+                    Err(err) => (Err(err), Vec::new()),
+                }
+            }
+            _ => (Err(anyhow::anyhow!("invalid conditions")), Vec::new()),
+        };
+
+        DraftPreviewResult {
+            total,
+            items,
+            rule_counts,
+            sub_group_count,
+            sub_group_rule_counts,
+        }
+    }
+
     /// Every camera in the library as stored `(make, model)`, "" for a
     /// missing part, for the smart album "Camera is" list. Spellings are
     /// kept apart ("Canon" / "canon"): the builder groups them under one
@@ -292,10 +412,10 @@ const DISTINCT_CAMERAS_SQL: &str = "SELECT DISTINCT make, model FROM media_items
 /// Decodes a stored album's rules. An unreadable `rules_json` (say, from a
 /// newer build) still yields no rules, as before, but is logged instead of
 /// passing silently.
-fn decode_rules(album_id: i64, rules_json: &str) -> Vec<SmartAlbumRule> {
-    serde_json::from_str(rules_json).unwrap_or_else(|err| {
+fn decode_rules(album_id: i64, rules_json: &str) -> (Vec<SmartAlbumRule>, Option<SmartAlbumGroup>) {
+    decode_stored_rules(rules_json).unwrap_or_else(|err| {
         log::warn!("smart album {album_id}: rules could not be read, so it has no rules: {err}");
-        Vec::new()
+        (Vec::new(), None)
     })
 }
 

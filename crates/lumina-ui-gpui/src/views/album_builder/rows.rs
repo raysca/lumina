@@ -1,22 +1,79 @@
-//! Condition rows and the shared picker / text field / popup controls.
+//! Condition rows, nested sub-group container, per-rule hit badges, and
+//! shared picker / text field / popup controls.
 
-use crate::app::text_input::FieldEditor;
+use crate::app::text_input::{FieldEditor, TextTarget};
 use gpui::prelude::FluentBuilder;
 use gpui::*;
+use lumina_core::RuleField;
 
 use crate::app::smart_draft::{
-    field_icon, field_label, operator_label, rating_value_label, DraftFocus, DraftRow, ValueKind,
+    field_icon, field_label, match_label, operator_label, rating_value_label, DraftFocus,
+    DraftGroup, DraftRow, ValueKind,
 };
-use crate::app::text_input::TextTarget;
 use crate::i18n::{plural, t, t_with};
 use crate::icons::{render_icon, Icon};
 use crate::theme;
 use crate::views::page_header::text_marker;
 use crate::LuminaApp;
-use lumina_core::RuleField;
 
-/// Border for a control: the neutral focus ring when focused. Invalid values outline their
-/// whole row instead (see `render_row`).
+/// Whether a rendered row belongs to the top-level list or the nested sub-group.
+#[derive(Clone, Copy)]
+enum RowScope {
+    Top(usize),
+    Group(usize),
+}
+
+impl RowScope {
+    fn field_focus(self) -> DraftFocus {
+        match self {
+            Self::Top(i) => DraftFocus::Field(i),
+            Self::Group(i) => DraftFocus::GroupField(i),
+        }
+    }
+
+    fn op_focus(self) -> DraftFocus {
+        match self {
+            Self::Top(i) => DraftFocus::Operator(i),
+            Self::Group(i) => DraftFocus::GroupOperator(i),
+        }
+    }
+
+    fn value_focus(self) -> DraftFocus {
+        match self {
+            Self::Top(i) => DraftFocus::Value(i),
+            Self::Group(i) => DraftFocus::GroupValue(i),
+        }
+    }
+
+    fn unit_focus(self) -> DraftFocus {
+        match self {
+            Self::Top(i) => DraftFocus::Unit(i),
+            Self::Group(i) => DraftFocus::GroupUnit(i),
+        }
+    }
+
+    fn remove_focus(self) -> DraftFocus {
+        match self {
+            Self::Top(i) => DraftFocus::Remove(i),
+            Self::Group(i) => DraftFocus::GroupRowRemove(i),
+        }
+    }
+
+    fn prefix(self) -> &'static str {
+        match self {
+            Self::Top(_) => "album-rule",
+            Self::Group(_) => "album-group-rule",
+        }
+    }
+
+    fn index(self) -> usize {
+        match self {
+            Self::Top(i) | Self::Group(i) => i,
+        }
+    }
+}
+
+/// Border for a control: the neutral focus ring when focused.
 fn ring(focused: bool) -> Rgba {
     if focused {
         theme::focus_ring()
@@ -25,10 +82,6 @@ fn ring(focused: bool) -> Rgba {
     }
 }
 
-/// Text that fills its control and is cut with "…" only when it overflows.
-/// GPUI truncates by summing per-character widths, which can exceed the
-/// shaped width a content-sized box gets; without filling the control the
-/// last character (a label's last letter) was dropped.
 fn fill_and_truncate(text: Div) -> Div {
     text.flex_1().min_w_0().truncate()
 }
@@ -56,8 +109,7 @@ pub(super) fn picker(
         }))
 }
 
-/// A text field drawn from app state; while focused it draws `input`, the
-/// field input that takes the typing (app/text_input.rs).
+/// A text field drawn from app state; while focused it draws `input`.
 pub(super) fn text_field(
     selector: String,
     text: &str,
@@ -89,13 +141,24 @@ pub(super) fn render_popup(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> AnyE
         return Empty.into_any_element();
     };
     let options = app.draft_popup_options(popup.target);
-    let empty_line: SharedString = match popup.target {
-        DraftFocus::Value(i)
-            if app.album_draft.rows.get(i).map(DraftRow::kind) == Some(ValueKind::Camera) =>
-        {
-            t("smart_album.no_cameras").into()
+    let is_camera = match popup.target {
+        DraftFocus::Value(i) => {
+            app.album_draft.rows.get(i).map(DraftRow::kind) == Some(ValueKind::Camera)
         }
-        _ => t("smart_album.no_tags").into(),
+        DraftFocus::GroupValue(i) => {
+            app.album_draft
+                .sub_group
+                .as_ref()
+                .and_then(|g| g.rows.get(i))
+                .map(DraftRow::kind)
+                == Some(ValueKind::Camera)
+        }
+        _ => false,
+    };
+    let empty_line: SharedString = if is_camera {
+        t("smart_album.no_cameras").into()
+    } else {
+        t("smart_album.no_tags").into()
     };
     let empty = options.is_empty();
     theme::menu("album-builder-popup")
@@ -127,11 +190,11 @@ pub(super) fn render_popup(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> AnyE
         .into_any_element()
 }
 
-/// A condition row's control: 38 tall, bg-0, r9, Inter 13.
+/// A condition row's control: 36 tall, bg-0, Inter 13.
 fn row_control(control: Stateful<Div>) -> Stateful<Div> {
     control
-        .h(px(38.0))
-        .px(px(12.0))
+        .h(px(36.0))
+        .px(px(11.0))
         .rounded(theme::RADIUS_LG)
         .bg(theme::bg_0())
         .text_size(theme::TEXT_BODY)
@@ -149,7 +212,7 @@ pub(super) fn square_button(
     theme::control(ElementId::Name(selector.into()))
         .debug_selector(move || sel.clone())
         .flex_none()
-        .size(px(34.0))
+        .size(px(32.0))
         .rounded(theme::RADIUS_LG)
         .bg(theme::bg_1())
         .justify_center()
@@ -159,14 +222,49 @@ pub(super) fn square_button(
         .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| on_click(this, cx)))
 }
 
-/// Five stars, filled up to the value, then "4 stars & up". A click sets the
-/// rating; with the control focused ←/→ step it (app/keymap/modals.rs).
+/// Compact pill showing how many library items match this single condition/group.
+fn hits_badge(selector: String, count: Option<usize>) -> AnyElement {
+    let Some(n) = count else {
+        return Empty.into_any_element();
+    };
+    let label = plural("smart_album.hits", n);
+    let zero = n == 0;
+    div()
+        .debug_selector(move || selector.clone())
+        .flex_none()
+        .h(px(24.0))
+        .px(px(8.0))
+        .rounded_full()
+        .border_1()
+        .border_color(if zero {
+            theme::danger_outline()
+        } else {
+            theme::line()
+        })
+        .bg(if zero {
+            theme::danger_soft()
+        } else {
+            theme::bg_1()
+        })
+        .flex()
+        .items_center()
+        .font_family(theme::FONT_SANS)
+        .font_features(theme::tabular_figures())
+        .text_size(theme::TEXT_CAPTION)
+        .text_color(if zero { theme::danger() } else { theme::t2() })
+        .child(label)
+        .into_any_element()
+}
+
+/// Five stars, filled up to the value, then "4 stars & up".
 fn rating_stars(
-    i: usize,
+    scope: RowScope,
     row: &DraftRow,
     focused: bool,
     cx: &mut Context<LuminaApp>,
 ) -> Stateful<Div> {
+    let prefix = scope.prefix();
+    let i = scope.index();
     let value: i64 = row.text.parse().unwrap_or(0);
     let buttons = (1..=5i64).map(|n| {
         let (icon, color) = if n <= value {
@@ -174,20 +272,25 @@ fn rating_stars(
         } else {
             (Icon::Star, theme::t3())
         };
+        let star_id = format!("{prefix}-star-{i}-{n}");
+        let star_sel = star_id.clone();
         div()
-            .id(ElementId::Name(format!("album-rule-star-{i}-{n}").into()))
-            .debug_selector(move || format!("album-rule-star-{i}-{n}"))
+            .id(ElementId::Name(star_id.into()))
+            .debug_selector(move || star_sel.clone())
             .role(Role::Button)
             .aria_label(plural("smart_album.stars", n as usize))
             .cursor_pointer()
             .child(render_icon(icon, theme::ICON_SM, color))
             .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
-                // The value control's own click would only refocus it.
                 cx.stop_propagation();
-                this.set_draft_rating(i, n, cx);
+                match scope {
+                    RowScope::Top(idx) => this.set_draft_rating(idx, n, cx),
+                    RowScope::Group(idx) => this.set_group_draft_rating(idx, n, cx),
+                }
             }))
     });
-    let sel = format!("album-rule-value-{i}");
+    let sel = format!("{prefix}-value-{i}");
+    let value_focus = scope.value_focus();
     row_control(div().id(ElementId::Name(sel.clone().into())))
         .debug_selector(move || sel.clone())
         .flex_1()
@@ -200,37 +303,36 @@ fn rating_stars(
         .child(div().flex().flex_row().gap(px(4.0)).children(buttons))
         .child(
             div()
-                .debug_selector(move || format!("album-rule-stars-label-{i}"))
+                .debug_selector(move || format!("{prefix}-stars-label-{i}"))
                 .text_size(theme::TEXT_SMALL)
                 .text_color(theme::t2())
                 .child(rating_value_label(&row.operator, &row.text)),
         )
         .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
-            this.set_draft_focus(DraftFocus::Value(i), cx);
+            this.set_draft_focus(value_focus, cx);
         }))
 }
 
-/// "include any of": the chosen keywords as chips (× drops one, ⌫ the last),
-/// then "add keyword…"; a click opens the popup of tags not chosen yet.
-/// Chips wrap onto a second line instead of overflowing the row.
+/// "include any of": chosen keywords as chips, then "add keyword…".
 fn keyword_tokens(
-    i: usize,
+    scope: RowScope,
     row: &DraftRow,
     focused: bool,
     highlight: Option<usize>,
     cx: &mut Context<LuminaApp>,
 ) -> Stateful<Div> {
+    let prefix = scope.prefix();
+    let i = scope.index();
     let chips = row.list.iter().enumerate().map(|(n, tag)| {
         let remove_tag = tag.clone();
-        let chip_sel = format!("album-rule-token-{i}-{tag}");
-        let remove_sel = format!("album-rule-token-remove-{i}-{tag}");
+        let chip_sel = format!("{prefix}-token-{i}-{tag}");
+        let remove_sel = format!("{prefix}-token-remove-{i}-{tag}");
         div()
             .debug_selector(move || chip_sel.clone())
             .h(px(24.0))
             .px(px(7.0))
             .rounded(theme::RADIUS_MD)
             .bg(theme::accent_soft())
-            // The ←/→ highlight ⌫ removes; transparent keeps chips one size.
             .border_1()
             .border_color(if focused && highlight == Some(n) {
                 theme::accent()
@@ -253,19 +355,24 @@ fn keyword_tokens(
                     .cursor_pointer()
                     .child(render_icon(Icon::X, theme::ICON_XS, theme::accent()))
                     .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
-                        // The box behind it would open the popup.
                         cx.stop_propagation();
-                        this.remove_draft_token(i, &remove_tag, cx);
+                        match scope {
+                            RowScope::Top(idx) => this.remove_draft_token(idx, &remove_tag, cx),
+                            RowScope::Group(idx) => {
+                                this.remove_group_draft_token(idx, &remove_tag, cx)
+                            }
+                        }
                     })),
             )
     });
-    let sel = format!("album-rule-value-{i}");
+    let sel = format!("{prefix}-value-{i}");
+    let value_focus = scope.value_focus();
     div()
         .id(ElementId::Name(sel.clone().into()))
         .debug_selector(move || sel.clone())
         .flex_1()
-        .min_h(px(38.0))
-        .py(px(6.0))
+        .min_h(px(36.0))
+        .py(px(5.0))
         .px(px(8.0))
         .rounded(theme::RADIUS_LG)
         .bg(theme::bg_0())
@@ -285,7 +392,7 @@ fn keyword_tokens(
                 .child(t("smart_album.add_keyword")),
         )
         .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
-            this.toggle_draft_popup(DraftFocus::Value(i), cx);
+            this.toggle_draft_popup(value_focus, cx);
         }))
 }
 
@@ -295,32 +402,49 @@ pub(super) fn render_row(
     row: &DraftRow,
     cx: &mut Context<LuminaApp>,
 ) -> impl IntoElement {
+    let hit = app.album_draft.rule_counts.get(i).copied().flatten();
+    render_scoped_row(app, RowScope::Top(i), row, hit, cx)
+}
+
+fn render_scoped_row(
+    app: &LuminaApp,
+    scope: RowScope,
+    row: &DraftRow,
+    hit_count: Option<usize>,
+    cx: &mut Context<LuminaApp>,
+) -> impl IntoElement {
     let focus = app.album_draft.focus;
     let invalid = row.to_rule().is_none();
     let kind = row.kind();
+    let prefix = scope.prefix();
+    let i = scope.index();
+    let field_focus = scope.field_focus();
+    let op_focus = scope.op_focus();
+    let value_focus = scope.value_focus();
+    let unit_focus = scope.unit_focus();
+    let remove_focus = scope.remove_focus();
+
     let popup_here = app.album_draft.popup.is_some_and(|p| {
-        matches!(
-            p.target,
-            DraftFocus::Field(r) | DraftFocus::Operator(r) | DraftFocus::Value(r) | DraftFocus::Unit(r)
-                if r == i
-        )
+        p.target == field_focus
+            || p.target == op_focus
+            || p.target == value_focus
+            || p.target == unit_focus
     });
 
     let value: AnyElement = match kind {
         ValueKind::None => div().flex_1().into_any_element(),
         ValueKind::Choice(_) if row.field == RuleField::Rating => {
-            rating_stars(i, row, focus == DraftFocus::Value(i), cx).into_any_element()
+            rating_stars(scope, row, focus == value_focus, cx).into_any_element()
         }
         ValueKind::TagList => {
-            let focused = focus == DraftFocus::Value(i);
-            keyword_tokens(i, row, focused, app.album_draft.token, cx).into_any_element()
+            keyword_tokens(scope, row, focus == value_focus, app.album_draft.token, cx)
+                .into_any_element()
         }
         ValueKind::Choice(_) | ValueKind::Tags | ValueKind::Camera => {
             let label = match row.display_value() {
                 value if value.is_empty() => kind.placeholder().to_string(),
                 value => value,
             };
-            // Kind shows what it picks: "video" shows Video, anything else (photo, raw) Image.
             let icon = (row.field == RuleField::MediaType).then(|| {
                 if row.text == "video" {
                     Icon::Video
@@ -328,28 +452,31 @@ pub(super) fn render_row(
                     Icon::Image
                 }
             });
-            let marker = text_marker("album-rule-value", &label.clone().into());
+            let marker_name = match scope {
+                RowScope::Top(_) => "album-rule-value",
+                RowScope::Group(_) => "album-group-rule-value",
+            };
+            let marker = text_marker(marker_name, &label.clone().into());
             row_control(picker(
-                format!("album-rule-value-{i}"),
+                format!("{prefix}-value-{i}"),
                 icon,
                 label,
-                focus == DraftFocus::Value(i),
-                DraftFocus::Value(i),
+                focus == value_focus,
+                value_focus,
                 cx,
             ))
             .children(marker)
             .flex_1()
             .into_any_element()
         }
-        // A short centred number; the unit picker beside it fills the row.
         ValueKind::Period => row_control(text_field(
-            format!("album-rule-value-{i}"),
+            format!("{prefix}-value-{i}"),
             &row.text,
             kind.placeholder(),
-            focus == DraftFocus::Value(i),
+            focus == value_focus,
             app.field_input_for(TextTarget::AlbumDraft)
-                .filter(|_| focus == DraftFocus::Value(i)),
-            DraftFocus::Value(i),
+                .filter(|_| focus == value_focus),
+            value_focus,
             cx,
         ))
         .flex_none()
@@ -360,17 +487,26 @@ pub(super) fn render_row(
         .font_features(theme::tabular_figures())
         .into_any_element(),
         _ => row_control(text_field(
-            format!("album-rule-value-{i}"),
+            format!("{prefix}-value-{i}"),
             &row.text,
             kind.placeholder(),
-            focus == DraftFocus::Value(i),
+            focus == value_focus,
             app.field_input_for(TextTarget::AlbumDraft)
-                .filter(|_| focus == DraftFocus::Value(i)),
-            DraftFocus::Value(i),
+                .filter(|_| focus == value_focus),
+            value_focus,
             cx,
         ))
         .flex_1()
         .into_any_element(),
+    };
+
+    let field_w = match scope {
+        RowScope::Top(_) => px(190.0),
+        RowScope::Group(_) => px(176.0),
+    };
+    let op_w = match scope {
+        RowScope::Top(_) => px(136.0),
+        RowScope::Group(_) => px(130.0),
     };
 
     div()
@@ -380,15 +516,12 @@ pub(super) fn render_row(
         .gap_1()
         .child(
             div()
-                .debug_selector(move || format!("album-rule-row-{i}"))
+                .debug_selector(move || format!("{prefix}-row-{i}"))
                 .w_full()
                 .flex()
                 .flex_row()
                 .items_center()
-                .gap(px(12.0))
-                // The whole row is outlined while its value is invalid; the
-                // transparent border keeps valid rows the same size, and the
-                // negative margin keeps the outline out of the layout.
+                .gap(px(10.0))
                 .m(px(-4.0))
                 .p(px(3.0))
                 .rounded(theme::RADIUS_LG)
@@ -400,60 +533,182 @@ pub(super) fn render_row(
                 })
                 .child(
                     row_control(picker(
-                        format!("album-rule-field-{i}"),
+                        format!("{prefix}-field-{i}"),
                         Some(field_icon(&row.field)),
                         field_label(&row.field),
-                        focus == DraftFocus::Field(i),
-                        DraftFocus::Field(i),
+                        focus == field_focus,
+                        field_focus,
                         cx,
                     ))
                     .flex_none()
-                    .w(px(210.0))
+                    .w(field_w)
                     .font_weight(FontWeight::MEDIUM),
                 )
                 .child(
                     row_control(picker(
-                        format!("album-rule-op-{i}"),
+                        format!("{prefix}-op-{i}"),
                         None,
                         operator_label(&row.field, &row.operator),
-                        focus == DraftFocus::Operator(i),
-                        DraftFocus::Operator(i),
+                        focus == op_focus,
+                        op_focus,
                         cx,
                     ))
                     .flex_none()
-                    .w(px(140.0))
+                    .w(op_w)
                     .text_color(theme::t2()),
                 )
                 .child(value)
                 .when(kind == ValueKind::Period, |el| {
                     el.child(
                         row_control(picker(
-                            format!("album-rule-unit-{i}"),
+                            format!("{prefix}-unit-{i}"),
                             None,
                             row.unit.label(),
-                            focus == DraftFocus::Unit(i),
-                            DraftFocus::Unit(i),
+                            focus == unit_focus,
+                            unit_focus,
                             cx,
                         ))
                         .flex_1(),
                     )
                 })
-                .child(square_button(
-                    format!("album-rule-remove-{i}"),
-                    Icon::Minus,
-                    "Remove condition",
-                    focus == DraftFocus::Remove(i),
-                    move |this, cx| this.remove_draft_row(i, cx),
-                    cx,
+                .child(hits_badge(
+                    format!("{prefix}-count-{i}"),
+                    if invalid { None } else { hit_count },
                 ))
                 .child(square_button(
-                    format!("album-rule-add-{i}"),
-                    Icon::Plus,
-                    "Add condition",
-                    focus == DraftFocus::Add(i),
-                    move |this, cx| this.add_draft_row_after(i, cx),
+                    format!("{prefix}-remove-{i}"),
+                    Icon::Minus,
+                    "Remove condition",
+                    focus == remove_focus,
+                    move |this, cx| match scope {
+                        RowScope::Top(idx) => this.remove_draft_row(idx, cx),
+                        RowScope::Group(idx) => this.remove_draft_group_row(idx, cx),
+                    },
                     cx,
-                )),
+                ))
+                .when(matches!(scope, RowScope::Top(_)), |el| {
+                    el.child(square_button(
+                        format!("album-rule-add-{i}"),
+                        Icon::Plus,
+                        "Add condition",
+                        focus == DraftFocus::Add(i),
+                        move |this, cx| this.add_draft_row_after(i, cx),
+                        cx,
+                    ))
+                }),
         )
         .when(popup_here, |el| el.child(render_popup(app, cx)))
+}
+
+/// Indented nested sub-group container (limited to 1 sub-group).
+pub(super) fn render_sub_group(
+    app: &LuminaApp,
+    group: &DraftGroup,
+    cx: &mut Context<LuminaApp>,
+) -> impl IntoElement {
+    let draft = &app.album_draft;
+    let focus = draft.focus;
+    let popup_on_group_match = draft.popup.map(|p| p.target) == Some(DraftFocus::GroupMatch);
+    let row_bounds = draft.group_row_bounds.clone();
+    let row_count = group.rows.len();
+
+    div()
+        .debug_selector(|| "album-builder-sub-group".to_string())
+        // The rows are the last children; keyboard focus scrolls to them.
+        .on_children_prepainted(move |children, _, _| {
+            let first = children.len().saturating_sub(row_count);
+            *row_bounds.borrow_mut() = children[first..].to_vec();
+        })
+        .ml(px(14.0))
+        .p(px(12.0))
+        .rounded(theme::RADIUS_LG)
+        .bg(theme::bg_1())
+        .border_1()
+        .border_color(theme::line_2())
+        .border_l_2()
+        .flex()
+        .flex_col()
+        .gap(px(10.0))
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap(px(10.0))
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(8.0))
+                        .text_size(theme::TEXT_SMALL)
+                        .text_color(theme::t2())
+                        .child(
+                            div()
+                                .w(px(3.0))
+                                .h(px(14.0))
+                                .rounded_full()
+                                .bg(theme::accent()),
+                        )
+                        .child(t("smart_album.group_match_prefix"))
+                        .child(
+                            picker(
+                                "album-group-match".to_string(),
+                                None,
+                                match_label(group.match_mode),
+                                focus == DraftFocus::GroupMatch,
+                                DraftFocus::GroupMatch,
+                                cx,
+                            )
+                            .w(px(74.0))
+                            .h(px(26.0))
+                            .px(px(8.0))
+                            .rounded(theme::RADIUS_SM)
+                            .bg(theme::bg_0())
+                            .text_size(theme::TEXT_SMALL)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme::accent()),
+                        )
+                        .child(t("smart_album.group_match_suffix")),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(6.0))
+                        .child(hits_badge(
+                            "album-group-count".to_string(),
+                            draft.sub_group_count,
+                        ))
+                        .child(
+                            square_button(
+                                "album-group-add".to_string(),
+                                Icon::Plus,
+                                "Add condition to group",
+                                focus == DraftFocus::GroupAdd,
+                                |this, cx| this.add_draft_group_row(cx),
+                                cx,
+                            )
+                            .size(px(26.0)),
+                        )
+                        .child(
+                            square_button(
+                                "album-group-remove".to_string(),
+                                Icon::X,
+                                "Remove sub-group",
+                                focus == DraftFocus::GroupRemove,
+                                |this, cx| this.remove_draft_sub_group(cx),
+                                cx,
+                            )
+                            .size(px(26.0)),
+                        ),
+                ),
+        )
+        .when(popup_on_group_match, |el| el.child(render_popup(app, cx)))
+        .children(group.rows.iter().enumerate().map(|(i, row)| {
+            let hit = draft.sub_group_rule_counts.get(i).copied().flatten();
+            render_scoped_row(app, RowScope::Group(i), row, hit, cx)
+        }))
 }

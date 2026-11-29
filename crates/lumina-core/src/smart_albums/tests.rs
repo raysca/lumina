@@ -520,3 +520,160 @@ fn portable_json_refuses_oversized_input() {
         "the error says why: {err}"
     );
 }
+
+#[test]
+fn sub_group_sql_wraps_group_with_parentheses_and_combines_with_root() {
+    let fav = SmartAlbumRule {
+        field: RuleField::IsFavorite,
+        operator: RuleOperator::Equals,
+        value: RuleValue::Bool(true),
+    };
+    let tag_beach = SmartAlbumRule {
+        field: RuleField::Tag,
+        operator: RuleOperator::Contains,
+        value: RuleValue::Text("beach".into()),
+    };
+    let rating = SmartAlbumRule {
+        field: RuleField::Rating,
+        operator: RuleOperator::AtLeast,
+        value: RuleValue::Integer(4),
+    };
+    let album = SmartAlbum::new(
+        "Nested".into(),
+        "sparkles".into(),
+        MatchMode::All,
+        vec![fav],
+    )
+    .with_sub_group(Some(SmartAlbumGroup {
+        match_mode: MatchMode::Any,
+        rules: vec![tag_beach, rating],
+    }));
+
+    let (where_sql, params) = album.build_sql().expect("compiles");
+    assert!(
+        where_sql.contains(" AND (") && where_sql.contains(" OR "),
+        "nested ANY group sits parenthesized inside root ALL: {where_sql}"
+    );
+    assert_eq!(params.len(), 3);
+}
+
+#[test]
+fn stored_rules_round_trip_flat_and_with_group() {
+    let fav = rule_for(RuleField::IsFavorite);
+    let flat_json = encode_stored_rules(std::slice::from_ref(&fav), None).expect("encode flat");
+    assert!(
+        flat_json.trim_start().starts_with('['),
+        "flat albums keep a bare JSON array: {flat_json}"
+    );
+    assert_eq!(
+        decode_stored_rules(&flat_json).expect("decode flat"),
+        (vec![fav.clone()], None)
+    );
+
+    let group = SmartAlbumGroup {
+        match_mode: MatchMode::Any,
+        rules: vec![rule_for(RuleField::Rating)],
+    };
+    let grouped_json =
+        encode_stored_rules(std::slice::from_ref(&fav), Some(&group)).expect("encode group");
+    assert_eq!(
+        decode_stored_rules(&grouped_json).expect("decode group"),
+        (vec![fav], Some(group))
+    );
+}
+
+#[test]
+fn portable_json_round_trips_sub_group_and_omits_when_none() {
+    let flat = SmartAlbum::new(
+        "Flat".into(),
+        "sparkles".into(),
+        MatchMode::All,
+        vec![rule_for(RuleField::IsFavorite)],
+    );
+    let flat_json = to_portable_json(&flat).expect("export flat");
+    assert!(
+        !flat_json.contains("sub_group"),
+        "flat export omits sub_group for v1 compatibility"
+    );
+
+    let group = SmartAlbumGroup {
+        match_mode: MatchMode::Any,
+        rules: vec![rule_for(RuleField::Rating)],
+    };
+    let with_group = flat.with_sub_group(Some(group.clone()));
+    let json = to_portable_json(&with_group).expect("export grouped");
+    let imported = from_portable_json(&json).expect("import grouped");
+    assert_eq!(imported.sub_group, Some(group));
+}
+
+#[test]
+fn preview_smart_album_draft_computes_total_and_per_rule_counts() {
+    let catalog = crate::catalog::Catalog::open_in_memory().expect("catalog");
+    let mut item_a = crate::catalog::tests_support::video_item("/a.jpg");
+    item_a.is_favorite = true;
+    let mut item_b = crate::catalog::tests_support::video_item("/b.jpg");
+    item_b.is_favorite = true;
+    let mut item_c = crate::catalog::tests_support::video_item("/c.jpg");
+    item_c.is_favorite = false;
+    let inserted = catalog
+        .insert_or_update_batch(&[item_a, item_b, item_c])
+        .expect("seed");
+    catalog
+        .set_ratings(&[
+            (inserted[0].id, 5),
+            (inserted[1].id, 2),
+            (inserted[2].id, 5),
+        ])
+        .expect("set ratings");
+
+    let fav = SmartAlbumRule {
+        field: RuleField::IsFavorite,
+        operator: RuleOperator::Equals,
+        value: RuleValue::Bool(true),
+    };
+    let five_stars = SmartAlbumRule {
+        field: RuleField::Rating,
+        operator: RuleOperator::Equals,
+        value: RuleValue::Integer(5),
+    };
+    let zero_hits = SmartAlbumRule {
+        field: RuleField::Rating,
+        operator: RuleOperator::Equals,
+        value: RuleValue::Integer(1),
+    };
+
+    let result = catalog.preview_smart_album_draft(&DraftPreviewRequest {
+        match_mode: MatchMode::All,
+        rules: vec![Some(fav.clone()), None],
+        sub_group: Some((MatchMode::Any, vec![Some(five_stars), Some(zero_hits)])),
+        limit: 8,
+    });
+
+    assert!(
+        result.total.is_err(),
+        "an invalid top-level row keeps total invalid"
+    );
+    assert_eq!(
+        result.rule_counts,
+        vec![Some(2), None],
+        "valid sibling rules still report standalone hit counts"
+    );
+    assert_eq!(result.sub_group_rule_counts, vec![Some(2), Some(0)]);
+    assert_eq!(result.sub_group_count, Some(2));
+
+    let valid_result = catalog.preview_smart_album_draft(&DraftPreviewRequest {
+        match_mode: MatchMode::All,
+        rules: vec![Some(fav)],
+        sub_group: Some((
+            MatchMode::Any,
+            vec![Some(SmartAlbumRule {
+                field: RuleField::Rating,
+                operator: RuleOperator::Equals,
+                value: RuleValue::Integer(5),
+            })],
+        )),
+        limit: 8,
+    });
+    assert_eq!(valid_result.total.unwrap(), 1);
+    assert_eq!(valid_result.items.len(), 1);
+}

@@ -88,7 +88,7 @@ pub(super) fn render_user_smart_album_row(
     let edit_album = album.clone();
     theme::nav_item(
         format!("smart-album-row-{album_id}"),
-        Icon::Sparkles,
+        crate::app::smart_draft::smart_album_icon(&album.icon_name),
         &album.title,
         count,
         false,

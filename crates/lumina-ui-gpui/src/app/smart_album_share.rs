@@ -48,7 +48,15 @@ impl LuminaApp {
         );
         let Some(copy) = self.album_write(
             "smart_album.duplicate_failed",
-            |e| e.create_smart_album(&title, &album.icon_name, album.match_mode, &album.rules),
+            |e| {
+                e.create_smart_album_with_group(
+                    &title,
+                    &album.icon_name,
+                    album.match_mode,
+                    &album.rules,
+                    album.sub_group.as_ref(),
+                )
+            },
             cx,
         ) else {
             return;
@@ -204,7 +212,15 @@ impl LuminaApp {
         };
         let Some(album) = self.album_write(
             "smart_album.import_failed",
-            |e| e.create_smart_album(&title, &icon, portable.match_mode, &portable.rules),
+            |e| {
+                e.create_smart_album_with_group(
+                    &title,
+                    &icon,
+                    portable.match_mode,
+                    &portable.rules,
+                    portable.sub_group.as_ref(),
+                )
+            },
             cx,
         ) else {
             return;

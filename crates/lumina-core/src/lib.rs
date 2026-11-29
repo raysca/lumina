@@ -58,9 +58,9 @@ pub use geocoder::{GeoLocation, OfflineGeocoder};
 pub use scanner::{extract_video_duration, extract_video_size, Scanner};
 pub use search::StructuredQuery;
 pub use smart_albums::{
-    from_portable_json, parse_rule_date, split_date_range, to_portable_json, MatchMode,
-    PortableSmartAlbum, RuleField, RuleOperator, RuleValue, SmartAlbum, SmartAlbumRule,
-    SystemAlbum, MAX_PORTABLE_BYTES,
+    from_portable_json, parse_rule_date, split_date_range, to_portable_json, DraftPreviewRequest,
+    DraftPreviewResult, MatchMode, PortableSmartAlbum, RuleField, RuleOperator, RuleValue,
+    SmartAlbum, SmartAlbumGroup, SmartAlbumRule, SystemAlbum, MAX_PORTABLE_BYTES,
 };
 pub use sort::{SortDirection, SortField, SortSpec};
 pub use stacks::{Stack, StackKind};
@@ -466,6 +466,8 @@ impl LuminaEngine {
         })
     }
 
+    /// Shorthand for [`Self::create_smart_album_with_group`] with no
+    /// sub-group: it delegates, so both share one storage path.
     pub fn create_smart_album(
         &self,
         title: &str,
@@ -477,6 +479,20 @@ impl LuminaEngine {
             .create_smart_album(title, icon_name, match_mode, rules)
     }
 
+    pub fn create_smart_album_with_group(
+        &self,
+        title: &str,
+        icon_name: &str,
+        match_mode: MatchMode,
+        rules: &[SmartAlbumRule],
+        sub_group: Option<&SmartAlbumGroup>,
+    ) -> Result<SmartAlbum> {
+        self.catalog
+            .create_smart_album_with_group(title, icon_name, match_mode, rules, sub_group)
+    }
+
+    /// Shorthand for [`Self::update_smart_album_with_group`] with no
+    /// sub-group: it delegates, so both share one storage path.
     pub fn update_smart_album(
         &self,
         id: i64,
@@ -487,6 +503,19 @@ impl LuminaEngine {
     ) -> Result<bool> {
         self.catalog
             .update_smart_album(id, title, icon_name, match_mode, rules)
+    }
+
+    pub fn update_smart_album_with_group(
+        &self,
+        id: i64,
+        title: &str,
+        icon_name: &str,
+        match_mode: MatchMode,
+        rules: &[SmartAlbumRule],
+        sub_group: Option<&SmartAlbumGroup>,
+    ) -> Result<bool> {
+        self.catalog
+            .update_smart_album_with_group(id, title, icon_name, match_mode, rules, sub_group)
     }
 
     /// Restores a deleted smart album under its original id (undo).
@@ -633,6 +662,11 @@ impl LuminaEngine {
                 log::warn!("smart album {:?} cannot be counted: {err:#}", album.title);
                 0
             })
+    }
+
+    /// Evaluates a builder draft (total, preview slice, and per-rule hit counts).
+    pub fn preview_smart_album_draft(&self, req: &DraftPreviewRequest) -> DraftPreviewResult {
+        self.catalog.preview_smart_album_draft(req)
     }
 
     /// Every stored `(make, model)` pair, for the smart album "Camera is" list.

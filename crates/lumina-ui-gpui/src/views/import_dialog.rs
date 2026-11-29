@@ -297,35 +297,90 @@ pub fn progress_bar(id: &'static str, fraction: f32, width: f32) -> Div {
 
 /// A full-window target for files dragged in from Finder: invisible until a
 /// drag is over the window, then "Drop to import".
-pub fn render_drop_target(cx: &mut Context<LuminaApp>) -> impl IntoElement {
-    div()
-        .id("import-drop-target")
-        .absolute()
-        .inset_0()
-        .flex()
-        .justify_center()
-        .items_center()
-        .opacity(0.0)
-        .drag_over::<ExternalPaths>(|style, _, _, _| {
-            style
-                .opacity(1.0)
-                .bg(theme::modal_dim())
-                .border_2()
-                .border_color(theme::accent())
-        })
-        // ExternalPaths cannot be built in tests; this only forwards.
-        .on_drop(cx.listener(|this, paths: &ExternalPaths, _w, cx| {
-            this.begin_import(paths.paths().to_vec(), cx);
-        }))
-        .child(
-            div()
-                .px_4()
-                .py_2()
-                .rounded(theme::RADIUS_LG)
-                .bg(theme::bg_1())
-                .text_size(theme::TEXT_LARGE)
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(theme::t1())
-                .child("Drop to import"),
-        )
+///
+/// Uses `on_drag_move::<ExternalPaths>` and window mouse listeners instead of
+/// `Div::drag_over` / `Div::on_drop` because GPUI's `FileDropEvent` does not
+/// switch `last_input_modality` away from `Keyboard`, which would otherwise
+/// make `hitbox.is_hovered(window)` false whenever a key was pressed last.
+pub fn render_drop_target(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> impl IntoElement {
+    use gpui::prelude::FluentBuilder;
+
+    let active = app.import.drop_paths.is_some();
+    let entity = cx.entity().clone();
+    let listeners = canvas(
+        |_, _, _| (),
+        move |bounds, (), window, _cx| {
+            let entity_for_drop = entity.clone();
+            window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
+                if phase == DispatchPhase::Bubble
+                    && event.button == MouseButton::Left
+                    && cx.has_active_drag()
+                    && bounds.contains(&event.position)
+                {
+                    let paths = entity_for_drop.update(cx, |app, _cx| app.import.drop_paths.take());
+                    if let Some(paths) = paths {
+                        cx.stop_active_drag(window);
+                        cx.stop_propagation();
+                        entity_for_drop.update(cx, |app, cx| app.begin_import(paths, cx));
+                    }
+                }
+            });
+            window.on_mouse_event(move |event: &FileDropEvent, phase, _window, cx| {
+                if phase == DispatchPhase::Bubble
+                    && matches!(event, FileDropEvent::Exited | FileDropEvent::Ended)
+                {
+                    entity.update(cx, |app, cx| {
+                        if app.import.drop_paths.take().is_some() {
+                            cx.notify();
+                        }
+                    });
+                }
+            });
+        },
+    )
+    .absolute()
+    .inset_0();
+
+    deferred(
+        div()
+            .id("import-drop-target")
+            .debug_selector(|| "import-drop-target".to_string())
+            .absolute()
+            .inset_0()
+            .on_drag_move::<ExternalPaths>(cx.listener(
+                |this, event: &DragMoveEvent<ExternalPaths>, _w, cx| {
+                    let next = event
+                        .bounds
+                        .contains(&event.event.position)
+                        .then(|| event.drag(cx).paths().to_vec());
+                    if this.import.drop_paths != next {
+                        this.import.drop_paths = next;
+                        cx.notify();
+                    }
+                },
+            ))
+            .child(listeners)
+            .when(active, |d| {
+                d.flex()
+                    .justify_center()
+                    .items_center()
+                    .bg(theme::modal_dim())
+                    .border_2()
+                    .border_color(theme::accent())
+                    .child(
+                        div()
+                            .id("import-drop-target-pill")
+                            .debug_selector(|| "import-drop-target-pill".to_string())
+                            .px_4()
+                            .py_2()
+                            .rounded(theme::RADIUS_LG)
+                            .bg(theme::bg_1())
+                            .text_size(theme::TEXT_LARGE)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme::t1())
+                            .child("Drop to import"),
+                    )
+            }),
+    )
+    .with_priority(10)
 }

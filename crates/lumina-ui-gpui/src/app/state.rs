@@ -286,14 +286,26 @@ pub struct KeywordState {
 pub struct AlbumDraftState {
     pub modal_open: bool,
     pub editing_album_id: Option<i64>,
+    /// Selected icon key from `SMART_ALBUM_ICONS`.
+    pub icon_name: String,
     /// Empty means "Untitled Smart Album".
     pub album_title: String,
     pub match_mode: MatchMode,
     pub rows: Vec<crate::app::smart_draft::DraftRow>,
+    /// Optional nested sub-group (limited to 1 sub-group).
+    pub sub_group: Option<crate::app::smart_draft::DraftGroup>,
+    /// Active preset id when a preset was applied and not yet modified.
+    pub active_preset: Option<&'static str>,
     pub focus: crate::app::smart_draft::DraftFocus,
     pub popup: Option<crate::app::smart_draft::DraftPopup>,
     /// Live match count; `None` while any row is invalid.
     pub match_count: Option<usize>,
+    /// Standalone hit count per top-level row.
+    pub rule_counts: Vec<Option<usize>>,
+    /// Standalone hit count for the nested sub-group as a whole.
+    pub sub_group_count: Option<usize>,
+    /// Standalone hit count per row inside the nested sub-group.
+    pub sub_group_rule_counts: Vec<Option<usize>>,
     /// The first few matches, shown as thumbnails.
     pub preview: Vec<MediaItem>,
     /// Bumped by every preview refresh; a background result for an older
@@ -305,6 +317,9 @@ pub struct AlbumDraftState {
     pub confirm_delete: Option<i64>,
     /// The conditions list; keyboard focus scrolls its row into view.
     pub scroll: gpui::ScrollHandle,
+    /// The nested sub-group's rows as last laid out, so focus can scroll a
+    /// row into view: they are not the list's direct children.
+    pub(crate) group_row_bounds: std::rc::Rc<std::cell::RefCell<Vec<Bounds<Pixels>>>>,
     /// "Pin to sidebar", and whether the album was pinned when opened.
     pub pin: bool,
     pub pinned_before: bool,
@@ -331,17 +346,24 @@ impl Default for AlbumDraftState {
         Self {
             modal_open: false,
             editing_album_id: None,
+            icon_name: "sparkles".to_string(),
             album_title: String::new(),
             match_mode: MatchMode::All,
             rows: Vec::new(),
+            sub_group: None,
+            active_preset: None,
             focus: crate::app::smart_draft::DraftFocus::Title,
             popup: None,
             match_count: None,
+            rule_counts: Vec::new(),
+            sub_group_count: None,
+            sub_group_rule_counts: Vec::new(),
             preview: Vec::new(),
             preview_epoch: 0,
             problem: None,
             confirm_delete: None,
             scroll: gpui::ScrollHandle::new(),
+            group_row_bounds: Default::default(),
             pin: false,
             pinned_before: false,
             token: None,

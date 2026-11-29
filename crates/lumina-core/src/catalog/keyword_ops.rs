@@ -11,7 +11,9 @@ use super::keywords::{
     subtree_suffix,
 };
 use super::Catalog;
-use crate::smart_albums::{RuleField, RuleValue, SmartAlbumRule};
+use crate::smart_albums::{
+    decode_stored_rules, encode_stored_rules, RuleField, RuleValue, SmartAlbumRule,
+};
 use crate::text::MAX_NAME_CHARS;
 use crate::MediaId;
 
@@ -159,7 +161,7 @@ fn rewrite_tag_rules(
     for (id, json) in albums {
         // A rule set that does not parse is left as stored; the album
         // loader reports it.
-        let Ok(mut rules) = serde_json::from_str::<Vec<SmartAlbumRule>>(&json) else {
+        let Ok((mut rules, mut sub_group)) = decode_stored_rules(&json) else {
             continue;
         };
         let mut changed = false;
@@ -171,38 +173,44 @@ fn rewrite_tag_rules(
                 .find_map(|root| subtree_suffix(&value, root))
                 .map(|rest| new.map(|new| format!("{new}{rest}")))
         };
-        for rule in rules.iter_mut().filter(|r| r.field == RuleField::Tag) {
-            match &mut rule.value {
-                // A deleted keyword stays in an "is" rule: dropping the rule
-                // would widen the album to every item.
-                RuleValue::Text(value) => {
-                    if let Some(Some(path)) = moved(value) {
-                        *value = path;
-                        changed = true;
+        let rewrite_slice = |slice: &mut [SmartAlbumRule], changed: &mut bool| {
+            for rule in slice.iter_mut().filter(|r| r.field == RuleField::Tag) {
+                match &mut rule.value {
+                    // A deleted keyword stays in an "is" rule: dropping the rule
+                    // would widen the album to every item.
+                    RuleValue::Text(value) => {
+                        if let Some(Some(path)) = moved(value) {
+                            *value = path;
+                            *changed = true;
+                        }
                     }
-                }
-                // "include any of": each member follows or, deleted, goes; a
-                // merge can make two members equal, and the second goes.
-                RuleValue::List(items) if items.iter().any(|item| moved(item).is_some()) => {
-                    let mut seen = HashSet::new();
-                    let kept: Vec<String> = items
-                        .iter()
-                        .filter_map(|item| moved(item).unwrap_or_else(|| Some(item.clone())))
-                        .filter(|item| seen.insert(item.clone()))
-                        .collect();
-                    // ponytail: a list whose every member was deleted stays as
-                    // stored: it matches nothing either way, and an empty list
-                    // would not compile.
-                    if !kept.is_empty() {
-                        *items = kept;
-                        changed = true;
+                    // "include any of": each member follows or, deleted, goes; a
+                    // merge can make two members equal, and the second goes.
+                    RuleValue::List(items) if items.iter().any(|item| moved(item).is_some()) => {
+                        let mut seen = HashSet::new();
+                        let kept: Vec<String> = items
+                            .iter()
+                            .filter_map(|item| moved(item).unwrap_or_else(|| Some(item.clone())))
+                            .filter(|item| seen.insert(item.clone()))
+                            .collect();
+                        // ponytail: a list whose every member was deleted stays as
+                        // stored: it matches nothing either way, and an empty list
+                        // would not compile.
+                        if !kept.is_empty() {
+                            *items = kept;
+                            *changed = true;
+                        }
                     }
+                    _ => {}
                 }
-                _ => {}
             }
+        };
+        rewrite_slice(&mut rules, &mut changed);
+        if let Some(group) = &mut sub_group {
+            rewrite_slice(&mut group.rules, &mut changed);
         }
         if changed {
-            let new_json = serde_json::to_string(&rules)?;
+            let new_json = encode_stored_rules(&rules, sub_group.as_ref())?;
             tx.execute(
                 "UPDATE smart_albums SET rules_json = ?1 WHERE id = ?2;",
                 params![new_json, id],

@@ -5,15 +5,23 @@
 //! OK and outlines that row. No GPUI here, so the rules are unit-tested.
 
 use lumina_core::{
-    parse_rule_date, split_date_range, RuleField, RuleOperator, RuleValue, SmartAlbumRule,
+    parse_rule_date, split_date_range, MatchMode, RuleField, RuleOperator, RuleValue,
+    SmartAlbumGroup, SmartAlbumRule,
 };
 
 mod focus;
 mod labels;
-pub use focus::{focus_order, DraftFocus, DraftPopup};
+mod presets;
+#[cfg(test)]
+pub use focus::focus_order;
+pub use focus::{focus_order_for_draft, DraftFocus, DraftPopup};
 pub use labels::{
     camera_groups, camera_name, field_icon, field_label, match_label, operator_label,
     rating_value_label,
+};
+pub use presets::{
+    normalize_smart_album_icon, preset_rows, smart_album_icon, smart_album_presets,
+    SMART_ALBUM_ICONS,
 };
 
 /// Fields offered in the field popup, in Photos-like order. Older albums may
@@ -358,6 +366,33 @@ impl DraftRow {
             RuleValue::Range(min, max) => format!("{min}..{max}"),
         };
         row
+    }
+}
+
+/// Editable nested sub-group of conditions (max 1 sub-group in the builder).
+#[derive(Debug, Clone, PartialEq)]
+pub struct DraftGroup {
+    pub match_mode: MatchMode,
+    pub rows: Vec<DraftRow>,
+}
+
+impl DraftGroup {
+    pub fn from_group(group: &SmartAlbumGroup) -> Self {
+        Self {
+            match_mode: group.match_mode,
+            rows: group.rules.iter().map(DraftRow::from_rule).collect(),
+        }
+    }
+
+    pub fn to_group(&self) -> Option<SmartAlbumGroup> {
+        let rules = rules_from_rows(&self.rows)?;
+        if rules.is_empty() {
+            return None;
+        }
+        Some(SmartAlbumGroup {
+            match_mode: self.match_mode,
+            rules,
+        })
     }
 }
 

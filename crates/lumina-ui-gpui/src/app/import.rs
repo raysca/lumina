@@ -83,6 +83,8 @@ pub(crate) struct ImportBanner {
 #[derive(Default)]
 pub(crate) struct ImportState {
     pub dialog: Option<ImportDialog>,
+    /// Finder paths currently hovering over the window drop target.
+    pub drop_paths: Option<Vec<PathBuf>>,
     /// Cancels planning when the dialog is dismissed.
     plan_cancel: Arc<AtomicBool>,
     /// Set while a copy runs; storing true stops it after the current file.
@@ -205,6 +207,7 @@ impl LuminaApp {
         self.command_palette_open
             || self.shortcuts_overlay_open
             || self.preferences_open
+            || self.library_delete.is_some()
             || self.delete_confirm_state.is_some()
             || self.album_draft.confirm_delete.is_some()
             || self.albums.confirm_delete.is_some()
@@ -266,6 +269,7 @@ impl LuminaApp {
     /// (a delete confirmation), so imports wait until it is closed.
     pub(crate) fn import_blocked_by_modal(&self) -> bool {
         self.dialog_open()
+            || self.slideshow.is_some()
             || self.sort_menu_open
             || self.filter_menu.is_some()
             || self.downloads.open
@@ -445,6 +449,7 @@ impl LuminaApp {
     /// copy holds that engine). Copies made so far stay in the old library.
     pub(crate) fn abandon_import(&mut self, cx: &mut Context<Self>) {
         self.import.pending_import_after_open = false;
+        self.import.drop_paths = None;
         self.cancel_import_dialog(cx);
         if let Some(cancel) = self.import.running.take() {
             cancel.store(true, Ordering::Relaxed);
