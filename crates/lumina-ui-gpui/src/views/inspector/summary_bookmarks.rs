@@ -6,6 +6,8 @@ use gpui::*;
 use lumina_core::MediaItem;
 use std::sync::Arc;
 
+use crate::app::text_input::FieldEditor;
+use crate::i18n::t;
 use crate::icons::{render_icon, Icon};
 use crate::theme;
 use crate::LuminaApp;
@@ -20,6 +22,36 @@ pub(crate) struct BookmarkRow {
     pub(crate) time: String,
     pub(crate) thumb: Option<Arc<RenderImage>>,
     pub(crate) current: bool,
+    /// This row's rename is open in the panel.
+    pub(crate) renaming: bool,
+    /// The rename field, drawn only while `renaming`.
+    pub(crate) editor: Option<FieldEditor>,
+}
+
+/// A Rename or Delete action: a small text button that does not also jump.
+fn row_action(
+    id: ElementId,
+    selector: String,
+    verb: String,
+    name: &str,
+    danger: bool,
+) -> Stateful<Div> {
+    let label = format!("{verb}: {name}");
+    div()
+        .id(id)
+        .debug_selector(move || selector.clone())
+        .role(Role::Button)
+        .aria_label(label.clone())
+        .tooltip(theme::tooltip_label(label))
+        .flex_none()
+        .px(px(6.0))
+        .py(px(2.0))
+        .rounded(theme::RADIUS_SM)
+        .text_size(theme::TEXT_CAPTION)
+        .text_color(if danger { theme::danger() } else { theme::t2() })
+        .hover(|s| s.bg(theme::bg_2()))
+        .cursor_pointer()
+        .child(verb)
 }
 
 /// A bookmark row, shaped like a chapter row: 44px, thumb 50x28, label and
@@ -28,10 +60,15 @@ fn bookmark_row(
     weak_app: WeakEntity<LuminaApp>,
     item: MediaItem,
     row: BookmarkRow,
+    editable: bool,
 ) -> Stateful<Div> {
     let n = row.index + 1;
     let bookmark_id = row.id;
     let selector = format!("inspector-bookmark-{n}");
+    let (media, name) = (item.id, row.label.clone());
+    let (weak_rename, weak_delete) = (weak_app.clone(), weak_app.clone());
+    let renaming = row.renaming;
+    let editor = row.editor;
     div()
         .id(ElementId::NamedInteger(
             "inspector-bookmark".into(),
@@ -85,8 +122,14 @@ fn bookmark_row(
                 .flex()
                 .flex_col()
                 .gap(px(2.0))
-                .child(
-                    div()
+                .child(match editor.filter(|_| renaming) {
+                    Some(field) => div()
+                        .debug_selector(move || format!("inspector-bookmark-rename-{n}"))
+                        .text_size(theme::TEXT_SMALL)
+                        .text_color(theme::t1())
+                        .child(field)
+                        .into_any_element(),
+                    None => div()
                         .truncate()
                         .text_size(theme::TEXT_SMALL)
                         .text_color(if row.current {
@@ -95,8 +138,9 @@ fn bookmark_row(
                             theme::t1()
                         })
                         .when(row.current, |name| name.font_weight(FontWeight::MEDIUM))
-                        .child(row.label),
-                )
+                        .child(row.label)
+                        .into_any_element(),
+                })
                 .child(
                     div()
                         .font_family(theme::FONT_SANS)
@@ -118,7 +162,47 @@ fn bookmark_row(
                     )),
             )
         })
+        .when(editable && !renaming, |r| {
+            r.child(
+                row_action(
+                    ElementId::NamedInteger(
+                        "inspector-bookmark-rename-btn".into(),
+                        bookmark_id as u64,
+                    ),
+                    format!("inspector-bookmark-rename-btn-{n}"),
+                    t("video.bookmark_rename"),
+                    &name,
+                    false,
+                )
+                .on_click(move |_e, _w, cx| {
+                    cx.stop_propagation();
+                    if let Some(app) = weak_rename.upgrade() {
+                        app.update(cx, |this, cx| {
+                            this.begin_bookmark_rename(media, bookmark_id, true, cx)
+                        });
+                    }
+                }),
+            )
+            .child(
+                row_action(
+                    ElementId::NamedInteger("inspector-bookmark-delete".into(), bookmark_id as u64),
+                    format!("inspector-bookmark-delete-{n}"),
+                    t("video.bookmark_delete"),
+                    &name,
+                    true,
+                )
+                .on_click(move |_e, _w, cx| {
+                    cx.stop_propagation();
+                    if let Some(app) = weak_delete.upgrade() {
+                        app.update(cx, |this, cx| this.delete_bookmark(media, bookmark_id, cx));
+                    }
+                }),
+            )
+        })
         .on_click(move |_e, _w, cx| {
+            if renaming {
+                return;
+            }
             if let Some(app) = weak_app.upgrade() {
                 app.update(cx, |this, cx| {
                     this.jump_to_panel_bookmark(&item, bookmark_id, cx)
@@ -132,12 +216,13 @@ pub(super) fn bookmarks_section(
     weak_app: WeakEntity<LuminaApp>,
     item: &MediaItem,
     rows: Vec<BookmarkRow>,
+    editable: bool,
 ) -> Div {
     super::summary::section(
         "inspector.bookmarks",
         div().flex().flex_col().gap(px(6.0)).children(
             rows.into_iter()
-                .map(|row| bookmark_row(weak_app.clone(), item.clone(), row)),
+                .map(|row| bookmark_row(weak_app.clone(), item.clone(), row, editable)),
         ),
     )
     .debug_selector(|| "inspector-bookmarks".to_string())
