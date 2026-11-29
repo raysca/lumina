@@ -54,6 +54,7 @@ mod history;
 mod immersive_hud;
 mod import;
 mod inspector;
+mod inspector_bookmarks;
 mod interaction;
 mod keyword_undo;
 mod keywords;

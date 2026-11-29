@@ -35,6 +35,7 @@ pub mod mosaic_layout;
 pub mod mosaic_nav;
 pub mod navigation;
 pub mod network_import;
+pub mod panel_bookmarks;
 pub mod panels;
 pub mod pip;
 pub mod playback_failed;

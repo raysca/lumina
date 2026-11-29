@@ -4,6 +4,7 @@ pub mod body;
 pub mod capture;
 pub mod location_card;
 pub mod summary;
+pub mod summary_bookmarks;
 pub mod summary_video;
 pub mod tabs;
 
@@ -46,6 +47,16 @@ impl InspectorView {
         if details.is_none() {
             let app = cx.entity();
             cx.defer(move |cx| app.update(cx, |this, cx| this.ensure_info_details_settled(cx)));
+        }
+        // A selected video's bookmarks come from the catalog, off the UI thread.
+        if item.media_type == lumina_core::MediaType::Video
+            && !this
+                .panel_bookmarks
+                .as_ref()
+                .is_some_and(|b| b.id == item.id && b.path == item.path)
+        {
+            let app = cx.entity();
+            cx.defer(move |cx| app.update(cx, |this, cx| this.ensure_panel_bookmarks_settled(cx)));
         }
         let focal_35mm = details.and_then(|d| d.file.focal_length_35mm);
         let suggestions = this.tag_input_suggestions();
