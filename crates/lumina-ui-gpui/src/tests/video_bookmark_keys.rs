@@ -324,7 +324,18 @@ fn bookmarks_popover_absorbs_viewer_keys_and_stage_click_dismisses() {
     });
     render_ui(vcx);
 
-    for k in ["space", "shift-enter", "right", "b", "0", "p", "l", "]"] {
+    let inspector_before = view.update(vcx, |app, _| app.inspector_open);
+    for k in [
+        "space",
+        "shift-enter",
+        "right",
+        "b",
+        "0",
+        "p",
+        "l",
+        "]",
+        "i",
+    ] {
         keystrokes(vcx, k);
     }
     view.update(vcx, |app, _| {
@@ -332,6 +343,10 @@ fn bookmarks_popover_absorbs_viewer_keys_and_stage_click_dismisses() {
         assert!(app.video.bookmarks.menu_open, "popover stays open");
         assert!(!app.video.is_playing, "popover must absorb space");
         assert_eq!(app.video.playback_time, 10.0, "popover must absorb ]");
+        assert_eq!(
+            app.inspector_open, inspector_before,
+            "popover must absorb i"
+        );
         assert_eq!(
             app.selected_item.as_ref().map(|i| i.id),
             Some(ids[0]),
@@ -342,12 +357,21 @@ fn bookmarks_popover_absorbs_viewer_keys_and_stage_click_dismisses() {
         assert!(app.item_flags.is_empty(), "popover must absorb p");
     });
 
-    crate::tests::helpers::click(vcx, "viewer-menu-dismiss");
+    // Clicking a button behind `viewer-menu-dismiss` (such as `viewer-back` in
+    // `docked_top`) must dismiss the popover without activating the button.
+    let back = vcx
+        .debug_bounds("viewer-back")
+        .expect("Back button renders");
+    vcx.simulate_click(back.center(), gpui::Modifiers::default());
     render_ui(vcx);
     view.update(vcx, |app, _| {
         assert!(
             !app.video.bookmarks.menu_open,
             "clicking the stage outside the transport bar must dismiss the popover"
+        );
+        assert!(
+            app.is_fullscreen_viewer,
+            "dismissing click must be occluded and not click viewer-back beneath"
         );
     });
 }

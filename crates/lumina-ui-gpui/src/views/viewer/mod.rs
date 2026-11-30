@@ -205,7 +205,8 @@ impl MediaViewer {
             // over the media canvas and top bar; `video-speed-dismiss` covers
             // the transport bar itself.
             .when(
-                !presenting
+                show_chrome
+                    && !presenting
                     && is_video
                     && !this.video.in_pip
                     && (this.video.speed_menu_open
@@ -218,6 +219,7 @@ impl MediaViewer {
                             .debug_selector(|| "viewer-menu-dismiss".to_string())
                             .absolute()
                             .inset_0()
+                            .occlude()
                             .on_mouse_down(
                                 MouseButton::Left,
                                 cx.listener(|this, _e: &MouseDownEvent, _w, cx| {

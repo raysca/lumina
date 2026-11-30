@@ -46,18 +46,20 @@ jobs:
 
       - name: Resolve the target (tag or dry-run commit)
         id: resolve
+        env:
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          RAW_REF: ${{ inputs.ref || github.ref_name }}
         run: |
           set -euo pipefail
           commit="$(git rev-parse HEAD)"
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
-          if [[ "${{ inputs.dry_run }}" == "true" ]]; then
+          if [[ "$INPUT_DRY_RUN" == "true" ]]; then
             echo "dry_run=true" >> "$GITHUB_OUTPUT"
             echo "target=$commit" >> "$GITHUB_OUTPUT"
           else
-            raw_ref="${{ inputs.ref || github.ref_name }}"
-            target="${raw_ref#refs/tags/}"
+            target="${RAW_REF#refs/tags/}"
             if ! git rev-parse -q --verify "refs/tags/$target" >/dev/null; then
-              echo "error: non-dry-run release requires a tag (got '$raw_ref'); pass --ref vX.Y.Z, -f ref=vX.Y.Z, or -f dry_run=true" >&2
+              echo "error: non-dry-run release requires a tag (got '$RAW_REF'); pass --ref vX.Y.Z, -f ref=vX.Y.Z, or -f dry_run=true" >&2
               exit 1
             fi
             echo "dry_run=false" >> "$GITHUB_OUTPUT"

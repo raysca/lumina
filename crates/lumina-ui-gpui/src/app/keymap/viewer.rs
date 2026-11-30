@@ -275,7 +275,7 @@ impl LuminaApp {
         keystroke: &Keystroke,
         cx: &mut Context<Self>,
     ) -> bool {
-        if !self.is_fullscreen_viewer || !self.video.bookmarks.menu_open {
+        if !self.viewer_shown() || !self.video.bookmarks.menu_open {
             return false;
         }
         let m = &keystroke.modifiers;

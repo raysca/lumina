@@ -86,7 +86,22 @@ static double machSeconds(uint64_t ticks) {
 }
 
 - (void)dealloc {
-    [self stop];
+    // `-dealloc` only starts once no `_queue` block holds a strong ref from
+    // `weakSelf`, and future blocks see `weakSelf == nil`. Avoid `[self stop]`
+    // here because its block accesses `_timer`, which under ARC retains/releases
+    // `self` during deallocation.
+    if (_timer) {
+        dispatch_source_cancel(_timer);
+        _timer = nil;
+    }
+    if (_surface) {
+        CVPixelBufferRelease(_surface);
+        _surface = NULL;
+    }
+    if (_snapshot) {
+        CVPixelBufferRelease(_snapshot);
+        _snapshot = NULL;
+    }
 }
 
 - (void)stop {

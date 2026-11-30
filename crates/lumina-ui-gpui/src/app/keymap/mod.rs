@@ -300,6 +300,12 @@ impl LuminaApp {
             return;
         }
 
+        // The viewer's bookmarks popover takes ↑/↓/↵/⌫/⌦/Esc and absorbs other
+        // shortcuts (including I, ⌘F, ⌘R, ↵) until closed.
+        if self.handle_bookmarks_popover_key(key, keystroke, cx) {
+            return;
+        }
+
         if cmd_or_ctrl && !ctrl_cmd && key.eq_ignore_ascii_case("f") {
             if self.focus_search_field(cx) {
                 self.search_query.clear();
@@ -396,12 +402,6 @@ impl LuminaApp {
         // An empty view's buttons: Tab, a focused ↵ and Esc (before the
         // grid's ↵, which would otherwise open nothing or the wrong thing).
         if self.handle_empty_state_key(keystroke, cx) {
-            return;
-        }
-
-        // The viewer's bookmarks popover takes ↑/↓/↵/⌫/⌦/Esc before ↵ would
-        // close the viewer.
-        if self.handle_bookmarks_popover_key(key, keystroke, cx) {
             return;
         }
 

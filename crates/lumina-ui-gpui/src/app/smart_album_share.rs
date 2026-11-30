@@ -158,26 +158,34 @@ impl LuminaApp {
             RULE_FILE_DIALOGS.with(|n| n.set(n.get() + 1));
         }
         #[cfg(not(test))]
-        cx.spawn(async move |this, cx| {
-            let Some(handle) = rfd::AsyncFileDialog::new()
-                .set_title(t("smart_album.import_dialog"))
-                .add_filter("JSON", &["json"])
-                .pick_file()
-                .await
-            else {
-                return;
-            };
-            let path = handle.path().to_path_buf();
-            this.update(cx, |app, cx| app.import_smart_album_rules_from(path, cx))
+        {
+            let generation = self.library_generation;
+            cx.spawn(async move |this, cx| {
+                let Some(handle) = rfd::AsyncFileDialog::new()
+                    .set_title(t("smart_album.import_dialog"))
+                    .add_filter("JSON", &["json"])
+                    .pick_file()
+                    .await
+                else {
+                    return;
+                };
+                let path = handle.path().to_path_buf();
+                this.update(cx, |app, cx| {
+                    if app.library_generation == generation {
+                        app.import_smart_album_rules_from(path, cx);
+                    }
+                })
                 .ok();
-        })
-        .detach();
+            })
+            .detach();
+        }
     }
 
     /// Reads and checks the rules file at `path` off the UI thread, then
     /// saves it as a new smart album and opens it. A file whose rules do not
     /// compile, or that comes from a newer build, saves nothing.
     pub fn import_smart_album_rules_from(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        let generation = self.library_generation;
         let task = cx.background_executor().spawn(async move {
             // Checked before reading: the file can be anything the user picks.
             if std::fs::metadata(&path)?.len() > MAX_PORTABLE_BYTES as u64 {
@@ -188,8 +196,12 @@ impl LuminaApp {
         });
         cx.spawn(async move |this, cx| {
             let parsed = task.await;
-            this.update(cx, |app, cx| app.save_imported_smart_album(parsed, cx))
-                .ok();
+            this.update(cx, |app, cx| {
+                if app.library_generation == generation {
+                    app.save_imported_smart_album(parsed, cx);
+                }
+            })
+            .ok();
         })
         .detach();
     }
