@@ -90,7 +90,9 @@ static int lumina_grab_frames(AVAssetImageGenerator *generator, NSArray<NSValue 
     }
     if (out_err_desc) {
         [errLock lock];
-        *out_err_desc = lastError;
+        if (lastError) {
+            *out_err_desc = lastError;
+        }
         [errLock unlock];
     }
     return 1;
@@ -129,6 +131,8 @@ int lumina_video_frame(const char *path, int max_size, double timeout_seconds,
         ];
         NSString *errDesc = nil;
         BOOL timedOut = NO;
+        double start = CFAbsoluteTimeGetCurrent();
+        double activeTimeout = timeout_seconds;
         lumina_grab_frames(generator, times, grab, timeout_seconds, &errDesc, &timedOut);
 
         CGImageRef image = NULL;
@@ -141,15 +145,19 @@ int lumina_video_frame(const char *path, int max_size, double timeout_seconds,
 
         // Fallback for short, VFR, or unusual-keyframe MP4s: snap to any keyframe near 0 s.
         if (!image && !timedOut) {
-            generator.requestedTimeToleranceBefore = kCMTimePositiveInfinity;
-            generator.requestedTimeToleranceAfter = kCMTimePositiveInfinity;
-            NSArray<NSValue *> *zeroOnly = @[[NSValue valueWithCMTime:kCMTimeZero]];
-            double fallbackTimeout = timeout_seconds < 2.0 ? timeout_seconds : 2.0;
-            lumina_grab_frames(generator, zeroOnly, grab, fallbackTimeout, &errDesc, &timedOut);
-            @synchronized(grab) {
-                image = grab->images[0] ? grab->images[0] : grab->images[1];
-                if (image) {
-                    CGImageRetain(image);
+            double remaining = timeout_seconds - (CFAbsoluteTimeGetCurrent() - start);
+            if (remaining > 0.0) {
+                generator.requestedTimeToleranceBefore = kCMTimePositiveInfinity;
+                generator.requestedTimeToleranceAfter = kCMTimePositiveInfinity;
+                NSArray<NSValue *> *zeroOnly = @[[NSValue valueWithCMTime:kCMTimeZero]];
+                double fallbackTimeout = remaining < 2.0 ? remaining : 2.0;
+                activeTimeout = fallbackTimeout;
+                lumina_grab_frames(generator, zeroOnly, grab, fallbackTimeout, &errDesc, &timedOut);
+                @synchronized(grab) {
+                    image = grab->images[0] ? grab->images[0] : grab->images[1];
+                    if (image) {
+                        CGImageRetain(image);
+                    }
                 }
             }
         }
@@ -157,7 +165,7 @@ int lumina_video_frame(const char *path, int max_size, double timeout_seconds,
         if (!image) {
             if (out_error && error_len > 0) {
                 if (timedOut) {
-                    snprintf(out_error, error_len, "timed out after %.1fs", timeout_seconds);
+                    snprintf(out_error, error_len, "timed out after %.1fs", activeTimeout);
                 } else if (errDesc) {
                     snprintf(out_error, error_len, "%s", [errDesc UTF8String]);
                 } else {

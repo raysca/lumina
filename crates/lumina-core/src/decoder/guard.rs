@@ -46,15 +46,17 @@ pub(crate) struct FileKey {
 impl FileKey {
     pub(crate) fn of(path: &Path) -> Option<Self> {
         let meta = fs::metadata(path).ok()?;
-        let mtime_ms = meta
-            .modified()
-            .ok()?
-            .duration_since(std::time::UNIX_EPOCH)
-            .ok()?
-            .as_millis();
+        let modified = meta.modified().ok()?;
+        let mtime_ms = match modified.duration_since(std::time::UNIX_EPOCH) {
+            Ok(d) => i64::try_from(d.as_millis()).ok()?,
+            Err(err) => {
+                let before = i64::try_from(err.duration().as_millis()).ok()?;
+                before.checked_neg()?
+            }
+        };
         Some(Self {
             size: meta.len(),
-            mtime_ms: i64::try_from(mtime_ms).ok()?,
+            mtime_ms,
         })
     }
 }
@@ -68,38 +70,46 @@ struct Record {
     suspect: bool,
 }
 
+#[derive(Default)]
+struct TurnsState {
+    shared: usize,
+    solo: bool,
+    waiting_solo: usize,
+}
+
 /// Lets a suspect decode run alone: shared decodes wait while one runs,
 /// and it waits for the shared ones to finish. Held by the waiting decode
 /// thread, never by the native call, so a hung decode does not keep it.
 #[derive(Default)]
 struct Turns {
-    state: Mutex<(usize, bool)>,
+    state: Mutex<TurnsState>,
     changed: Condvar,
 }
 
 impl Turns {
     fn enter(&self, alone: bool) {
         let mut state = self.state.lock();
-        loop {
-            let (shared, solo) = *state;
-            if !solo && (!alone || shared == 0) {
-                if alone {
-                    state.1 = true;
-                } else {
-                    state.0 += 1;
-                }
-                return;
+        if alone {
+            state.waiting_solo += 1;
+            while state.solo || state.shared > 0 {
+                self.changed.wait(&mut state);
             }
-            self.changed.wait(&mut state);
+            state.waiting_solo -= 1;
+            state.solo = true;
+        } else {
+            while state.solo || state.waiting_solo > 0 {
+                self.changed.wait(&mut state);
+            }
+            state.shared += 1;
         }
     }
 
     fn leave(&self, alone: bool) {
         let mut state = self.state.lock();
         if alone {
-            state.1 = false;
+            state.solo = false;
         } else {
-            state.0 = state.0.saturating_sub(1);
+            state.shared = state.shared.saturating_sub(1);
         }
         self.changed.notify_all();
     }

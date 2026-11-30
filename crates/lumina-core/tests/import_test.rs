@@ -418,6 +418,34 @@ fn read_only_source_file_imports_and_keeps_mtime() {
 
 #[cfg(unix)]
 #[test]
+fn owner_readonly_group_writable_source_imports_and_keeps_mtime() {
+    use std::os::unix::fs::PermissionsExt;
+    let fx = Fixture::new("owner_ro_group_rw");
+    let source = fx.source().join("nas.jpg");
+    write_jpeg(&source, 2);
+    set_mtime(&source, may_sixth());
+    let mut perms = std::fs::metadata(&source).unwrap().permissions();
+    perms.set_mode(0o420);
+    std::fs::set_permissions(&source, perms).unwrap();
+
+    let report = fx.import(std::slice::from_ref(&source));
+
+    let mut restore = std::fs::metadata(&source).unwrap().permissions();
+    restore.set_mode(0o644);
+    let _ = std::fs::set_permissions(&source, restore);
+
+    assert_eq!(report.copied, 1, "failures: {:?}", report.failed);
+    assert!(report.failed.is_empty());
+    let dest = fx.media().join("Imports/2024/2024-05-06/nas.jpg");
+    assert!(dest.exists());
+    assert_eq!(
+        std::fs::metadata(&dest).unwrap().modified().unwrap(),
+        may_sixth()
+    );
+}
+
+#[cfg(unix)]
+#[test]
 fn symlinked_source_folder_imports_its_files() {
     let fx = Fixture::new("symlink_dir");
     write_jpeg(&fx.source().join("a.jpg"), 1);

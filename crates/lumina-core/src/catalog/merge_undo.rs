@@ -30,6 +30,8 @@ pub struct KeeperSnapshot {
     had_rights: bool,
     /// `(album, merged copy)`: albums whose key photo was a merged copy.
     covers: Vec<(i64, MediaId)>,
+    /// Timestamps (`position_ms`) the keeper already had bookmarked.
+    bookmark_positions: Vec<i64>,
 }
 
 /// One merge's undo record: each keeper as it was, with its copies.
@@ -95,6 +97,7 @@ impl KeeperSnapshot {
                         had_edits: false,
                         had_rights: false,
                         covers: Vec::new(),
+                        bookmark_positions: Vec::new(),
                     })
                 },
             )
@@ -103,6 +106,12 @@ impl KeeperSnapshot {
         snapshot.albums = {
             let mut stmt =
                 tx.prepare_cached("SELECT album_id FROM album_items WHERE media_id = ?1;")?;
+            let rows = stmt.query_map([keep], |row| row.get(0))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        snapshot.bookmark_positions = {
+            let mut stmt =
+                tx.prepare_cached("SELECT position_ms FROM video_bookmarks WHERE media_id = ?1;")?;
             let rows = stmt.query_map([keep], |row| row.get(0))?;
             rows.collect::<rusqlite::Result<_>>()?
         };
@@ -180,6 +189,22 @@ impl KeeperSnapshot {
         )?;
         for (album, copy) in &self.covers {
             cover.execute(params![copy.0 as i64, album, keep])?;
+        }
+        let positions: HashSet<i64> = self.bookmark_positions.iter().copied().collect();
+        let current_positions: Vec<i64> = {
+            let mut stmt =
+                tx.prepare_cached("SELECT position_ms FROM video_bookmarks WHERE media_id = ?1;")?;
+            let rows = stmt.query_map([keep], |row| row.get(0))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        let mut drop_bookmark = tx.prepare_cached(
+            "DELETE FROM video_bookmarks WHERE media_id = ?1 AND position_ms = ?2;",
+        )?;
+        for pos in current_positions
+            .into_iter()
+            .filter(|pos| !positions.contains(pos))
+        {
+            drop_bookmark.execute(params![keep, pos])?;
         }
         Ok(())
     }
@@ -534,6 +559,54 @@ mod tests {
         assert!(
             !catalog.get_item_by_id(dup).unwrap().unwrap().is_trashed,
             "a copy that changed on disk stays out of Recently Deleted"
+        );
+    }
+
+    #[test]
+    fn duplicate_merge_preserves_video_bookmarks_and_undo_restores() {
+        let catalog = Catalog::open_in_memory().unwrap();
+        let keep = plain(&catalog, "/lib/keep.mp4");
+        let dup = plain(&catalog, "/lib/dup.mp4");
+        catalog
+            .batch_insert_hashes(&[(keep, 1_000, "a".into()), (dup, 1_000, "a".into())])
+            .unwrap();
+        let keep_bm = catalog.add_bookmark(keep, 1_000).unwrap().unwrap();
+        catalog.rename_bookmark(keep_bm.id, "Keeper").unwrap();
+        let dup_shared = catalog.add_bookmark(dup, 1_000).unwrap().unwrap();
+        catalog.rename_bookmark(dup_shared.id, "Dup").unwrap();
+        let dup_extra = catalog.add_bookmark(dup, 5_000).unwrap().unwrap();
+        catalog.rename_bookmark(dup_extra.id, "Chorus").unwrap();
+
+        let merge = DuplicateMerge {
+            keepers: catalog
+                .merge_duplicate_group(keep, &[dup])
+                .unwrap()
+                .into_iter()
+                .collect(),
+        };
+
+        let merged = catalog.bookmarks_for(keep).unwrap();
+        assert_eq!(merged.len(), 2, "dup's bookmark must be copied to keeper");
+        assert_eq!(merged[0].position_ms, 1_000);
+        assert_eq!(merged[0].name.as_deref(), Some("Keeper"));
+        assert_eq!(merged[1].position_ms, 5_000);
+        assert_eq!(merged[1].name.as_deref(), Some("Chorus"));
+
+        let undone = catalog.undo_duplicate_merge(&merge).unwrap().restored;
+        let after_undo = catalog.bookmarks_for(keep).unwrap();
+        assert_eq!(after_undo.len(), 1);
+        assert_eq!(after_undo[0].position_ms, 1_000);
+        assert_eq!(catalog.bookmarks_for(dup).unwrap().len(), 2);
+
+        catalog.redo_duplicate_merge(&undone).unwrap();
+        catalog
+            .permanently_delete_items(&[dup], crate::catalog::DeletionTarget::CatalogOnly)
+            .unwrap();
+        let after_purge = catalog.bookmarks_for(keep).unwrap();
+        assert_eq!(
+            after_purge.len(),
+            2,
+            "emptying Recently Deleted keeps merged bookmarks on the keeper"
         );
     }
 }

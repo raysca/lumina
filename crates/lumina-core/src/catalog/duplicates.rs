@@ -450,6 +450,22 @@ impl Catalog {
                 cover_stmt.execute(params![keep_id.0 as i64, trash_id.0 as i64])?;
             }
         }
+
+        // 8. Video bookmarks: union by timestamp (`idx_video_bookmarks_media_pos`
+        // keeps the keeper's name when both bookmarked the same timestamp).
+        {
+            let mut bookmark_stmt = tx.prepare_cached(
+                r#"
+                INSERT OR IGNORE INTO video_bookmarks
+                    (media_id, position_ms, name, created_epoch_ms)
+                SELECT ?1, position_ms, name, created_epoch_ms
+                FROM video_bookmarks WHERE media_id = ?2;
+                "#,
+            )?;
+            for trash_id in trash_ids {
+                bookmark_stmt.execute(params![keep_id.0 as i64, trash_id.0 as i64])?;
+            }
+        }
         Ok(())
     }
 

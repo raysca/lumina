@@ -330,16 +330,21 @@ fn copy_file(
     let temp = planned.dest_dir.join(format!(".{name}{TEMP_SUFFIX}"));
     let result = (|| {
         copy_bytes(&planned.source, &temp)?;
-        // The copy preserves read-only source bits; make the library copy
-        // owner-writable before opening it to restore mtime.
+        // The copy preserves source permissions; ensure the library copy is
+        // owner-writable before opening it to restore mtime (even when group
+        // or other write bits are set, as in 0o420/0o464).
         let mut perms = fs::metadata(&temp)?.permissions();
-        if perms.readonly() {
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                perms.set_mode(perms.mode() | 0o200);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = perms.mode();
+            if (mode & 0o200) == 0 {
+                perms.set_mode(mode | 0o200);
+                fs::set_permissions(&temp, perms)?;
             }
-            #[cfg(not(unix))]
+        }
+        #[cfg(not(unix))]
+        if perms.readonly() {
             perms.set_readonly(false);
             fs::set_permissions(&temp, perms)?;
         }

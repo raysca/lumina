@@ -115,13 +115,15 @@ impl Catalog {
         if ids.is_empty() {
             return Ok(DeleteOutcome::default());
         }
+        let mut seen = std::collections::HashSet::with_capacity(ids.len());
+        let unique_ids: Vec<MediaId> = ids.iter().copied().filter(|id| seen.insert(*id)).collect();
         let rows: Vec<(i64, String, u64, i64)> = {
             let conn = self.conn.read();
             let mut stmt = conn.prepare_cached(
                 "SELECT id, file_path, file_size, mtime_epoch_ms FROM media_items WHERE id = ?1;",
             )?;
-            let mut rows = Vec::with_capacity(ids.len());
-            for id in ids {
+            let mut rows = Vec::with_capacity(unique_ids.len());
+            for id in unique_ids {
                 if let Some(row) = stmt
                     .query_row(params![id.0 as i64], |row| {
                         Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
@@ -133,8 +135,8 @@ impl Catalog {
             }
             rows
         };
-        let outcome = delete_files(rows, target, "stays in the catalog", |_| Ok(true));
-        self.delete_rows(&outcome.deleted, "", true)?;
+        let mut outcome = delete_files(rows, target, "stays in the catalog", |_| Ok(true));
+        self.delete_rows(&mut outcome.deleted, "", true)?;
         Ok(outcome)
     }
 
@@ -171,10 +173,10 @@ impl Catalog {
                 .optional()?
                 .unwrap_or(false))
         };
-        let outcome = delete_files(rows, target, "stays in the Trash", still_trashed);
+        let mut outcome = delete_files(rows, target, "stays in the Trash", still_trashed);
         // No bucket rebuild: trashed rows are already excluded from every
         // bucket, so removing them changes no bucket count.
-        self.delete_rows(&outcome.deleted, " AND is_trashed = 1", false)?;
+        self.delete_rows(&mut outcome.deleted, " AND is_trashed = 1", false)?;
         Ok(outcome)
     }
 
@@ -183,10 +185,11 @@ impl Catalog {
     /// so a slow disk or the Finder never stalls scans, the watcher or other
     /// writes; only rows whose file went are removed. `condition` narrows
     /// the delete (Empty Trash passes ` AND is_trashed = 1`, so a row the
-    /// user restored meanwhile stays).
+    /// user restored meanwhile stays), and `deleted` retains only rows
+    /// actually removed so callers never evict or emit still-active items.
     fn delete_rows(
         &self,
-        deleted: &[DeletedItem],
+        deleted: &mut Vec<DeletedItem>,
         condition: &str,
         rebuild_buckets: bool,
     ) -> Result<()> {
@@ -195,15 +198,19 @@ impl Catalog {
         }
         let mut conn = self.conn.lock();
         let tx = conn.transaction()?;
+        let mut kept = Vec::with_capacity(deleted.len());
         {
             let mut stmt = tx.prepare_cached(&format!(
                 "DELETE FROM media_items WHERE id = ?1{condition};"
             ))?;
-            for item in deleted {
-                stmt.execute(params![item.id.0 as i64])?;
+            for item in deleted.drain(..) {
+                if stmt.execute(params![item.id.0 as i64])? > 0 {
+                    kept.push(item);
+                }
             }
         }
-        if rebuild_buckets {
+        *deleted = kept;
+        if rebuild_buckets && !deleted.is_empty() {
             Self::rebuild_timeline_buckets(&tx)?;
         }
         tx.commit()?;
@@ -525,14 +532,37 @@ mod tests {
         assert_eq!(outcome.deleted.len(), 1);
 
         // Its file went, but the user restored it before the rows were removed.
+        let mut deleted = outcome.deleted;
         catalog.batch_set_trashed(&[ids[2]], false).unwrap();
         catalog
-            .delete_rows(&outcome.deleted, " AND is_trashed = 1", false)
+            .delete_rows(&mut deleted, " AND is_trashed = 1", false)
             .unwrap();
+        assert!(
+            deleted.is_empty(),
+            "a restored row skipped by delete_rows is not reported as deleted"
+        );
         assert!(
             catalog.get_item_by_id(ids[2]).unwrap().is_some(),
             "Empty Trash never deletes the row of an item the user restored"
         );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn permanently_delete_items_deduplicates_duplicate_ids() {
+        let dir = temp_dir("dup-ids");
+        let path = dir.join("dup.jpg");
+        std::fs::write(&path, b"jpeg").unwrap();
+        let catalog = Catalog::open(dir.join("catalog.db")).unwrap();
+        let id = catalog.insert_or_update_batch(&[item(&path)]).unwrap()[0].id;
+
+        let outcome = catalog
+            .permanently_delete_items(&[id, id], DeletionTarget::PermanentDisk)
+            .unwrap();
+
+        assert_eq!(outcome.deleted_count(), 1);
+        assert_eq!(outcome.deleted.len(), 1);
+        assert!(outcome.failed.is_empty());
         let _ = std::fs::remove_dir_all(dir);
     }
 }

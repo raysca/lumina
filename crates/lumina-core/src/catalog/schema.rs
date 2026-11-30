@@ -105,6 +105,9 @@ pub(super) fn open_reader(path: &Path) -> Result<Connection> {
         OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )
     .context("opening a catalog read connection")?;
+    // Set `busy_timeout` before reading `journal_mode` so momentary lock
+    // contention (e.g. a WAL checkpoint) waits instead of returning SQLITE_BUSY.
+    conn.execute_batch(SHARED_PRAGMAS)?;
     // Only WAL lets a reader run beside a write; in another journal mode it
     // would wait out `busy_timeout` and fail, so the caller uses the writer.
     let mode: String = conn.pragma_query_value(None, "journal_mode", |row| row.get(0))?;
@@ -112,7 +115,6 @@ pub(super) fn open_reader(path: &Path) -> Result<Connection> {
         anyhow::bail!("catalog is in {mode} mode, not WAL");
     }
     register_functions(&conn)?;
-    conn.execute_batch(SHARED_PRAGMAS)?;
     conn.execute_batch("PRAGMA query_only = ON;")?;
     Ok(conn)
 }

@@ -163,3 +163,79 @@ fn a_panicking_decode_is_a_failure_not_a_timeout() {
     let result = run_bounded(LONG, || -> u8 { panic!("decoder panicked") });
     assert_eq!(result, Err(Bounded::Failed));
 }
+
+#[test]
+fn pre_epoch_mtime_is_still_guarded() {
+    let dir = temp_dir("pre_epoch");
+    let path = dir.join("old.heic");
+    fs::write(&path, b"corrupt").unwrap();
+    let pre_epoch = std::time::UNIX_EPOCH - Duration::from_secs(60);
+    fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_modified(pre_epoch)
+        .unwrap();
+
+    let key = FileKey::of(&path).expect("pre-1970 mtime must produce a FileKey");
+    assert!(key.mtime_ms < 0);
+
+    let id = MediaId(12);
+    for n in 0..STRIKES_TO_REFUSE {
+        died_during(&dir, DEAD - n, &[(id, key)]);
+        drop(DecodeGuard::open(dir.clone()));
+    }
+    let guard = Arc::new(DecodeGuard::open(dir.clone()));
+    assert!(
+        guard.refuses(id, key),
+        "pre-1970 file must accumulate strikes and be refused after crashes"
+    );
+    assert!(decodes(&guard, id, &path).is_err());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn waiting_solo_blocks_new_shared_turns_from_starving_it() {
+    let turns = Arc::new(Turns::default());
+    turns.enter(false);
+
+    let (solo_waiting_tx, solo_waiting_rx) = std::sync::mpsc::channel();
+    let (solo_entered_tx, solo_entered_rx) = std::sync::mpsc::channel();
+    let t_solo = turns.clone();
+    let solo_handle = std::thread::spawn(move || {
+        solo_waiting_tx.send(()).unwrap();
+        t_solo.enter(true);
+        solo_entered_tx.send(()).unwrap();
+        t_solo.leave(true);
+    });
+    solo_waiting_rx.recv().unwrap();
+    // Wait until solo has registered waiting_solo.
+    while turns.state.lock().waiting_solo == 0 {
+        std::thread::yield_now();
+    }
+
+    let (shared_entered_tx, shared_entered_rx) = std::sync::mpsc::channel();
+    let t_shared = turns.clone();
+    let shared_handle = std::thread::spawn(move || {
+        t_shared.enter(false);
+        shared_entered_tx.send(()).unwrap();
+        t_shared.leave(false);
+    });
+
+    assert!(
+        shared_entered_rx
+            .recv_timeout(Duration::from_millis(40))
+            .is_err(),
+        "new shared turns must wait once a solo decode is waiting"
+    );
+
+    turns.leave(false);
+    solo_entered_rx
+        .recv_timeout(Duration::from_secs(2))
+        .expect("solo decode enters once active shared turn finishes");
+    shared_entered_rx
+        .recv_timeout(Duration::from_secs(2))
+        .expect("queued shared decode enters after solo finishes");
+    solo_handle.join().unwrap();
+    shared_handle.join().unwrap();
+}

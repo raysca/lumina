@@ -13,6 +13,7 @@ mod codec;
 /// and earlier, removed by the next cleanup.
 const ENTRY_EXTENSION: &str = "thumb";
 const LEGACY_EXTENSION: &str = "bin";
+static NEXT_TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone)]
 pub struct DiskCache {
@@ -213,10 +214,18 @@ impl DiskCache {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos())
             .unwrap_or(0);
-        let temp_path =
-            self.cache_dir
-                .join(format!("{}.tmp.{}.{}", key, std::process::id(), nanos));
-        fs::write(&temp_path, &out)?;
+        let seq = NEXT_TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let temp_path = self.cache_dir.join(format!(
+            "{}.tmp.{}.{}.{}",
+            key,
+            std::process::id(),
+            nanos,
+            seq
+        ));
+        if let Err(e) = fs::write(&temp_path, &out) {
+            let _ = fs::remove_file(&temp_path);
+            return Err(e.into());
+        }
         if fs::rename(&temp_path, &file_path).is_err() {
             // rename can fail across filesystem boundaries; fall back to copy + remove
             if let Err(e) = fs::copy(&temp_path, &file_path) {
@@ -231,9 +240,9 @@ impl DiskCache {
 
     /// Startup cleanup alone let the cache grow without bound during a long
     /// session. Once an eighth of the budget has been written, trim back
-    /// under it. Exactly one writer wins the reset and starts the trim, on a
-    /// thread of its own: the trim stats the whole cache, which must not hold
-    /// up the decode thread (and the tile waiting on it).
+    /// under it. Exactly one writer starts a trim while `trimming` is clear;
+    /// concurrent writes while a trim is already running keep accumulating in
+    /// `written_since_trim` so the next write after it finishes trims again.
     // ponytail: each trim stats the whole cache dir (~every 190 MB written);
     // keep a running size index if that shows up in profiles.
     fn trim_if_due(&self, written: u64) {
@@ -242,17 +251,10 @@ impl DiskCache {
             .fetch_add(written, Ordering::Relaxed)
             + written;
         let trim_every = (self.max_bytes / 8).max(1);
-        if total < trim_every
-            || self
-                .written_since_trim
-                .compare_exchange(total, 0, Ordering::Relaxed, Ordering::Relaxed)
-                .is_err()
-        {
+        if total < trim_every || self.trimming.swap(true, Ordering::Acquire) {
             return;
         }
-        if self.trimming.swap(true, Ordering::Acquire) {
-            return;
-        }
+        self.written_since_trim.store(0, Ordering::Relaxed);
         let cache = self.clone();
         let spawned = std::thread::Builder::new()
             .name("lumina-cache-trim".into())
@@ -925,6 +927,18 @@ mod tests {
         assert!(
             names.iter().all(|name| name == "lumina-cache-trim"),
             "trims run on their own thread: {names:?}"
+        );
+        let _ = std::fs::remove_dir_all(cache.root_dir());
+    }
+
+    #[test]
+    fn trim_if_due_keeps_written_counter_when_trim_is_already_running() {
+        let cache = DiskCache::with_budget(temp_cache("trim_busy").cache_dir(), 800).unwrap();
+        cache.trimming.store(true, Ordering::Release);
+        cache.trim_if_due(200);
+        assert!(
+            cache.written_since_trim.load(Ordering::Relaxed) >= 200,
+            "writes during an active trim must not reset written_since_trim before a follow-up trim runs"
         );
         let _ = std::fs::remove_dir_all(cache.root_dir());
     }
