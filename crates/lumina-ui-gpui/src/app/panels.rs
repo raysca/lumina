@@ -66,6 +66,7 @@ impl LuminaApp {
         if self.floating_inspector_window.is_some() {
             // If already floating, focus the floating window
             self.inspector_open = false;
+            self.cancel_panel_bookmark_rename();
             self.save_config();
             cx.notify();
             return;
@@ -74,6 +75,7 @@ impl LuminaApp {
         self.inspector_open = !self.inspector_open;
         self.tag_input_active = false;
         self.tag_input_buffer.clear();
+        self.cancel_panel_bookmark_rename();
         self.save_config();
         self.slide_panels(before);
         cx.notify();
@@ -83,6 +85,7 @@ impl LuminaApp {
         self.inspector_open = false;
         self.tag_input_active = false;
         self.tag_input_buffer.clear();
+        self.cancel_panel_bookmark_rename();
         self.save_config();
 
         if self.floating_inspector_window.is_some() {

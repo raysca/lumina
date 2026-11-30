@@ -201,11 +201,45 @@ impl MediaViewer {
                         |stage| stage.child(stage_controls::render_pip_handoff(this, item, cx)),
                     ),
             )
+            // Dismiss layer for transport popovers (speed, audio, bookmarks)
+            // over the media canvas and top bar; `video-speed-dismiss` covers
+            // the transport bar itself.
+            .when(
+                !presenting
+                    && is_video
+                    && !this.video.in_pip
+                    && (this.video.speed_menu_open
+                        || this.video.tracks.audio_menu_open
+                        || this.video.bookmarks.menu_open),
+                |stage| {
+                    stage.child(
+                        div()
+                            .id("viewer-menu-dismiss")
+                            .debug_selector(|| "viewer-menu-dismiss".to_string())
+                            .absolute()
+                            .inset_0()
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, _e: &MouseDownEvent, _w, cx| {
+                                    this.video.speed_menu_open = false;
+                                    this.video.tracks.audio_menu_open = false;
+                                    this.close_bookmarks_menu();
+                                    cx.notify();
+                                }),
+                            ),
+                    )
+                },
+            )
             // 3. The transport, docked across the stage under the frame.
             .children(docked_transport)
             // 4. The filmstrip under the media.
             .children(filmstrip::render(this, cx))
             .when_some(floating_hud, |stage, (top_bar, transport)| {
+                let transport_right = if show_panel {
+                    px(INFO_PANEL_WIDTH)
+                } else {
+                    px(0.0)
+                };
                 stage
                     .child(
                         div()
@@ -223,7 +257,7 @@ impl MediaViewer {
                             .absolute()
                             .bottom_0()
                             .left_0()
-                            .right_0()
+                            .right(transport_right)
                             .bg(theme::bg_media())
                             .child(transport),
                     )

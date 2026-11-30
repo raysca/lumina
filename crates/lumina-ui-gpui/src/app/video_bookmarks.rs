@@ -179,6 +179,24 @@ impl LuminaApp {
                 Err(err) => log::error!("could not read bookmarks of {media:?}: {err:?}"),
             }
         }
+        if let Some(rename) = self.video.bookmarks.renaming.filter(|r| r.media == media) {
+            let exists = if self.bookmark_media() == Some(media) {
+                self.video
+                    .bookmarks
+                    .list
+                    .iter()
+                    .any(|b| b.id == rename.bookmark)
+            } else {
+                self.panel_bookmarks
+                    .as_ref()
+                    .filter(|b| b.id == media)
+                    .is_some_and(|b| b.list.iter().any(|row| row.id == rename.bookmark))
+            };
+            if !exists {
+                self.video.bookmarks.renaming = None;
+                self.video.bookmarks.rename_buffer.clear();
+            }
+        }
     }
 
     /// Adds an unnamed bookmark at the playhead. Nothing happens, and no

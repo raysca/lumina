@@ -1186,3 +1186,24 @@ fn the_pip_window_paints_the_live_surface() {
         "the main window must not paint the video playing in PiP"
     );
 }
+
+#[core::prelude::v1::test]
+fn switching_pip_video_clears_previous_pip_frame() {
+    let lib = pip_library("switch_frame");
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, lib.engine.clone());
+    open_pip_for(&view, vcx, &lib.video_a);
+    view.update(vcx, |app, cx| {
+        app.video.pip_frame = Some(crate::app::types::generate_gradient_image(
+            (40, 60, 90),
+            (10, 15, 30),
+            64,
+            64,
+        ));
+        app.play_in_pip(lib.video_b.clone(), cx);
+        assert!(
+            app.video.pip_frame.is_none(),
+            "switching PiP to another video must clear the previous video's frame"
+        );
+    });
+}

@@ -544,3 +544,32 @@ fn row_actions_are_present_with_selectors_when_editable() {
         assert!(vcx.debug_bounds(sel).is_some(), "{sel} shows");
     }
 }
+
+#[core::prelude::v1::test]
+fn toggling_inspector_clears_panel_bookmark_rename() {
+    let lib = lib("panel_hide_rename");
+    let bm_id = lib
+        .engine
+        .add_bookmark(lib.a.id, 5_000)
+        .unwrap()
+        .unwrap()
+        .id;
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app(&mut cx, &lib);
+    select(&view, vcx, &lib.a);
+    focus_app(vcx, &view);
+
+    view.update(vcx, |app, cx| {
+        app.begin_bookmark_rename(lib.a.id, bm_id, true, cx);
+        assert!(app.video.bookmarks.renaming.is_some());
+        app.toggle_inspector(cx);
+    });
+    render_ui(vcx);
+
+    view.update(vcx, |app, _| {
+        assert!(
+            app.video.bookmarks.renaming.is_none(),
+            "hiding the inspector must cancel an open panel bookmark rename"
+        );
+    });
+}

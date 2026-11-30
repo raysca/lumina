@@ -255,3 +255,27 @@ fn the_hidden_hud_fades_out_without_taking_clicks() {
     );
     crate::motion::EXITS.with(|on| on.set(false));
 }
+
+#[core::prelude::v1::test]
+fn hiding_hud_closes_rate_popover_so_h_restores_hud() {
+    let mut cx = crate::tests::TestApp::single();
+    let (_dir, view, vcx) = open_viewer("hud_h_popover", &mut cx);
+    crate::tests::helpers::focus_app(vcx, &view);
+    view.update(vcx, |app, cx| {
+        app.enter_immersive_fullscreen(None, cx);
+        app.toggle_rate_popover(cx);
+        assert!(app.rate_popover_open);
+        app.toggle_immersive_hud(cx);
+        assert!(!app.immersive_hud_visible, "HUD hides");
+        assert!(
+            !app.rate_popover_open,
+            "hiding the HUD must close rate_popover_open so its backdrop cannot block H"
+        );
+    });
+    render_ui(vcx);
+
+    keystrokes(vcx, "h");
+    view.update(vcx, |app, _| {
+        assert!(app.immersive_hud_visible, "H restores the HUD");
+    });
+}

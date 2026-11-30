@@ -195,9 +195,16 @@ impl ViewerTransport {
         // The frames show as soon as the strip is ready; the track is a plain
         // progress bar only until then.
         let has_frames = !frames.is_empty();
-        // The track spans the stage less the 28px side padding; labels are
-        // laid out against it before layout measures it.
-        let track_width = super::stage_width(this).unwrap_or(1280.0) - 56.0;
+        // The track spans the stage less the 28px side padding (and the
+        // floating info drawer in immersive mode); labels are laid out against
+        // it before layout measures it.
+        let panel_inset = if this.is_immersive_fullscreen && super::info_panel_shown(this) {
+            super::INFO_PANEL_WIDTH
+        } else {
+            0.0
+        };
+        let track_width =
+            (super::stage_width(this).unwrap_or(1280.0) - panel_inset - 56.0).max(0.0);
 
         div()
             .id("video-transport")

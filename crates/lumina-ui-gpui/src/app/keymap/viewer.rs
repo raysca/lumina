@@ -266,9 +266,9 @@ impl LuminaApp {
     }
 
     /// Keys while the bookmarks popover is open: ↑/↓ move the focused row, ↵
-    /// seeks to it, ⌫/⌦ delete it (never the video) and Esc closes the
-    /// popover, not the viewer. Runs before the global ↵ (close viewer).
-    /// Returns `true` when the key was absorbed.
+    /// seeks to it, ⌫/⌦ delete it (never the video), Esc closes the popover
+    /// (not the viewer), and all other non-system keys are absorbed so they
+    /// cannot mutate or navigate the video behind it.
     pub(crate) fn handle_bookmarks_popover_key(
         &mut self,
         key: &str,
@@ -280,7 +280,7 @@ impl LuminaApp {
         }
         let m = &keystroke.modifiers;
         if m.platform || m.control || m.alt || m.shift {
-            return false;
+            return true;
         }
         let count = self.video.bookmarks.list.len();
         let focused_id = self
@@ -316,7 +316,7 @@ impl LuminaApp {
                 self.close_bookmarks_menu();
                 cx.notify();
             }
-            _ => return false,
+            _ => {}
         }
         true
     }

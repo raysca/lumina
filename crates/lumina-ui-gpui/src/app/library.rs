@@ -71,6 +71,8 @@ impl LuminaApp {
         // Includes the tag-load request, so an in-flight load for the old
         // library cannot land on the new one.
         self.clear_selection_fields();
+        self.panel_bookmarks = None;
+        self.video.bookmarks = Default::default();
         self.selection = AlbumSelection::AllLibrary;
         self.stacks.reset();
         // The map's points and clusters belong to the old library.

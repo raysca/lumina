@@ -280,3 +280,101 @@ fn palette_commands_run_and_hide_when_not_applicable() {
         }
     });
 }
+
+#[core::prelude::v1::test]
+fn immersive_info_drawer_does_not_overlap_transport() {
+    let (_dir, engine, view, vcx, ids) = open("bmk_immersive_drawer", true);
+    seed_marks(&engine, ids[0], &[5]);
+    view.update(vcx, |app, cx| {
+        app.reload_bookmarks();
+        app.inspector_open = true;
+        app.enter_immersive_fullscreen(None, cx);
+    });
+    render_ui(vcx);
+
+    let transport = vcx
+        .debug_bounds("viewer-hud-transport")
+        .expect("immersive video transport renders");
+    let drawer = vcx
+        .debug_bounds("viewer-info-drawer")
+        .expect("immersive info drawer renders");
+    assert!(
+        transport.right() <= drawer.left(),
+        "transport ({transport:?}) must stay left of info drawer ({drawer:?})"
+    );
+
+    crate::tests::helpers::click(vcx, "video-bookmarks-button");
+    render_ui(vcx);
+    view.update(vcx, |app, _| {
+        assert!(
+            app.video.bookmarks.menu_open,
+            "bookmarks button must remain clickable beside the immersive info drawer"
+        );
+    });
+}
+
+#[core::prelude::v1::test]
+fn bookmarks_popover_absorbs_viewer_keys_and_stage_click_dismisses() {
+    let (_dir, engine, view, vcx, ids) = open("bmk_popover_absorb", true);
+    seed_marks(&engine, ids[0], &[5, 25]);
+    view.update(vcx, |app, cx| {
+        app.reload_bookmarks();
+        app.video.playback_time = 10.0;
+        app.toggle_bookmarks_menu(cx);
+    });
+    render_ui(vcx);
+
+    for k in ["space", "shift-enter", "right", "b", "0", "p", "l", "]"] {
+        keystrokes(vcx, k);
+    }
+    view.update(vcx, |app, _| {
+        assert!(app.is_fullscreen_viewer, "popover must absorb shift-enter");
+        assert!(app.video.bookmarks.menu_open, "popover stays open");
+        assert!(!app.video.is_playing, "popover must absorb space");
+        assert_eq!(app.video.playback_time, 10.0, "popover must absorb ]");
+        assert_eq!(
+            app.selected_item.as_ref().map(|i| i.id),
+            Some(ids[0]),
+            "popover must absorb right arrow"
+        );
+        assert_eq!(rows(&engine, ids[0]).len(), 2, "popover must absorb b");
+        assert!(app.item_ratings.is_empty(), "popover must absorb 0");
+        assert!(app.item_flags.is_empty(), "popover must absorb p");
+    });
+
+    crate::tests::helpers::click(vcx, "viewer-menu-dismiss");
+    render_ui(vcx);
+    view.update(vcx, |app, _| {
+        assert!(
+            !app.video.bookmarks.menu_open,
+            "clicking the stage outside the transport bar must dismiss the popover"
+        );
+    });
+}
+
+#[core::prelude::v1::test]
+fn closing_viewer_clears_bookmark_rename_so_keys_are_not_trapped() {
+    let (_dir, engine, view, vcx, ids) = open("bmk_close_rename", true);
+    seed_marks(&engine, ids[0], &[5]);
+    let bm_id = rows(&engine, ids[0])[0].id;
+    view.update(vcx, |app, cx| {
+        app.reload_bookmarks();
+        app.toggle_bookmarks_menu(cx);
+        app.begin_bookmark_rename(ids[0], bm_id, false, cx);
+        assert!(app.video.bookmarks.renaming.is_some());
+        app.close_viewer(cx);
+    });
+    render_ui(vcx);
+    view.update(vcx, |app, _| {
+        assert!(
+            app.video.bookmarks.renaming.is_none() && !app.video.bookmarks.menu_open,
+            "closing the viewer must clear bookmark rename and popover state"
+        );
+    });
+    keystrokes(vcx, "right");
+    assert_eq!(
+        shown(&view, vcx),
+        ids[1],
+        "grid keyboard navigation must work after closing viewer"
+    );
+}

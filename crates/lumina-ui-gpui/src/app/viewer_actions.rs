@@ -360,6 +360,10 @@ impl LuminaApp {
         self.viewer_shortcuts_open = false;
         self.rate_popover_open = false;
         self.context_menu_state = None;
+        self.close_bookmarks_menu();
+        self.cancel_panel_bookmark_rename();
+        self.video.speed_menu_open = false;
+        self.video.tracks.audio_menu_open = false;
         // Closing the viewer (the Back button) discards an open draft.
         self.discard_edit_draft();
         self.viewer_state.reset();
@@ -456,9 +460,15 @@ impl LuminaApp {
     }
 
     /// Hides the immersive HUD at once; its top bar and transport fade out
-    /// over `motion::EXIT` without taking input.
+    /// over `motion::EXIT` without taking input. Any popover anchored to them
+    /// closes too so invisible backdrops or menus cannot trap keys or clicks.
     fn hide_immersive_hud(&mut self, cx: &mut Context<Self>) {
         self.immersive_hud_visible = false;
+        self.rate_popover_open = false;
+        self.context_menu_state = None;
+        self.video.speed_menu_open = false;
+        self.video.tracks.audio_menu_open = false;
+        self.close_bookmarks_menu();
         if crate::motion::exits_on() {
             self.hud_idle.hidden_at = Some(std::time::Instant::now());
             self.hud_idle.hides += 1;

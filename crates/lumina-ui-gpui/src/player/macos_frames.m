@@ -90,15 +90,19 @@ static double machSeconds(uint64_t ticks) {
 }
 
 - (void)stop {
-    dispatch_source_t timer = _timer;
-    _timer = nil;
-    if (timer) {
-        dispatch_source_cancel(timer);
-        // Wait out a pull in flight (it reads the outputs). Not from the
-        // queue itself: a pull's temporary reference can be the last one.
-        if (dispatch_get_specific(kFrameQueueKey) != kFrameQueueKey) {
-            dispatch_sync(_queue, ^{});
+    void (^cancelTimer)(void) = ^{
+        dispatch_source_t timer = _timer;
+        _timer = nil;
+        if (timer) {
+            dispatch_source_cancel(timer);
         }
+    };
+    // Cancel and nil `_timer` on `_queue` so `pull` / `wake` blocks never read
+    // the ARC strong ivar concurrently with teardown.
+    if (dispatch_get_specific(kFrameQueueKey) == kFrameQueueKey) {
+        cancelTimer();
+    } else {
+        dispatch_sync(_queue, cancelTimer);
     }
     os_unfair_lock_lock(&_lock);
     CVPixelBufferRef surface = _surface, snapshot = _snapshot;

@@ -348,6 +348,9 @@ impl LuminaApp {
         }
         retire_video_player(self.video.player.take());
         self.video.surface = None;
+        if let Some(frame) = self.video.pip_frame.take() {
+            self.retire_image(frame);
+        }
         self.video.item = None;
         self.video.pending_load_seek = None;
         self.video.is_playing = false;
@@ -358,10 +361,11 @@ impl LuminaApp {
         self.video.last_scrub_seek = None;
         self.video.seek_refresh_until = None;
         self.video.resume_after_scrub = false;
-        // A range belongs to one open video.
+        // A range, tracks, menus and bookmarks belong to one open video.
         self.video.loop_range = Default::default();
-        // So are its tracks, chapters and audio choice.
         self.video.tracks = Default::default();
+        self.video.speed_menu_open = false;
+        self.video.bookmarks = Default::default();
         // And its load failure.
         self.video.load_error = None;
         self.video.load_file_gone = false;
