@@ -149,15 +149,24 @@ fi
 tag_is_new=false
 existing_draft=false
 if [[ $IS_TAG -eq 1 ]]; then
-    release_json="$("$GH" release view "$TARGET" --repo "${REPO:-.}" \
-        --json tagName,isDraft,url 2>/dev/null || true)"
-    if [[ -z "$release_json" ]]; then
-        tag_is_new=true
-    elif [[ "$(printf '%s' "$release_json" | jq -r '.isDraft' 2>/dev/null)" == "true" ]]; then
-        tag_is_new=true
-        existing_draft=true
+    err_file="$(mktemp "${TMPDIR:-/tmp}/lumina-gh-release-err.XXXXXX")"
+    if release_json="$("$GH" release view "$TARGET" --repo "${REPO:-.}" \
+        --json tagName,isDraft,url 2>"$err_file")"; then
+        rm -f "$err_file"
+        if [[ "$(printf '%s' "$release_json" | jq -r '.isDraft' 2>/dev/null)" == "true" ]]; then
+            tag_is_new=true
+            existing_draft=true
+        else
+            block "tag_is_new: $TARGET already has a published release"
+        fi
     else
-        block "tag_is_new: $TARGET already has a published release"
+        err_msg="$(cat "$err_file" 2>/dev/null || true)"
+        rm -f "$err_file"
+        if printf '%s' "$err_msg" | grep -qi "release not found"; then
+            tag_is_new=true
+        else
+            block "tag_is_new: could not check existing release for $TARGET ($err_msg)"
+        fi
     fi
 else
     tag_is_new=true

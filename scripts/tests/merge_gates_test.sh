@@ -91,6 +91,15 @@ fi
 if "$MERGE" "$WORK/x.json" >/dev/null 2>&1; then fail "merge needs an input"; else pass "merge needs an input"; fi
 if "$MERGE" "$WORK/x.json" "$WORK/nope.json" >/dev/null 2>&1; then fail "merge rejects a missing input"; else pass "merge rejects a missing input"; fi
 
+# === in-place merge ($OUT == $1) must not truncate the first input ===
+cp "$base" "$WORK/inplace.json"
+"$MERGE" "$WORK/inplace.json" "$WORK/inplace.json" "$mac" >/dev/null
+if [[ "$(jq -r '.gates.macos_signed and .gates.on_main and .version == "0.3.0"' "$WORK/inplace.json")" == "true" ]]; then
+    pass "in-place merge preserves the first input and merges later gates"
+else
+    fail "in-place merge preserves the first input and merges later gates" "$(cat "$WORK/inplace.json")"
+fi
+
 # === verdict -> release flag mapping ===
 # Mirrors the publish job's action-gh-release expression. Kept here so the rule
 # is proven without a GitHub run.

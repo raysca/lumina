@@ -245,7 +245,7 @@ the run page.
 
 ```bash
 gh workflow run release.yml -f dry_run=true -f ref=<branch>   # build + gates, no tag or release
-gh workflow run release.yml -f publish_unsupported_preview=true   # publish a non-notarized draft as a PRE-RELEASE
+gh workflow run release.yml --ref vX.Y.Z -f publish_unsupported_preview=true   # publish a non-notarized draft as a PRE-RELEASE
 ```
 
 The dry run uploads a `release-dry-run` artifact with the gate results and the
@@ -258,7 +258,7 @@ release notes it would write. Use it on a branch before tagging.
 - **The build failed**: re-run the failed job on the run page, or push a fixed
   tag.
 - **A draft needs publishing by hand**: publishing a *non-notarized* draft as a
-  preview is a manual override: `gh workflow run release.yml -f
+  preview is a manual override: `gh workflow run release.yml --ref vX.Y.Z -f
   publish_unsupported_preview=true`. It requires approval of the
   `release-override` environment, publishes the draft as a **pre-release**
   (never as a stable release), and refuses a notarized build, which publishes

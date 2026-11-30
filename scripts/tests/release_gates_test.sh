@@ -208,6 +208,27 @@ set_release '{"tagName":"v0.2.0","isDraft":true,"url":"https://x"}' "$d"
 if gates "$d" "$TAG" "$d/out/g3.json" >/dev/null 2>&1; then pass "tag_is_new allows an existing draft"; else fail "tag_is_new allows an existing draft"; fi
 if [[ "$(jq -r '.existing_draft' "$d/out/g3.json")" == "true" ]]; then pass "an existing draft is recorded"; else fail "an existing draft is recorded"; fi
 
+# === tag path: gh release view transient/auth error must block, not pass ===
+cat > "$d/bin/gh" <<'EOF'
+#!/bin/sh
+case "$1 $2" in
+  "run list") cat "$GH_STUB_DIR/runs.json" 2>/dev/null || echo '[]' ;;
+  "release view") echo "HTTP 502: Bad Gateway" >&2; exit 1 ;;
+  *) echo "gh stub: unhandled $*" >&2; exit 1 ;;
+esac
+EOF
+chmod +x "$d/bin/gh"
+if gates "$d" "$TAG" "$d/out/g4.json" >/dev/null 2>&1; then
+    fail "tag_is_new must fail when gh release view errors"
+else
+    pass "tag_is_new must fail when gh release view errors"
+fi
+if grep -q "could not check existing release" "$d/out/g4.json"; then
+    pass "gh release view error explains the block"
+else
+    fail "gh release view error explains the block" "$(cat "$d/out/g4.json")"
+fi
+
 # === publish policy ===
 d="$(new_fixture policy)"
 # Helper: write a gates file with the given booleans and print the verdict.

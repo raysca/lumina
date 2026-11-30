@@ -6,7 +6,7 @@
     },
     "clippy": {
       "type": "script",
-      "command": "cargo clippy --workspace --all-targets -- -D warnings"
+      "command": "cargo clippy --workspace --all-targets --all-features -- -D warnings"
     },
     "test": {
       "type": "script",

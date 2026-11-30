@@ -37,6 +37,7 @@ jobs:
     timeout-minutes: 10
     outputs:
       dry_run: ${{ steps.resolve.outputs.dry_run }}
+      commit: ${{ steps.resolve.outputs.commit }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -47,12 +48,20 @@ jobs:
         id: resolve
         run: |
           set -euo pipefail
+          commit="$(git rev-parse HEAD)"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
           if [[ "${{ inputs.dry_run }}" == "true" ]]; then
             echo "dry_run=true" >> "$GITHUB_OUTPUT"
-            echo "target=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+            echo "target=$commit" >> "$GITHUB_OUTPUT"
           else
+            raw_ref="${{ inputs.ref || github.ref_name }}"
+            target="${raw_ref#refs/tags/}"
+            if ! git rev-parse -q --verify "refs/tags/$target" >/dev/null; then
+              echo "error: non-dry-run release requires a tag (got '$raw_ref'); pass --ref vX.Y.Z, -f ref=vX.Y.Z, or -f dry_run=true" >&2
+              exit 1
+            fi
             echo "dry_run=false" >> "$GITHUB_OUTPUT"
-            echo "target=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+            echo "target=$target" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Checkout main so ancestry is checked against the server
@@ -111,7 +120,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || github.ref }}
+          ref: ${{ needs.preflight.outputs.commit }}
 
       - name: Download the gates
         uses: actions/download-artifact@v4
@@ -213,7 +222,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || github.ref }}
+          ref: ${{ needs.preflight.outputs.commit }}
 
       - name: Download the gates
         uses: actions/download-artifact@v4
@@ -309,7 +318,7 @@ jobs:
   # is no manifest and installed apps can only update by hand.
   manifest:
     name: sign the update manifest
-    needs: [macos, linux]
+    needs: [preflight, macos, linux]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -319,7 +328,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || github.ref }}
+          ref: ${{ needs.preflight.outputs.commit }}
 
       - name: Install jq
         run: sudo apt-get update && sudo apt-get install -y jq
@@ -368,11 +377,15 @@ jobs:
             gates/macos/release-gates.json gates/linux/release-gates.json
 
       - name: Assemble and sign the manifest
-        if: "env.HAS_UPDATE_SIGNING_KEY == 'true' && !inputs.dry_run"
+        if: "env.HAS_UPDATE_SIGNING_KEY == 'true' && !inputs.dry_run && needs.preflight.outputs.dry_run != 'true'"
         env:
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
         run: |
           set -euo pipefail
+          if [[ "$(jq -r '.dry_run' release-gates.json)" == "true" ]]; then
+            echo "error: refusing to sign update manifest on a dry-run gates file" >&2
+            exit 1
+          fi
           VERSION="$(jq -r '.version' release-gates.json)"
           TAG="$(jq -r '.tag' release-gates.json)"
           PAGE="https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}"
@@ -412,11 +425,11 @@ jobs:
           ./scripts/record_gate.sh release-gates.json manifest_signed false "UPDATE_SIGNING_KEY not set: no update manifest"
 
       - name: Record a dry run's manifest gate
-        if: inputs.dry_run
+        if: inputs.dry_run || needs.preflight.outputs.dry_run == 'true'
         run: './scripts/record_gate.sh release-gates.json manifest_signed false "dry run: no release manifest"'
 
       - name: Upload the manifest
-        if: env.HAS_UPDATE_SIGNING_KEY == 'true'
+        if: env.HAS_UPDATE_SIGNING_KEY == 'true' && !inputs.dry_run && needs.preflight.outputs.dry_run != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: lumina-update-manifest
@@ -461,7 +474,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || github.ref }}
+          ref: ${{ needs.preflight.outputs.commit }}
 
       - name: Install jq
         run: sudo apt-get update && sudo apt-get install -y jq
@@ -484,29 +497,57 @@ jobs:
           name: lumina-linux-amd64
           path: dist/linux
 
+      - name: Check gate flags
+        id: gate_flags
+        run: |
+          set -euo pipefail
+          echo "dry_run=$(jq -r '.dry_run' release-gates.json)" >> "$GITHUB_OUTPUT"
+          echo "manifest_signed=$(jq -r '.gates.manifest_signed' release-gates.json)" >> "$GITHUB_OUTPUT"
+
       - name: Download the manifest
-        if: hashFiles('release-gates.json') != '' && inputs.dry_run != true
+        if: steps.gate_flags.outputs.manifest_signed == 'true' && inputs.dry_run != true && steps.gate_flags.outputs.dry_run != 'true'
         uses: actions/download-artifact@v4
         with:
           name: lumina-update-manifest
           path: dist
-        continue-on-error: true
 
       - name: Decide the verdict
         id: verdict
         run: |
           set -euo pipefail
+          if [[ "$(jq -r '.dry_run' release-gates.json)" == "true" ]]; then
+            echo "verdict=draft" >> "$GITHUB_OUTPUT"
+            echo "policy verdict: draft (dry run)"
+            exit 0
+          fi
           # The manual override may only ever publish a preview: it can lift a
-          # draft, never make a non-notarized build a normal stable release.
+          # draft, never make a non-notarized build a normal stable release, and
+          # never bypass the core blocking gates.
           if [[ "${{ inputs.publish_unsupported_preview }}" == "true" ]]; then
             if [[ "$(jq -r '.gates.macos_notarized' release-gates.json)" == "true" ]]; then
               echo "error: publish_unsupported_preview is for a non-notarized preview; a notarized build publishes itself" >&2
               exit 1
             fi
+            if [[ "$(jq -r '[.gates.version_match, .gates.tag_plain_semver, .gates.on_main, .gates.ci_green, .gates.tag_is_new] | all' release-gates.json)" != "true" ]]; then
+              echo "error: publish_unsupported_preview refused because blocking release gates did not pass" >&2
+              exit 1
+            fi
             echo "verdict=publish-prerelease" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          verdict="$(./scripts/publish_policy.sh release-gates.json || true)"
+          rc=0
+          verdict="$(./scripts/publish_policy.sh release-gates.json)" || rc=$?
+          if [[ $rc -ne 0 && $rc -ne 1 ]]; then
+            echo "error: publish_policy.sh failed with exit code $rc" >&2
+            exit "$rc"
+          fi
+          case "$verdict" in
+            publish|draft|draft-prerelease) ;;
+            *)
+              echo "error: unexpected publish_policy verdict '$verdict'" >&2
+              exit 1
+              ;;
+          esac
           echo "verdict=$verdict" >> "$GITHUB_OUTPUT"
           echo "policy verdict: $verdict"
 
@@ -514,9 +555,28 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p release
-          cp dist/macos/*.zip dist/macos/*.dmg dist/macos/SHA256SUMS.txt release/ 2>/dev/null || true
-          cp dist/linux/* release/ 2>/dev/null || true
-          cp dist/update.json dist/update.json.sig release/ 2>/dev/null || true
+          shopt -s nullglob
+          zips=(dist/macos/*.zip)
+          if [[ ${#zips[@]} -eq 0 || ! -f dist/macos/SHA256SUMS.txt ]]; then
+            echo "error: missing macOS zip or SHA256SUMS.txt in dist/macos" >&2
+            exit 1
+          fi
+          cp "${zips[@]}" dist/macos/SHA256SUMS.txt release/
+          dmgs=(dist/macos/*.dmg)
+          if [[ ${#dmgs[@]} -gt 0 ]]; then
+            cp "${dmgs[@]}" release/
+          fi
+          linux_files=(dist/linux/*)
+          if [[ ${#linux_files[@]} -gt 0 ]]; then
+            cp "${linux_files[@]}" release/
+          fi
+          if [[ "${{ steps.gate_flags.outputs.manifest_signed }}" == "true" ]]; then
+            if [[ ! -f dist/update.json || ! -f dist/update.json.sig ]]; then
+              echo "error: manifest_signed is true but dist/update.json(.sig) is missing" >&2
+              exit 1
+            fi
+            cp dist/update.json dist/update.json.sig release/
+          fi
           # An unsigned Linux package is never attached: Linux is not a
           # supported release yet (RELEASING.md).
           if [[ "$(jq -r '.gates.linux_signed' release-gates.json)" != "true" ]]; then
@@ -561,7 +621,7 @@ jobs:
         run: echo "name=$(jq -r '.tag' release-gates.json)" >> "$GITHUB_OUTPUT"
 
       - name: Publish (or draft)
-        if: steps.verdict.outputs.verdict != '' && inputs.dry_run != true
+        if: steps.verdict.outputs.verdict != '' && inputs.dry_run != true && steps.gate_flags.outputs.dry_run != 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.tag.outputs.name }}

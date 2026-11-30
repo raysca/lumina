@@ -20,11 +20,14 @@ OUT="${1:?usage: merge_gates.sh <output.json> <input.json>...}"
 shift
 [[ $# -gt 0 ]] || { echo "merge_gates: need at least one input" >&2; exit 2; }
 
-for f in "$OUT" "$@"; do
-    [[ "$OUT" == "$f" ]] && continue
+for f in "$@"; do
     [[ -f "$f" ]] || { echo "merge_gates: no file at $f" >&2; exit 2; }
 done
 command -v jq >/dev/null || { echo "merge_gates: jq is required" >&2; exit 2; }
+
+mkdir -p "$(dirname "$OUT")"
+tmp_out="$(mktemp "$(dirname "$OUT")/.merge-gates.XXXXXX")"
+trap 'rm -f "$tmp_out"' EXIT
 
 # jq merges: later files override scalar gates only upward (true wins), and
 # skipped entries are concatenated then de-duplicated keeping first order.
@@ -43,7 +46,8 @@ jq -s '
         )
         | .skipped = ((.skipped // []) + ($f.skipped // []) | reduce .[] as $s ([]; if index($s) then . else . + [$s] end))
       )
-' "$@" > "$OUT"
+' "$@" > "$tmp_out"
+mv "$tmp_out" "$OUT"
 
 echo "merged $(($#)) gate files into $OUT"
 jq -c '.gates' "$OUT"
