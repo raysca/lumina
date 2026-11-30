@@ -39,6 +39,7 @@ fn only_a_just_decoded_thumbnail_fades_in() {
         app.handle_ui_message(
             crate::UiMessage::ThumbnailLoaded {
                 id: fresh,
+                generation: app.library_generation,
                 frame: super::helpers::tiny_decoded_frame(fresh),
                 requested_size: crate::views::grid::THUMBNAIL_SIZE_MAX,
             },
@@ -251,6 +252,7 @@ fn the_viewer_grows_out_of_the_tile_it_opens_from() {
             app.handle_ui_message(
                 crate::UiMessage::ThumbnailLoaded {
                     id,
+                    generation: app.library_generation,
                     frame: super::helpers::tiny_decoded_frame(id),
                     requested_size: crate::views::grid::THUMBNAIL_SIZE_MAX,
                 },
@@ -310,6 +312,7 @@ fn a_page_without_a_grid_does_not_zoom_from_an_old_tile() {
             app.handle_ui_message(
                 crate::UiMessage::ThumbnailLoaded {
                     id,
+                    generation: app.library_generation,
                     frame: super::helpers::tiny_decoded_frame(id),
                     requested_size: crate::views::grid::THUMBNAIL_SIZE_MAX,
                 },

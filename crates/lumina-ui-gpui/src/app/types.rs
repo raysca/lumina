@@ -114,6 +114,7 @@ pub enum UiMessage {
     },
     ThumbnailLoaded {
         id: MediaId,
+        generation: u64,
         frame: DecodedFrame,
         /// The decode size (long edge, device px) this frame was requested at,
         /// stored with the texture so a bigger tile can refresh it.

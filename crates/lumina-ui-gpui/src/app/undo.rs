@@ -560,6 +560,13 @@ impl LuminaApp {
             self.show_warning_toast("Finish editing the photo first", cx);
             return None;
         }
+        if matches!(
+            action,
+            UndoAction::Trashed { .. } | UndoAction::DuplicateMerge { .. }
+        ) && self.delete_busy(cx)
+        {
+            return None;
+        }
         if let UndoAction::TemplateDeleted { index, template } = action {
             return self
                 .replay_template_delete(*index, template, before, cx)

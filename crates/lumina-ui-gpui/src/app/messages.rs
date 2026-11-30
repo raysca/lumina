@@ -242,6 +242,9 @@ impl LuminaApp {
                     self.evict_rendered(&changed_files);
                 }
                 if should_clear_selection {
+                    if self.is_fullscreen_viewer {
+                        self.close_viewer(cx);
+                    }
                     self.clear_selection(cx);
                 } else if rows_added > 0 {
                     self.keep_selection_after_additions(rows_added, batch_len, cx);
@@ -269,10 +272,13 @@ impl LuminaApp {
                     }
                 }
             }
+            UiMessage::ThumbnailLoaded { generation, .. }
+                if generation != self.library_generation => {}
             UiMessage::ThumbnailLoaded {
                 id,
                 frame,
                 requested_size,
+                ..
             } => {
                 let Some(state) = self.grid_state.as_ref() else {
                     return;

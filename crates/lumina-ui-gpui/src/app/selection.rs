@@ -18,6 +18,9 @@ impl LuminaApp {
         }
         let total_count = self.navigation_count();
         if total_count == 0 {
+            if self.is_fullscreen_viewer {
+                self.close_viewer(cx);
+            }
             self.clear_selection(cx);
             return;
         }
@@ -183,16 +186,11 @@ impl LuminaApp {
         {
             self.discard_edit_draft();
         }
-        self.cancel_panel_bookmark_rename();
         self.selected_item = Some(item.clone());
         self.sync_missing_card();
         self.watch_missing_drive(cx);
         self.set_viewer_image(None);
-        self.tag_input_active = false;
-        self.tag_input_buffer.clear();
-        self.caption.input_active = false;
-        self.caption.input_buffer.clear();
-        self.cancel_batch_edit();
+        self.clear_inspector_inputs();
 
         let cached = self.grid_state.as_ref().and_then(|state| {
             state
@@ -266,7 +264,7 @@ impl LuminaApp {
                         // with no remaining target are reset. The request bump
                         // stops a late tag load for the deselected card.
                         self.selected_index = None;
-                        self.cancel_panel_bookmark_rename();
+                        self.clear_inspector_inputs();
                         self.selected_item = None;
                         self.set_viewer_image(None);
                         self.selected_item_tags.clear();
@@ -357,13 +355,29 @@ impl LuminaApp {
     /// Count refreshes run inside scan, undo, and tag-mutation paths that
     /// already notify their own caller, so they use this version to drop a
     /// selection that no longer belongs to the active view.
+    /// Closes every inspector inline editor (tags, single/batch title,
+    /// caption, date, location, and panel bookmark rename).
+    pub(crate) fn clear_inspector_inputs(&mut self) {
+        self.cancel_panel_bookmark_rename();
+        self.tag_input_active = false;
+        self.tag_input_buffer.clear();
+        self.caption.input_active = false;
+        self.caption.input_buffer.clear();
+        self.caption.title_input_active = false;
+        self.caption.title_input_buffer.clear();
+        self.caption.date_input_active = false;
+        self.caption.date_input_buffer.clear();
+        self.caption.location_input_active = false;
+        self.caption.location_input_buffer.clear();
+        self.cancel_batch_edit();
+    }
+
     pub(crate) fn clear_selection_fields(&mut self) {
         // No photo is shown any more, so a draft would have nothing to edit.
         self.discard_edit_draft();
         self.selected_indices.clear();
         self.selection_anchor = None;
         self.selected_index = None;
-        self.cancel_panel_bookmark_rename();
         self.selected_item = None;
         self.set_viewer_image(None);
         self.selected_item_tags.clear();
@@ -375,9 +389,7 @@ impl LuminaApp {
         self.batch_metadata = BatchMetadataSummary::default();
         self.batch_load.invalidate();
         self.grid_drag.clear();
-        self.cancel_batch_edit();
-        self.tag_input_active = false;
-        self.tag_input_buffer.clear();
+        self.clear_inspector_inputs();
     }
 
     /// Anything is selected. Never reads rows.

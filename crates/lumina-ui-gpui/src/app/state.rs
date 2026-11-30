@@ -1210,8 +1210,17 @@ impl LuminaApp {
         let tx = self.ui_tx.clone();
         let failures = state.thumb_failures.clone();
         let in_flight = state.in_flight.clone();
+        let generation = self.library_generation;
         Some(move |frame| {
-            on_thumbnail_result(&failures, &in_flight, &tx, id, requested_size, frame)
+            on_thumbnail_result(
+                &failures,
+                &in_flight,
+                &tx,
+                id,
+                generation,
+                requested_size,
+                frame,
+            )
         })
     }
 
@@ -1295,6 +1304,7 @@ pub(crate) fn on_thumbnail_result(
     in_flight: &parking_lot::Mutex<HashSet<MediaId>>,
     tx: &async_channel::Sender<UiMessage>,
     id: MediaId,
+    generation: u64,
     requested_size: u32,
     frame: Option<lumina_core::DecodedFrame>,
 ) {
@@ -1310,6 +1320,7 @@ pub(crate) fn on_thumbnail_result(
     let _ = match frame {
         Some(frame) => tx.send_blocking(UiMessage::ThumbnailLoaded {
             id,
+            generation,
             frame,
             requested_size,
         }),

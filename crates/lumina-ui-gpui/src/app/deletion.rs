@@ -8,6 +8,9 @@ use crate::views::sidebar::AlbumSelection;
 
 impl LuminaApp {
     pub fn trash_or_restore_selected(&mut self, cx: &mut Context<Self>) {
+        if self.delete_busy(cx) {
+            return;
+        }
         let Some(item) = self.selected_item.clone() else {
             return;
         };
@@ -46,6 +49,9 @@ impl LuminaApp {
     }
 
     pub fn batch_trash_or_restore(&mut self, cx: &mut Context<Self>) {
+        if self.delete_busy(cx) {
+            return;
+        }
         let items = self.get_selected_items();
         if items.is_empty() {
             return;
@@ -96,7 +102,7 @@ impl LuminaApp {
 
     /// True (and says so) while a permanent delete still runs: a restore or
     /// a second delete meanwhile could act on the items it is removing.
-    fn delete_busy(&mut self, cx: &mut Context<Self>) -> bool {
+    pub(crate) fn delete_busy(&mut self, cx: &mut Context<Self>) -> bool {
         if self.delete_in_flight {
             self.show_toast(
                 "Lumina is still deleting. Try again when it finishes.".to_string(),
@@ -323,6 +329,9 @@ impl LuminaApp {
         }
         self.set_last_action(message);
         self.refresh_album_counts_soon(cx);
+        if self.is_fullscreen_viewer {
+            self.close_viewer(cx);
+        }
         self.clear_selection(cx);
     }
 

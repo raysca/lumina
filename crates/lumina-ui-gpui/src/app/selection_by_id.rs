@@ -92,12 +92,18 @@ impl LuminaApp {
         }
     }
 
-    /// [`Self::hold_selection`] for an undo/redo step that rewrites flags,
-    /// ratings or colour labels, which can move rows the same way.
+    /// [`Self::hold_selection`] for an undo/redo step that can reorder or
+    /// filter rows (flags, ratings, color labels, trash, favorite, tags,
+    /// dates, or duplicate merges).
     pub(crate) fn hold_for_history(&self, action: &UndoAction) -> Option<HeldSelection> {
         let moved = match action {
             UndoAction::Flag { changes } => changes.len(),
             UndoAction::Rating { changes } | UndoAction::ColorLabel { changes } => changes.len(),
+            UndoAction::Trashed { changes } | UndoAction::Favorite { changes } => changes.len(),
+            UndoAction::Tags { ids, .. } => ids.len(),
+            UndoAction::Date { .. } => 1,
+            UndoAction::BatchDate { changes } => changes.len(),
+            UndoAction::DuplicateMerge { merge } => merge.trashed().len(),
             _ => return None,
         };
         Some(self.hold_selection(&self.get_selected_ids(), moved))

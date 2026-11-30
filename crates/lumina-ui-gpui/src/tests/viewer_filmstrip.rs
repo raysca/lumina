@@ -74,6 +74,7 @@ fn viewer_filmstrip_centres_current_and_navigates() {
         app.handle_ui_message(
             crate::UiMessage::ThumbnailLoaded {
                 id: ids[10],
+                generation: app.library_generation,
                 frame: super::helpers::tiny_decoded_frame(ids[10]),
                 requested_size: crate::views::grid::THUMBNAIL_SIZE_MAX,
             },

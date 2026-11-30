@@ -35,6 +35,7 @@ fn fail(state: &GridState, tx: &async_channel::Sender<UiMessage>, id: MediaId) {
         &state.in_flight,
         tx,
         id,
+        0,
         crate::views::grid::THUMBNAIL_SIZE_MIN,
         None,
     );
@@ -149,6 +150,7 @@ fn thumbnail_callback_marks_and_messages_on_none() {
         &in_flight,
         &tx,
         id,
+        0,
         crate::views::grid::THUMBNAIL_SIZE_MIN,
         None,
     );
@@ -168,6 +170,7 @@ fn thumbnail_callback_marks_and_messages_on_none() {
         &in_flight,
         &tx,
         other,
+        0,
         crate::views::grid::THUMBNAIL_SIZE_MIN,
         Some(frame),
     );
@@ -205,6 +208,7 @@ fn conversion_failure_is_marked() {
         app.handle_ui_message(
             UiMessage::ThumbnailLoaded {
                 id,
+                generation: app.library_generation,
                 frame,
                 requested_size: crate::views::grid::THUMBNAIL_SIZE_MIN,
             },
@@ -1012,6 +1016,7 @@ fn a_small_source_is_not_refreshed_forever() {
         app.handle_ui_message(
             UiMessage::ThumbnailLoaded {
                 id,
+                generation: app.library_generation,
                 frame: super::helpers::tiny_decoded_frame(id),
                 requested_size: size,
             },
@@ -1033,4 +1038,47 @@ fn a_small_source_is_not_refreshed_forever() {
             .is_some(),
         "the small source's texture still paints"
     );
+}
+
+#[core::prelude::v1::test]
+fn late_thumbnail_from_closed_library_is_dropped() {
+    let (_dir_a, engine_a) = seed_library_undecodable("thumb_gen_a", 1);
+    let (dir_b, _engine_b) = seed_library_undecodable("thumb_gen_b", 1);
+    let mut cx = crate::tests::TestApp::single();
+    let app = cx.new(LuminaApp::new);
+    app.update(&mut *cx, |app, cx| {
+        let state_a = crate::views::grid::GridState::new(engine_a);
+        app.grid_state = Some(state_a);
+        let old_gen = app.library_generation;
+
+        crate::tests::helpers::install_library(app, dir_b.clone(), cx);
+        let state_b = app.grid_state.as_ref().expect("library B installed");
+        let id = MediaId(1);
+        state_b.in_flight.lock().insert(id);
+        state_b.mark_failed(id);
+
+        app.handle_ui_message(
+            UiMessage::ThumbnailLoaded {
+                id,
+                generation: old_gen,
+                frame: super::helpers::tiny_decoded_frame(id),
+                requested_size: crate::views::grid::THUMBNAIL_SIZE_MAX,
+            },
+            cx,
+        );
+
+        let state_b = app.grid_state.as_ref().expect("library B installed");
+        assert!(
+            !state_b.texture_cache.lock().contains(&id),
+            "stale ThumbnailLoaded from old library must not poison new library cache"
+        );
+        assert!(
+            state_b.in_flight.lock().contains(&id),
+            "stale ThumbnailLoaded must not clear new library in_flight claim"
+        );
+        assert!(
+            state_b.is_failed(id),
+            "stale ThumbnailLoaded must not clear new library failure mark"
+        );
+    });
 }

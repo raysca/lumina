@@ -589,3 +589,118 @@ fn clear_cache_buttons_read_clearing_while_a_clear_runs() {
     );
     let _ = std::fs::remove_dir_all(&cache);
 }
+
+#[core::prelude::v1::test]
+fn switching_or_deselecting_clears_single_item_inline_editors() {
+    let (_dir, engine) = seed_library("inline_clear", 2);
+    let items = engine.get_item_slice(0..2);
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, engine.clone());
+
+    view.update(vcx, |app, cx| {
+        app.select_item(items[0].clone(), cx);
+        app.start_title_input(cx);
+        app.caption.title_input_buffer = "Item Zero Title".to_string();
+        app.caption.date_input_active = true;
+        app.caption.date_input_buffer = "2024-01-01".to_string();
+        app.caption.location_input_active = true;
+        app.caption.location_input_buffer = "10.0, 20.0".to_string();
+
+        // Switching to another item must drop every inline editor so Enter
+        // cannot write item 0's buffer onto item 1.
+        app.select_item(items[1].clone(), cx);
+        assert!(
+            !app.caption.title_input_active
+                && !app.caption.date_input_active
+                && !app.caption.location_input_active
+                && !app.caption.input_active,
+            "switching items must clear all single-item inline editor flags"
+        );
+    });
+    assert_eq!(
+        engine.get_item_by_id(items[1].id).unwrap().title,
+        None,
+        "item 1 must not receive item 0's title"
+    );
+
+    // Cmd+clicking the sole selected card to deselect it must also clear editors.
+    view.update(vcx, |app, cx| {
+        app.selected_indices.clear();
+        app.selected_indices.insert(1);
+        app.selected_index = Some(1);
+        app.start_title_input(cx);
+        app.handle_card_click(items[1].clone(), 1, false, true, cx);
+        assert!(app.selected_item.is_none());
+        assert!(
+            !app.caption.title_input_active,
+            "deselecting the last item via Cmd+click must clear inline editors"
+        );
+    });
+}
+
+#[core::prelude::v1::test]
+fn trashing_last_item_in_viewer_closes_fullscreen_viewer() {
+    let (_dir, engine) = seed_library("viewer_trash_last", 1);
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, engine);
+    keystrokes(vcx, "home enter");
+    render_ui(vcx);
+
+    view.update(vcx, |app, cx| {
+        assert!(app.is_fullscreen_viewer);
+        app.trash_or_restore_selected(cx);
+        assert!(
+            !app.is_fullscreen_viewer,
+            "trashing the last item in the viewer must close the fullscreen viewer flag"
+        );
+    });
+}
+
+#[core::prelude::v1::test]
+fn trash_or_restore_selected_is_blocked_while_delete_in_flight() {
+    let (_dir, engine) = seed_library("delete_busy_restore", 1);
+    let item = engine.get_item_slice(0..1)[0].clone();
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, engine.clone());
+
+    view.update(vcx, |app, cx| {
+        app.select_item(item.clone(), cx);
+        app.delete_in_flight = true;
+        app.trash_or_restore_selected(cx);
+    });
+
+    assert!(
+        !engine.get_item_by_id(item.id).unwrap().is_trashed,
+        "trash_or_restore_selected must refuse while delete_in_flight is true"
+    );
+}
+
+#[core::prelude::v1::test]
+fn history_undo_of_trash_keeps_selected_indices_aligned() {
+    let (_dir, engine) = seed_library("undo_trash_sel", 3);
+    let items = engine.get_item_slice(0..3);
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, engine);
+
+    view.update(vcx, |app, cx| {
+        app.select_index(0, cx);
+        app.trash_or_restore_selected(cx);
+        // Item 0 was trashed, so index 0 is now items[1].
+        assert_eq!(app.selected_item.as_ref().map(|i| i.id), Some(items[1].id));
+        assert_eq!(app.selected_index, Some(0));
+
+        // Undoing puts items[0] back at index 0, shifting items[1] to index 1.
+        app.undo_last(cx);
+        assert_eq!(app.selected_item.as_ref().map(|i| i.id), Some(items[1].id));
+        assert_eq!(
+            app.selected_index,
+            Some(1),
+            "selected_index must follow items[1] to its new position after undo"
+        );
+        assert!(
+            app.selected_indices.contains(&1) && !app.selected_indices.contains(&0),
+            "selected_indices must follow items[1] to index 1, got {:?}",
+            app.selected_indices
+        );
+    });
+}

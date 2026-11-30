@@ -125,6 +125,7 @@ fn evicted_and_removed_thumbnails_are_queued_for_gpu_eviction() {
             app.handle_ui_message(
                 UiMessage::ThumbnailLoaded {
                     id,
+                    generation: app.library_generation,
                     frame: tiny_decoded_frame(id),
                     requested_size: crate::views::grid::THUMBNAIL_SIZE_MAX,
                 },
@@ -171,6 +172,7 @@ fn evicted_and_removed_thumbnails_are_queued_for_gpu_eviction() {
         app.handle_ui_message(
             UiMessage::ThumbnailLoaded {
                 id,
+                generation: app.library_generation,
                 frame: tiny_decoded_frame(id),
                 requested_size: crate::views::grid::THUMBNAIL_SIZE_MAX,
             },

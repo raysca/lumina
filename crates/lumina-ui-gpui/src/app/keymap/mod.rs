@@ -160,7 +160,7 @@ impl LuminaApp {
 
         // The viewer's right-click menu is modal: Escape closes it and every
         // other key (⌘A, ⌘Z, ]…) is absorbed so nothing changes what it acts on.
-        if self.is_fullscreen_viewer && self.context_menu_state.is_some() {
+        if self.viewer_shown() && self.context_menu_state.is_some() {
             if key == "escape" {
                 self.close_context_menu(cx);
             }
@@ -169,7 +169,7 @@ impl LuminaApp {
 
         // Any key that reaches the viewer brings the immersive HUD back
         // (I, ⌘K, arrows…), except H, which toggles it.
-        if self.is_fullscreen_viewer && !key.eq_ignore_ascii_case("h") {
+        if self.viewer_shown() && !key.eq_ignore_ascii_case("h") {
             self.wake_immersive_hud(cx);
         }
 
@@ -407,7 +407,7 @@ impl LuminaApp {
 
         // Enter/Return: Close viewer if open, or open selected item
         if key == "enter" || key == "return" {
-            if self.is_fullscreen_viewer {
+            if self.viewer_shown() {
                 self.close_viewer(cx);
             } else if let Some(ref item) = self.selected_item {
                 self.open_viewer(item.clone(), cx);
@@ -427,7 +427,7 @@ impl LuminaApp {
         }
 
         // Fullscreen Viewer Shortcuts
-        if self.is_fullscreen_viewer {
+        if self.viewer_shown() {
             if self.handle_viewer_key_down(key, cmd_or_ctrl, keystroke, window, cx) {
                 return;
             }

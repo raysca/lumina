@@ -82,37 +82,42 @@ impl LuminaApp {
             RULE_FILE_DIALOGS.with(|n| n.set(n.get() + 1));
         }
         #[cfg(not(test))]
-        cx.spawn(async move |this, cx| {
-            let name: String = album
-                .title
-                .chars()
-                .map(|c| if matches!(c, '/' | ':') { '-' } else { c })
-                .collect::<String>()
-                // A leading dot would make a hidden file.
-                .trim_start_matches('.')
-                .to_string();
-            let name = if name.is_empty() {
-                t("smart_album.untitled")
-            } else {
-                name
-            };
-            let Some(handle) = rfd::AsyncFileDialog::new()
-                .set_title(t("smart_album.export_dialog"))
-                .set_file_name(format!("{name}.json"))
-                .add_filter("JSON", &["json"])
-                .save_file()
-                .await
-            else {
-                return;
-            };
-            let path = handle.path().to_path_buf();
-            // Err only when the window has closed meanwhile.
-            this.update(cx, |app, cx| {
-                app.export_smart_album_rules_to(album.id, path, cx)
+        {
+            let generation = self.library_generation;
+            cx.spawn(async move |this, cx| {
+                let name: String = album
+                    .title
+                    .chars()
+                    .map(|c| if matches!(c, '/' | ':') { '-' } else { c })
+                    .collect::<String>()
+                    // A leading dot would make a hidden file.
+                    .trim_start_matches('.')
+                    .to_string();
+                let name = if name.is_empty() {
+                    t("smart_album.untitled")
+                } else {
+                    name
+                };
+                let Some(handle) = rfd::AsyncFileDialog::new()
+                    .set_title(t("smart_album.export_dialog"))
+                    .set_file_name(format!("{name}.json"))
+                    .add_filter("JSON", &["json"])
+                    .save_file()
+                    .await
+                else {
+                    return;
+                };
+                let path = handle.path().to_path_buf();
+                // Err only when the window has closed meanwhile.
+                this.update(cx, |app, cx| {
+                    if app.library_generation == generation {
+                        app.export_smart_album_rules_to(album.id, path, cx);
+                    }
+                })
+                .ok();
             })
-            .ok();
-        })
-        .detach();
+            .detach();
+        }
     }
 
     /// Writes smart album `id`'s rules to `path` off the UI thread.
