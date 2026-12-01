@@ -1,9 +1,15 @@
 # Update feature: review and remediation plan
 
-Status: **approved, revised after independent review. Commits 1 and 2 landed;
-commit 3 in progress.**
+Status: **approved, revised after independent review. All three commits
+landed.** `f6d856c` (the check), `86d04dc` (progress and cancel), `75416f8`
+(the restart).
+
+**What is still not exercised:** the end-to-end install needs a full
+(non-pre-release) release, which needs Developer ID signing the project does
+not have (§7). Everything above it — the check, the report, the download,
+the progress, the cancel, the staging and the swap — is covered by tests.
 Scope: the self-update feature (`crates/lumina-core/src/update/`,
-`crates/lumina-ui-gpui/src/app/updates.rs`) and its user-facing docs.
+`crates/lumina-ui-gpui/src/app/updates/`) and its user-facing docs.
 Method: read-only review of the update path, the release workflow, and the
 published release, with the GitHub API, `openssl`, `codesign` and `ditto`
 checked against the live release where it was safe to do so. An independent
