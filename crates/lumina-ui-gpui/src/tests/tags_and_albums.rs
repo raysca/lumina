@@ -936,3 +936,114 @@ fn typing_an_alias_tags_and_undoes_its_keyword() {
         );
     });
 }
+
+#[core::prelude::v1::test]
+fn tagging_multiple_items_in_untagged_clears_selection_instead_of_selecting_next_items() {
+    let (_temp_dir, engine) = seed_library("untagged_multi_tag", 4);
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, engine.clone());
+
+    view.update(vcx, |app, cx| {
+        app.select_album(AlbumSelection::Untagged, cx);
+        let items = app.get_active_slice(0..4);
+        assert_eq!(items.len(), 4);
+
+        app.handle_card_click(items[0].clone(), 0, false, false, cx);
+        app.handle_card_click(items[1].clone(), 1, true, false, cx);
+        assert_eq!(app.selected_indices, [0, 1].into_iter().collect());
+
+        app.start_tag_input(cx);
+        app.tag_input_buffer = "travel".to_string();
+        app.commit_tag_input(cx);
+
+        assert_eq!(
+            app.untagged_count, 2,
+            "the two tagged items left the Untagged view"
+        );
+        assert!(
+            app.selected_indices.is_empty()
+                && app.selected_index.is_none()
+                && app.selected_item.is_none(),
+            "once tagged items leave Untagged, remaining items must not be auto-selected (indices={:?}, index={:?}, item={:?})",
+            app.selected_indices,
+            app.selected_index,
+            app.selected_item.as_ref().map(|i| i.id)
+        );
+        assert!(
+            app.get_selected_ids().is_empty(),
+            "no remaining untagged items may be targeted by a follow-up action"
+        );
+    });
+}
+
+#[core::prelude::v1::test]
+fn tagging_in_tag_rule_smart_album_clears_removed_items_from_selection() {
+    let (_temp_dir, engine) = seed_library("smart_tag_rule", 4);
+    let album = engine
+        .create_smart_album(
+            "Not Done",
+            "tag",
+            lumina_core::MatchMode::All,
+            &[lumina_core::SmartAlbumRule {
+                field: lumina_core::RuleField::Tag,
+                operator: lumina_core::RuleOperator::NotEquals,
+                value: lumina_core::RuleValue::Text("done".to_string()),
+            }],
+        )
+        .unwrap();
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, engine);
+
+    view.update(vcx, |app, cx| {
+        app.refresh_album_counts();
+        app.select_album(AlbumSelection::User(album.id), cx);
+        let items = app.get_active_slice(0..4);
+        assert_eq!(items.len(), 4);
+
+        app.handle_card_click(items[0].clone(), 0, false, false, cx);
+        app.handle_card_click(items[1].clone(), 1, true, false, cx);
+        app.batch_add_tag("done".to_string(), cx);
+
+        assert_eq!(app.get_active_count(), 2);
+        assert!(
+            app.selected_indices.is_empty()
+                && app.selected_index.is_none()
+                && app.selected_item.is_none(),
+            "items leaving a tag-filtered smart album must clear selection instead of selecting shifted items"
+        );
+    });
+}
+
+#[core::prelude::v1::test]
+fn removing_tag_from_multiple_items_in_tag_view_clears_selection() {
+    let (_temp_dir, engine) = seed_library("tag_view_remove", 4);
+    let all_ids: Vec<_> = engine
+        .get_item_slice(0..4)
+        .into_iter()
+        .map(|i| i.id)
+        .collect();
+    engine
+        .add_tags_batch(&all_ids, &["beach".to_string()])
+        .unwrap();
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, engine);
+
+    view.update(vcx, |app, cx| {
+        app.refresh_album_counts();
+        app.select_album(AlbumSelection::Tag("beach".to_string()), cx);
+        let items = app.get_active_slice(0..4);
+        assert_eq!(items.len(), 4);
+
+        app.handle_card_click(items[0].clone(), 0, false, false, cx);
+        app.handle_card_click(items[1].clone(), 1, true, false, cx);
+        app.batch_remove_tag("beach".to_string(), cx);
+
+        assert_eq!(app.get_active_count(), 2);
+        assert!(
+            app.selected_indices.is_empty()
+                && app.selected_index.is_none()
+                && app.selected_item.is_none(),
+            "removing the active tag from multiple items must not select the remaining items"
+        );
+    });
+}

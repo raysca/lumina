@@ -117,6 +117,7 @@ impl LuminaApp {
         if ids.is_empty() {
             return;
         }
+        let held = self.hold_selection(&ids, ids.len());
 
         // Undo must only touch items this edit changes: items that already
         // had the tag keep it present after an undo.
@@ -147,8 +148,9 @@ impl LuminaApp {
             added: true,
         });
         self.sync_metadata_sidecars(&ids, cx);
-        self.refresh_selected_tags();
         self.refresh_album_counts();
+        self.reselect_held(held, cx);
+        self.refresh_selected_tags();
         self.show_undo_toast(format!("Added tag \"{}\"", clean), cx);
         cx.notify();
     }
@@ -162,6 +164,7 @@ impl LuminaApp {
         if ids.is_empty() {
             return;
         }
+        let held = self.hold_selection(&ids, ids.len());
 
         // Undo must only touch items this edit changes: items that already
         // lacked the tag keep it absent after an undo.
@@ -194,8 +197,9 @@ impl LuminaApp {
         self.sync_metadata_sidecars(&ids, cx);
         let message = format!("Removed tag \"{}\"", clean);
         self.set_last_action(message.clone());
-        self.refresh_selected_tags();
         self.refresh_album_counts();
+        self.reselect_held(held, cx);
+        self.refresh_selected_tags();
         self.show_undo_toast(message, cx);
         cx.notify();
     }
