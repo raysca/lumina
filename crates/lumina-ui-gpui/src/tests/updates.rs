@@ -53,7 +53,6 @@ fn relaunched() -> Result<()> {
 fn backend() -> UpdateBackend {
     UpdateBackend {
         check: newer,
-        manifest: |_, _| unreachable!("the manifest is only fetched on Linux"),
         stage: staged,
         install: installed,
         relaunch: relaunched,
@@ -227,6 +226,11 @@ fn offline(_: &AtomicBool) -> Result<Release> {
     Err(anyhow!(lumina_core::update::CHECK_FAILED))
 }
 
+/// GitHub has no full release: every release is a pre-release or a draft.
+fn no_release(_: &AtomicBool) -> Result<Release> {
+    Err(anyhow!(lumina_core::update::NoRelease))
+}
+
 fn unsigned(_: &Release, _: &AtomicBool) -> Result<StagedUpdate> {
     Err(anyhow!(lumina_core::update::install::UNSIGNED))
 }
@@ -264,6 +268,79 @@ fn check_reports_up_to_date_offline_and_uninstallable() {
         "an update this copy can't install offers the release page instead"
     );
     assert_eq!(counts(), (0, 0));
+}
+
+#[core::prelude::v1::test]
+fn a_missing_release_is_not_reported_as_a_connection_failure() {
+    let (view, vcx, _dir) = about_with(
+        "update_no_release",
+        UpdateBackend {
+            check: no_release,
+            ..backend()
+        },
+    );
+    click(vcx, "preferences-check-updates");
+    assert!(
+        status_shows(vcx, lumina_core::update::NO_RELEASE),
+        "no published release is its own message, not a connection error"
+    );
+    assert!(
+        !status_shows(vcx, lumina_core::update::CHECK_FAILED),
+        "the connection is fine: there is nothing published to find"
+    );
+    assert!(
+        vcx.debug_bounds("preferences-release-page").is_some(),
+        "the release page is the manual way to a preview build"
+    );
+    assert_eq!(
+        phase(&view, vcx),
+        UpdatePhase::NoRelease {
+            page_url: lumina_core::update::RELEASES_URL.into()
+        },
+        "the state says there is nothing to install"
+    );
+    assert_eq!(
+        counts(),
+        (0, 0),
+        "nothing is downloaded when there is no release"
+    );
+}
+
+#[core::prelude::v1::test]
+fn a_failed_check_still_offers_the_release_page() {
+    let (view, vcx, _dir) = about_with(
+        "update_failed_check",
+        UpdateBackend {
+            check: offline,
+            ..backend()
+        },
+    );
+    click(vcx, "preferences-check-updates");
+    assert!(
+        status_shows(vcx, lumina_core::update::CHECK_FAILED),
+        "a failed check says so in plain words"
+    );
+    assert!(
+        vcx.debug_bounds("preferences-release-page").is_some(),
+        "a failed check leaves the manual way out"
+    );
+    assert_eq!(
+        phase(&view, vcx),
+        UpdatePhase::Failed {
+            message: lumina_core::update::CHECK_FAILED.into(),
+            page_url: Some(lumina_core::update::RELEASES_URL.into()),
+        },
+        "the failure carries the release page"
+    );
+    // The release page is reachable by keyboard, not only by mouse.
+    focus_app(vcx, &view);
+    keystrokes(vcx, "tab tab tab tab");
+    let focus = view.update(vcx, |app, _| app.settings_focus.map(|b| b.id()));
+    assert_eq!(
+        focus,
+        Some("preferences-release-page"),
+        "Tab walks License, Acknowledgements, Check for Updates, then Release Page"
+    );
 }
 
 #[core::prelude::v1::test]

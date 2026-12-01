@@ -4,7 +4,7 @@
 
 | Platform | Status | Current artifacts |
 | --- | --- | --- |
-| macOS 12+ (arm64 + x86_64) | **Supported** (no release tagged yet) | Universal `Lumina.app`, `.zip`, `.dmg` |
+| macOS 12+ (arm64 + x86_64) | **Supported** (preview tagged; no full release yet) | Universal `Lumina.app`, `.zip`, `.dmg` |
 | Windows (x86_64; arm64 later) | **Planned, not supported yet** | None today |
 | Linux (x86_64; arm64 later) | **In development, not supported yet** | Internal Ubuntu 24.04 amd64 `.deb` (glibc 2.39+); with the Linux release key set, the signed `.deb` also joins the draft release. Not a supported release |
 
@@ -59,6 +59,11 @@ make release        # no LUMINA_SIGN_IDENTITY: the scripts sign ad-hoc
 Publish it **as a GitHub pre-release**. The updater asks `releases/latest`,
 which skips pre-releases, so an ad-hoc build is never offered to an installed
 app, and the release is unmistakably a preview rather than a supported version.
+
+While every release is a pre-release, `releases/latest` answers 404. Lumina
+reads that as "no published release yet", not as a failed connection: About
+says so and offers the release page, which is where a preview user is sent
+anyway.
 
 What users get:
 

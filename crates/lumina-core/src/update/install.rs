@@ -94,9 +94,18 @@ fn bundle_of(exe: &Path) -> Result<PathBuf> {
     Ok(bundle.to_path_buf())
 }
 
-/// The bundle's Developer ID designated requirement, if it has one. An
-/// ad-hoc signature pins a hash no new build can match, so it returns `None`
-/// and the signed manifest is the trust anchor instead.
+/// The bundle's Developer ID designated requirement, if it has one.
+///
+/// Two independent guards keep an ad-hoc build out, and both are needed:
+///
+/// - `codesign` prints an ad-hoc signature's requirement as a **comment**,
+///   `# designated => cdhash H"…" or cdhash …`. A cdhash pins one exact
+///   build, so no other build can meet it: there is no Developer ID to pin.
+/// - The requirement of a real Developer ID build names `anchor apple
+///   generic` and a `subject.OU`; a cdhash requirement has neither.
+///
+/// So an ad-hoc build has no requirement to check against, and the signed
+/// manifest is its trust anchor instead.
 fn designated_requirement(bundle: &Path) -> Option<String> {
     let output = run_tool(Command::new("codesign").arg("-d").arg("-r-").arg(bundle)).ok()?;
     // The requirement is on stdout; older systems print it on stderr.
@@ -105,10 +114,16 @@ fn designated_requirement(bundle: &Path) -> Option<String> {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    text.lines()
-        .find_map(|l| l.trim().strip_prefix("designated => "))
-        .filter(|r| r.contains("anchor apple generic") && r.contains("subject.OU"))
-        .map(str::to_string)
+    text.lines().find_map(|line| {
+        let line = line.trim();
+        // The ad-hoc comment form: a cdhash requirement, and no team to pin.
+        if line.starts_with('#') {
+            return None;
+        }
+        let requirement = line.strip_prefix("designated => ")?;
+        (requirement.contains("anchor apple generic") && requirement.contains("subject.OU"))
+            .then(|| requirement.to_string())
+    })
 }
 
 /// Downloads `release` beside `bundle`, checks it, and unpacks it. Leaves
@@ -498,8 +513,24 @@ mod tests {
             .arg(&app)
             .output()
             .unwrap();
-        let own = String::from_utf8_lossy(&own.stdout);
-        let own = own
+        let own_text = String::from_utf8_lossy(&own.stdout);
+        // An ad-hoc signature prints its requirement as a comment, and it is
+        // that comment form — not only the content filter — that keeps the
+        // fixture out of `designated_requirement`.
+        assert!(
+            own_text
+                .lines()
+                .any(|l| l.trim_start().starts_with("# designated =>")),
+            "an ad-hoc requirement is printed as a comment: {own_text}"
+        );
+        assert!(
+            own_text.lines().all(|l| {
+                let l = l.trim();
+                !l.starts_with("designated => ") || !l.contains("anchor apple generic")
+            }),
+            "a cdhash requirement names neither a team nor an anchor"
+        );
+        let own = own_text
             .lines()
             // Ad-hoc signatures have an implicit requirement, printed as a comment.
             .find_map(|l| l.trim_start_matches("# ").strip_prefix("designated => "))

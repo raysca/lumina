@@ -91,7 +91,7 @@ fn render_updates(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> Div {
     let button = app.update_button();
     let label = match button {
         SettingsButton::RestartToUpdate => "Restart to Update",
-        SettingsButton::ReleasePage => "Open Release Page",
+        SettingsButton::ReleasePage => "Release Page",
         _ => "Check for Updates",
     };
     let on = app.config.auto_update_check;
@@ -108,6 +108,11 @@ fn render_updates(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> Div {
                 .flex_row()
                 .gap_2()
                 .child(row_button(app, cx, button, label, None))
+                // A check that failed leaves the manual way out beside the
+                // retry, so the user is never stuck on one button.
+                .when_some(app.update_page_button(), |row, page| {
+                    row.child(row_button(app, cx, page, "Release Page", None))
+                })
                 .child(
                     row_button(
                         app,

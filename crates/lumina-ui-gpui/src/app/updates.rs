@@ -44,6 +44,14 @@ pub enum UpdatePhase {
         page_url: String,
         message: String,
     },
+    /// The project has published no full release yet. GitHub's "latest
+    /// release" skips pre-releases and drafts, so a project whose only
+    /// release is a preview reports this. It is not a failure: there is
+    /// simply nothing to install, and the release page is the manual way
+    /// out.
+    NoRelease {
+        page_url: String,
+    },
     /// `page_url` offers the release page for a manual download.
     Failed {
         message: String,
@@ -56,7 +64,6 @@ pub enum UpdatePhase {
 #[derive(Clone, Copy)]
 pub struct UpdateBackend {
     pub check: fn(&AtomicBool) -> Result<Release>,
-    pub manifest: fn(&Release, &AtomicBool) -> Result<core_update::manifest::UpdateManifest>,
     pub stage: fn(&Release, &AtomicBool) -> Result<StagedUpdate>,
     pub install: fn(&StagedUpdate) -> Result<()>,
     pub relaunch: fn() -> Result<()>,
@@ -66,7 +73,6 @@ impl Default for UpdateBackend {
     fn default() -> Self {
         Self {
             check: core_update::fetch_latest,
-            manifest: core_update::fetch_manifest,
             stage: |release, cancel| install::stage(release, &install::running_bundle()?, cancel),
             install: |staged| install::install(staged, &install::running_bundle()?),
             relaunch: || install::relaunch_after_exit(&install::running_bundle()?),
@@ -150,21 +156,29 @@ impl LuminaApp {
         match result {
             Err(err) => {
                 log::warn!("update check: {err:#}");
-                self.set_update_phase(if manual {
-                    UpdatePhase::Failed {
+                // GitHub has no full release (every release is a pre-release
+                // or a draft). Not a connection problem: say what is true and
+                // offer the release page for a manual download.
+                if err.downcast_ref::<core_update::NoRelease>().is_some() {
+                    self.set_update_phase(UpdatePhase::NoRelease {
+                        page_url: core_update::RELEASES_URL.to_string(),
+                    });
+                } else if manual {
+                    self.set_update_phase(UpdatePhase::Failed {
                         message: err.to_string(),
-                        page_url: None,
-                    }
+                        // A failed check always leaves the manual way out.
+                        page_url: Some(core_update::RELEASES_URL.to_string()),
+                    });
                 } else {
-                    UpdatePhase::Idle
-                });
+                    self.set_update_phase(UpdatePhase::Idle)
+                }
             }
             Ok(release) => {
                 if core_update::is_newer(&release.version, env!("CARGO_PKG_VERSION")) {
                     if cfg!(target_os = "macos") {
                         self.download_update(release, manual, cx);
                     } else {
-                        self.managed_update(release, manual, cx);
+                        self.managed_update(release, cx);
                     }
                 } else {
                     self.set_update_phase(UpdatePhase::UpToDate);
@@ -174,56 +188,30 @@ impl LuminaApp {
         cx.notify();
     }
 
-    /// Linux: verify the release's manifest, then point at the package
-    /// manager instead of replacing root-owned files.
-    fn managed_update(&mut self, release: Release, manual: bool, cx: &mut Context<Self>) {
-        let manifest = self.updates.backend.manifest;
+    /// Linux: point at the package manager instead of replacing root-owned
+    /// files.
+    ///
+    /// Nothing is installed here, so the release's signed manifest gates
+    /// nothing: the version comes from GitHub's own API over TLS, and the
+    /// package manager — not Lumina — is what the user trusts with the
+    /// files. The manifest check would only be able to hide the advice.
+    fn managed_update(&mut self, release: Release, cx: &mut Context<Self>) {
         let version = release.version.clone();
         let page_url = release.page_url.clone();
-        let task = cx
-            .background_executor()
-            .spawn(async move { manifest(&release, &AtomicBool::new(false)) });
-        cx.spawn(async move |this, cx| {
-            let result = task.await;
-            let _ = this.update(cx, |app, cx| match result {
-                Ok(_) => {
-                    let message =
-                        core_update::managed_message(core_update::package_kind(), &version);
-                    app.set_update_phase(UpdatePhase::Managed {
-                        version: version.clone(),
-                        page_url,
-                        message: message.clone(),
-                    });
-                    app.show_toast_kind(
-                        ToastKind::Positive,
-                        format!("Lumina {version} is available"),
-                        Some(&message),
-                        None,
-                        cx,
-                    );
-                    cx.notify();
-                }
-                Err(err) => {
-                    log::warn!("update {version}: {err:#}");
-                    let message = err.to_string();
-                    if !manual {
-                        app.show_toast_kind(
-                            ToastKind::Warning,
-                            format!("Lumina {version} is available"),
-                            Some(&message),
-                            None,
-                            cx,
-                        );
-                    }
-                    app.set_update_phase(UpdatePhase::Failed {
-                        message,
-                        page_url: Some(page_url),
-                    });
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
+        let message = core_update::managed_message(core_update::package_kind(), &version);
+        self.set_update_phase(UpdatePhase::Managed {
+            version: version.clone(),
+            page_url,
+            message: message.clone(),
+        });
+        self.show_toast_kind(
+            ToastKind::Positive,
+            format!("Lumina {version} is available"),
+            Some(&message),
+            None,
+            cx,
+        );
+        cx.notify();
     }
 
     fn download_update(&mut self, release: Release, manual: bool, cx: &mut Context<Self>) {
@@ -328,6 +316,7 @@ impl LuminaApp {
     /// The release page in the browser, for a manual download.
     pub fn open_release_page(&mut self, cx: &mut Context<Self>) {
         match &self.updates.phase {
+            UpdatePhase::NoRelease { page_url } => cx.open_url(page_url),
             UpdatePhase::Failed {
                 page_url: Some(url),
                 ..
@@ -351,15 +340,32 @@ impl LuminaApp {
     }
 
     /// About's update button for the current state.
+    ///
+    /// This is the *primary* action. A failed check keeps "Check for
+    /// Updates" here, because retrying is what the user wants after a
+    /// connection error; the release page is offered beside it (see
+    /// [`LuminaApp::update_page_button`]).
     pub fn update_button(&self) -> crate::app::preferences::SettingsButton {
         use crate::app::preferences::SettingsButton;
         match &self.updates.phase {
             UpdatePhase::Ready(_) => SettingsButton::RestartToUpdate,
+            // Nothing to install yet: the release page is the manual way out.
+            UpdatePhase::NoRelease { .. } | UpdatePhase::Managed { .. } => {
+                SettingsButton::ReleasePage
+            }
+            _ => SettingsButton::CheckUpdates,
+        }
+    }
+
+    /// The extra button About shows beside the primary one, when there is a
+    /// manual way out to offer: the release page, for a check that failed.
+    pub fn update_page_button(&self) -> Option<crate::app::preferences::SettingsButton> {
+        use crate::app::preferences::SettingsButton;
+        match &self.updates.phase {
             UpdatePhase::Failed {
                 page_url: Some(_), ..
-            }
-            | UpdatePhase::Managed { .. } => SettingsButton::ReleasePage,
-            _ => SettingsButton::CheckUpdates,
+            } => Some(SettingsButton::ReleasePage),
+            _ => None,
         }
     }
 
@@ -375,6 +381,7 @@ impl LuminaApp {
                 staged.version
             ),
             UpdatePhase::Managed { message, .. } => message.clone(),
+            UpdatePhase::NoRelease { .. } => core_update::NO_RELEASE.to_string(),
             UpdatePhase::Failed { message, .. } => message.clone(),
         }
     }

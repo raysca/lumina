@@ -26,6 +26,11 @@ platform.
   choose neither, it installs whenever Lumina next quits and opens with your
   next launch. On Linux, About shows the new version and how to install it;
   nothing is replaced.
+- **No published release yet** is not an error. While every release is a
+  pre-release or a draft, GitHub's "latest release" has nothing to return;
+  About says so and offers **Release Page** for a manual download. A
+  failed check offers **Release Page** beside **Check for Updates**, so a
+  retry and the manual way out are both one click away.
 
 Nothing goes online unless you choose Check for Updates or turned on Check
 Daily.
@@ -36,7 +41,9 @@ Daily.
    `raysca/lumina`, with no user data (the user agent is just `Lumina`). That
    endpoint skips drafts and pre-releases, so publishing a release is what
    ships it. Only a plain `major.minor.patch` tag newer than the running
-   version counts.
+   version counts. **A 404 there means the project has published no full
+   release**, which is a state, not a failed connection: About says so
+   instead of telling the user to check their network.
 2. **Manifest.** Downloads `update.json` and `update.json.sig`. The manifest
    names the version, the release page, and one file with its SHA-256 for each
    platform. Its Ed25519 signature must verify against the public key compiled
@@ -66,7 +73,10 @@ Daily.
 
 On Linux the files belong to the package manager, so steps 4 and 5 are not
 attempted: About names the new version and whether Flathub or the Debian
-package is the way to install it.
+package is the way to install it. The manifest is not consulted there either,
+because nothing is installed and it would only be able to hide that advice:
+the version comes from GitHub's own API over TLS, and the package manager —
+not Lumina — is what the user trusts with the files.
 
 ## Key custody
 
@@ -80,7 +90,7 @@ build that trusts both keys, then drop the old one.
 
 ## When it won't install
 
-It refuses, with a message and **Open Release Page** for a manual download,
+It refuses, with a message and **Release Page** for a manual download,
 when:
 
 - the release has no manifest, or its signature or version doesn't match;
@@ -92,6 +102,11 @@ when:
 - (macOS) it can't write to the folder the app is in;
 - (macOS) the code seal, version, Developer ID requirement or notarization
   check fails.
+
+It also stops before installing, without an error, when the project has
+published no full release: GitHub's "latest release" skips pre-releases and
+drafts, so a project whose only release is a preview has nothing there.
+About says so and offers the release page.
 
 Messages never name the download tools involved; details go to the log.
 

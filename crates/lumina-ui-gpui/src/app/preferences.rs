@@ -48,7 +48,7 @@ pub enum SettingsButton {
     License,
     Acknowledgements,
     /// About's update button, by state: Check for Updates, Restart to
-    /// Update, or Open Release Page (see `update_button`).
+    /// Update, or Release Page (see `update_button`).
     CheckUpdates,
     RestartToUpdate,
     ReleasePage,
@@ -426,7 +426,11 @@ impl LuminaApp {
                 .collect(),
             PreferencesTab::Storage => vec![RevealCache, ClearCache, RevealConfig, RevealLogs],
             PreferencesTab::About if crate::app::updates::supported() => {
-                vec![License, Acknowledgements, self.update_button(), AutoUpdates]
+                let mut buttons = vec![License, Acknowledgements, self.update_button()];
+                // The manual way out, when there is one to offer.
+                buttons.extend(self.update_page_button());
+                buttons.push(AutoUpdates);
+                buttons
             }
             PreferencesTab::About => vec![License, Acknowledgements],
         }

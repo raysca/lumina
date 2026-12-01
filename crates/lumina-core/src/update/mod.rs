@@ -29,6 +29,31 @@ pub const CHECK_FAILED: &str =
 /// Shown when a release has no download this platform can install.
 pub const NO_DOWNLOAD: &str =
     "This update can't be installed automatically. Download it from the release page.";
+/// Shown when the project has published no full release yet. GitHub's
+/// "latest release" skips pre-releases and drafts, so this is what a
+/// project whose only release is a preview reports.
+pub const NO_RELEASE: &str = "There's no published Lumina release to update to yet.";
+/// The project's releases page, offered when there is nothing to install.
+pub const RELEASES_URL: &str = "https://github.com/raysca/lumina/releases";
+/// Marks the HTTP status in curl's output; the body comes before it.
+const STATUS_MARKER: &str = "LUMINA_HTTP_STATUS:";
+
+/// The error `fetch_latest` returns when GitHub has no full release.
+///
+/// GitHub answers 404 for `releases/latest` when every release is a
+/// pre-release or a draft. That is not a connection problem, and the user
+/// must not be told to check their connection: the UI matches this type,
+/// never the message text.
+#[derive(Debug)]
+pub struct NoRelease;
+
+impl std::fmt::Display for NoRelease {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(NO_RELEASE)
+    }
+}
+
+impl std::error::Error for NoRelease {}
 
 /// A published release: its files, and the version and page the tag names.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -83,20 +108,50 @@ pub fn fetch_latest(cancel: &AtomicBool) -> Result<Release> {
         Command::new("curl")
             .args(["-sS", "-f", "-L", "--proto", "=https", "--max-time", "20"])
             .args(["-H", "Accept: application/vnd.github+json"])
-            .args(["-A", "Lumina", "--", LATEST_URL]),
+            .args(["-A", "Lumina"])
+            // The status, even when curl fails: 404 says "no release", not
+            // "no connection".
+            .args(["-w", &format!("\n{STATUS_MARKER}%{{http_code}}")])
+            .args(["--", LATEST_URL]),
         cancel,
         CHECK_TIMEOUT,
     )
     .context(CHECK_FAILED)?;
+    let text = String::from_utf8_lossy(&output.stdout);
+    let (body, status) = split_status(&text);
     if !output.status.success() {
         log::warn!(
-            "update check failed ({}): {}",
-            output.status,
+            "update check failed ({status:?}): {}",
             String::from_utf8_lossy(&output.stderr).trim()
         );
-        return Err(anyhow!(CHECK_FAILED));
+        return Err(release_error(status));
     }
-    parse_release(&String::from_utf8_lossy(&output.stdout))
+    parse_release(body)
+}
+
+/// The body curl wrote, and the HTTP status it reported.
+///
+/// The status comes after the body, marked, so a body containing newlines
+/// does not confuse the split. `None` when curl wrote no status at all.
+fn split_status(stdout: &str) -> (&str, Option<u16>) {
+    let Some((body, status)) = stdout.rsplit_once(STATUS_MARKER) else {
+        return (stdout, None);
+    };
+    let status = status.trim().parse::<u16>().ok();
+    (body.trim_end_matches('\n'), status)
+}
+
+/// The error a failed check reports.
+///
+/// A 404 means GitHub has no full release: every release is a pre-release or
+/// a draft. That is not a connection problem, so it must not be reported as
+/// one. Every other failure is.
+fn release_error(status: Option<u16>) -> anyhow::Error {
+    if status == Some(404) {
+        NoRelease.into()
+    } else {
+        anyhow!(CHECK_FAILED)
+    }
 }
 
 /// Reads GitHub's release JSON. The manifest names the files and their
@@ -396,6 +451,40 @@ mod tests {
             "a pre-release tag is refused"
         );
         assert!(parse_release("<html>").is_err(), "a web page is refused");
+    }
+
+    #[test]
+    fn a_missing_release_is_not_a_connection_failure() {
+        // GitHub answers 404 when every release is a pre-release or a draft.
+        let missing = release_error(Some(404));
+        assert!(
+            missing.downcast_ref::<NoRelease>().is_some(),
+            "no full release is its own state, not a dead connection"
+        );
+        assert_eq!(missing.to_string(), NO_RELEASE);
+        for status in [Some(500), Some(403), Some(200), None] {
+            let error = release_error(status);
+            assert!(
+                error.downcast_ref::<NoRelease>().is_none(),
+                "only a 404 means no release ({status:?})"
+            );
+            assert_eq!(error.to_string(), CHECK_FAILED);
+        }
+    }
+
+    #[test]
+    fn the_status_is_split_from_the_body() {
+        let (body, status) = split_status("{\"tag_name\":\"v1.0.0\"}\nLUMINA_HTTP_STATUS:200");
+        assert_eq!(body, "{\"tag_name\":\"v1.0.0\"}");
+        assert_eq!(status, Some(200));
+        // A body with newlines must not confuse the split.
+        let (body, status) = split_status("line one\nline two\nLUMINA_HTTP_STATUS:404");
+        assert_eq!(body, "line one\nline two");
+        assert_eq!(status, Some(404));
+        // No marker at all: no status, and the body is all of it.
+        let (body, status) = split_status("plain text");
+        assert_eq!(body, "plain text");
+        assert_eq!(status, None);
     }
 
     #[test]
