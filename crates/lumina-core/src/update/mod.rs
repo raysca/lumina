@@ -24,6 +24,9 @@ use crate::progress::{DownloadPhase, NetworkDownloadProgress, ProgressCallback};
 
 /// The newest published (not draft, not pre-release) release.
 const LATEST_URL: &str = "https://api.github.com/repos/raysca/lumina/releases/latest";
+/// Every release, newest first. The preview channel reads this, because
+/// GitHub's "latest release" skips pre-releases.
+const RELEASES_API_URL: &str = "https://api.github.com/repos/raysca/lumina/releases";
 /// Longest the release lookup may take.
 const CHECK_TIMEOUT: Duration = Duration::from_secs(30);
 /// Longest a small download (the manifest, its signature) may take.
@@ -61,6 +64,29 @@ impl std::fmt::Display for NoRelease {
 }
 
 impl std::error::Error for NoRelease {}
+
+/// Which releases the updater may offer.
+///
+/// A build with a Developer ID to pin takes the **stable** channel: GitHub's
+/// "latest release" skips pre-releases, so it only ever sees full releases,
+/// and those are Developer ID signed and notarized (the release workflow
+/// publishes a full release only then).
+///
+/// A build with **no** Developer ID to pin — a preview — also sees the
+/// pre-releases, because until the project is signed a pre-release is the
+/// only kind of release there is, and a preview that can never update
+/// itself is a dead end.
+///
+/// The channels cannot cross: a signed build refuses an ad-hoc update at
+/// install time, whatever it was offered (see
+/// [`install::designated_requirement`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Channel {
+    /// Full releases only.
+    Stable,
+    /// Full releases and pre-releases.
+    Preview,
+}
 
 /// A published release: its files, and the version and page the tag names.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -117,12 +143,83 @@ struct GhAsset {
     size: u64,
 }
 
-/// Asks GitHub for the newest published release.
-pub fn fetch_latest(cancel: &AtomicBool, progress: &ProgressCallback) -> Result<Release> {
+/// Asks GitHub for the newest release this build may be offered.
+pub fn fetch_latest(
+    channel: Channel,
+    cancel: &AtomicBool,
+    progress: &ProgressCallback,
+) -> Result<Release> {
     progress(NetworkDownloadProgress::new(
         DownloadPhase::Connecting,
         "Checking for updates",
     ));
+    match channel {
+        Channel::Stable => fetch_one(LATEST_URL, cancel),
+        // The list, so a pre-release is visible. A 404 here means the
+        // project has published nothing at all, which is the same state as
+        // a stable project with no full release.
+        Channel::Preview => fetch_newest(RELEASES_API_URL, cancel),
+    }
+}
+
+/// Fetches one release's JSON.
+fn fetch_one(url: &str, cancel: &AtomicBool) -> Result<Release> {
+    let body = fetch_body(url, cancel)?;
+    parse_release(&body)
+}
+
+/// Fetches the releases list and picks the newest release in it.
+///
+/// The list holds pre-releases as well as full ones. The newest is the
+/// highest version, which is what a preview wants: a full release if there
+/// is one, and otherwise the newest pre-release.
+fn fetch_newest(url: &str, cancel: &AtomicBool) -> Result<Release> {
+    let body = fetch_body(url, cancel)?;
+    newest_release(&body)
+}
+
+/// The newest release in a releases list.
+///
+/// The list holds pre-releases as well as full ones, newest first. The
+/// newest is the highest version: a full release if there is one, and
+/// otherwise the newest pre-release. A tag that is not a plain version is
+/// skipped, the way the stable channel refuses it.
+fn newest_release(body: &str) -> Result<Release> {
+    let releases: Vec<GhRelease> = serde_json::from_str(body).map_err(|err| {
+        log::warn!("update check: unexpected release list: {err}");
+        anyhow!(CHECK_FAILED)
+    })?;
+    let newest = releases
+        .into_iter()
+        .filter_map(|release| {
+            let version = release.tag_name.trim_start_matches('v').to_string();
+            parse_version(&version).map(|parsed| (parsed, release))
+        })
+        .max_by_key(|(parsed, _)| *parsed)
+        .map(|(_, release)| release);
+    let Some(newest) = newest else {
+        log::warn!("update check: the project has published no release");
+        return Err(NoRelease.into());
+    };
+    Ok(Release {
+        version: newest.tag_name.trim_start_matches('v').to_string(),
+        page_url: newest.html_url,
+        assets: newest
+            .assets
+            .into_iter()
+            .filter(|asset| asset.browser_download_url.starts_with("https://"))
+            .map(|asset| Asset {
+                name: asset.name,
+                url: asset.browser_download_url,
+                size: asset.size,
+            })
+            .collect(),
+    })
+}
+
+/// Downloads `url` and returns its body, with the HTTP status when it
+/// failed.
+fn fetch_body(url: &str, cancel: &AtomicBool) -> Result<String> {
     let output = run_captured(
         Command::new("curl")
             .args(["-sS", "-f", "-L", "--proto", "=https", "--max-time", "20"])
@@ -131,7 +228,7 @@ pub fn fetch_latest(cancel: &AtomicBool, progress: &ProgressCallback) -> Result<
             // The status, even when curl fails: 404 says "no release", not
             // "no connection".
             .args(["-w", &format!("\n{STATUS_MARKER}%{{http_code}}")])
-            .args(["--", LATEST_URL]),
+            .args(["--", url]),
         cancel,
         CHECK_TIMEOUT,
     )
@@ -145,11 +242,7 @@ pub fn fetch_latest(cancel: &AtomicBool, progress: &ProgressCallback) -> Result<
         );
         return Err(release_error(status));
     }
-    progress(NetworkDownloadProgress::new(
-        DownloadPhase::Finalizing,
-        "Checking for updates",
-    ));
-    parse_release(body)
+    Ok(body.to_string())
 }
 
 /// The body curl wrote, and the HTTP status it reported.
@@ -444,6 +537,50 @@ mod tests {
             "a pre-release tag is refused"
         );
         assert!(parse_release("<html>").is_err(), "a web page is refused");
+    }
+
+    /// A releases list, the way GitHub returns it: newest first, with a
+    /// pre-release and a full release side by side.
+    const RELEASES: &str = r#"[
+        {
+            "tag_name": "v0.3.0",
+            "html_url": "https://github.com/raysca/lumina/releases/tag/v0.3.0",
+            "prerelease": true,
+            "assets": [
+                {"name": "update.json", "browser_download_url": "https://example.test/update.json", "size": 443},
+                {"name": "insecure.zip", "browser_download_url": "http://example.test/insecure.zip"}
+            ]
+        },
+        {
+            "tag_name": "v0.2.0",
+            "html_url": "https://github.com/raysca/lumina/releases/tag/v0.2.0",
+            "prerelease": true,
+            "assets": []
+        }
+    ]"#;
+
+    #[test]
+    fn the_newest_release_in_the_list_is_the_newest_version() {
+        let release = newest_release(RELEASES).expect("the list has a release");
+        assert_eq!(release.version, "0.3.0", "the highest version wins");
+        assert_eq!(
+            release.page_url,
+            "https://github.com/raysca/lumina/releases/tag/v0.3.0"
+        );
+        assert_eq!(release.assets.len(), 1, "an http asset is never used");
+        assert_eq!(release.assets[0].size, 443, "the size comes through");
+    }
+
+    #[test]
+    fn a_list_with_nothing_in_it_is_no_release() {
+        assert!(
+            newest_release("[]").is_err(),
+            "an empty list means the project has published nothing"
+        );
+        assert!(
+            newest_release("[{\"tag_name\": \"v0.3.0-beta\", \"html_url\": \"x\"}]").is_err(),
+            "a tag that is not a plain version is not a release"
+        );
     }
 
     #[test]

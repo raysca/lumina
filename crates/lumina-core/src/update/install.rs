@@ -127,6 +127,29 @@ fn designated_requirement(bundle: &Path) -> Option<String> {
     })
 }
 
+/// Which releases this build may be offered.
+///
+/// A build with a Developer ID to pin stays on the stable channel: it must
+/// not be handed an ad-hoc build. A preview — one with no Developer ID, so
+/// no requirement to check an update against — also sees the pre-releases,
+/// because until the project is signed a pre-release is the only kind of
+/// release there is, and a preview that can never update itself is a dead
+/// end.
+///
+/// The choice is this build's own, so it is made from its signature rather
+/// than from a setting the user could change.
+pub fn channel() -> super::Channel {
+    // A build that is not in a bundle (a source build) cannot install
+    // anything, so it stays on the stable channel.
+    let Ok(bundle) = running_bundle() else {
+        return super::Channel::Stable;
+    };
+    match designated_requirement(&bundle) {
+        Some(_) => super::Channel::Stable,
+        None => super::Channel::Preview,
+    }
+}
+
 /// Downloads `release` beside `bundle`, checks it, and unpacks it. Leaves
 /// nothing behind on failure.
 pub fn stage(

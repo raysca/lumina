@@ -87,7 +87,11 @@ pub struct UpdateBackend {
 impl Default for UpdateBackend {
     fn default() -> Self {
         Self {
-            check: core_update::fetch_latest,
+            // The channel comes from the running build's own signature, so
+            // a preview sees the pre-releases and a signed build does not.
+            check: |cancel, progress| {
+                core_update::fetch_latest(install::channel(), cancel, progress)
+            },
             stage: |release, cancel, progress| {
                 install::stage(release, &install::running_bundle()?, cancel, progress)
             },

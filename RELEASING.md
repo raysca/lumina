@@ -56,9 +56,18 @@ The first public build can ship without an Apple Developer account:
 make release        # no LUMINA_SIGN_IDENTITY: the scripts sign ad-hoc
 ```
 
-Publish it **as a GitHub pre-release**. The updater asks `releases/latest`,
-which skips pre-releases, so an ad-hoc build is never offered to an installed
-app, and the release is unmistakably a preview rather than a supported version.
+Publish it **as a GitHub pre-release**. A **signed** build asks
+`releases/latest`, which skips pre-releases, so it is never offered a
+preview; the release is unmistakably a preview rather than a supported
+version.
+
+A **preview** build — one with no Developer ID to pin, so no requirement to
+check an update against — reads the whole release list and is offered the
+newest release, preview or not. That is what lets a preview update itself
+instead of being stranded. The channels cannot cross: a signed build refuses
+an ad-hoc update at install time, whatever it was offered, and the release
+workflow only publishes a full release when the macOS build is Developer ID
+signed and notarized.
 
 While every release is a pre-release, `releases/latest` answers 404. Lumina
 reads that as "no published release yet", not as a failed connection: About
@@ -73,11 +82,12 @@ What users get:
 - **No identity to inspect:** `codesign -dv` shows `Signature=adhoc`; there is
   no Developer ID to verify, and `spctl` rejects it by design.
 - **Updates come from the signed manifest.** An ad-hoc build verifies the
-  update key like any other, so once a later normal release carries
-  `update.json` About offers it. The preview is published as a pre-release, so
-  it is never offered to an install that already exists; its own users still
-  see later normal releases. The update key is the only authorship proof for
-  these installs, so it belongs in the secret store, not the repository.
+  update key like any other, so once a later release carries `update.json`
+  About offers it. A preview is published as a pre-release, so a **signed**
+  build is never offered one; a preview install sees pre-releases too, and
+  can move to a later preview or to the standard build on its own. The
+  update key is the only authorship proof for these installs, so it belongs
+  in the secret store, not the repository.
 
 Start the release notes with:
 
@@ -85,9 +95,9 @@ Start the release notes with:
 > will ask you to approve it. Open **System Settings › Privacy & Security**,
 > click **Open Anyway** (macOS 12–14: right-click Lumina › Open), and confirm.
 >
-> **Updates:** this preview cannot update itself. Download future versions
-> from the releases page; moving to the standard build needs one manual
-> install.
+> **Updates:** this preview updates itself, and its updates are verified by
+> Lumina's own update key rather than by Apple. Moving to the standard build
+> needs one manual install.
 
 The release workflow sets the pre-release flag for an ad-hoc draft. Do not
 describe the build as signed or notarized; its updates are verified by the

@@ -918,13 +918,39 @@ button, not an installed update.
 
 ---
 
-## 9. Open questions for the maintainer
+## 9. The open questions, and where they landed
 
-1. Should a normal (non-pre-release) release be published so the update path
-   can be exercised end to end? Today that is blocked by the signing policy
-   (`RELEASING.md:233-238`), not only by a release-process decision.
-2. Should the ad-hoc preview channel get its own updater that also reads
-   `/releases`? That is a policy change and is explicitly out of scope here.
-3. Should the old bundle be kept until the next launch, as a manual
-   rollback (§4.7)? It is a behaviour change with a disk cost, so it needs
-   a decision rather than a fix.
+**1. Publishing a full release so the path can be exercised end to end.**
+Answered, and it is a **credentials** problem, not a code one: the release
+workflow publishes a *normal* release only when the macOS build is
+Developer ID signed **and** notarized (`RELEASING.md:239-243`), and the
+project has no Apple Developer account. The override
+(`publish_unsupported_preview=true`) publishes a pre-release, never a stable
+one. So a *stable-channel* end-to-end run needs Apple credentials.
+
+It does not have to wait for them. **Question 2** made the *preview*
+channel work, and a preview release is exactly what the project publishes
+today — so the whole path (check → manifest → download → verify → unzip →
+swap → restart) is now exercisable on a real machine without Apple
+credentials. What is still untested end to end is the stable channel's
+notarization half, which needs the credentials.
+
+**2. The ad-hoc preview channel — done.** A build with no Developer ID to
+pin now reads the whole release list and is offered the newest release,
+preview or not; a signed build keeps asking for the "latest release" and is
+never offered a preview. The channel is chosen by the build's **own
+signature** (`install::channel`), not by a setting, so it cannot be
+switched by accident.
+
+The channels cannot cross, and that is the property the change rests on:
+`designated_requirement` returns a requirement for a signed build and
+`None` for an ad-hoc one, so a signed build **refuses** an ad-hoc update at
+install time whatever it was offered, and the release workflow only
+publishes a full release when the macOS build is signed and notarized. An
+ad-hoc build, which has no requirement to check against, trusts the signed
+manifest instead — which is the design the manifest was built for.
+
+**3. Keeping the old bundle as a manual rollback — still open.** It is a
+behaviour change with a disk cost (~80 MB left in `/Applications` until the
+next launch), so it is a decision rather than a fix. The plan for it is in
+§4.7.

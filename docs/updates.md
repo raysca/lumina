@@ -43,13 +43,20 @@ Daily.
 
 ## What it does
 
-1. **Find.** One HTTPS request to GitHub's "latest release" endpoint for
-   `raysca/lumina`, with no user data (the user agent is just `Lumina`). That
-   endpoint skips drafts and pre-releases, so publishing a release is what
-   ships it. Only a plain `major.minor.patch` tag newer than the running
-   version counts. **A 404 there means the project has published no full
-   release**, which is a state, not a failed connection: About says so
-   instead of telling the user to check their network.
+1. **Find.** One HTTPS request to GitHub for `raysca/lumina`, with no user
+   data (the user agent is just `Lumina`). Only a plain `major.minor.patch`
+   tag newer than the running version counts. Which release is looked for
+   depends on the build's own signature:
+   - A **signed** build asks for the "latest release", which skips drafts
+     and pre-releases. It is never offered a preview.
+   - A **preview** build — no Developer ID to pin — reads the whole release
+     list and is offered the newest release, preview or not, so a preview
+     can update itself instead of being stranded.
+
+   The channels cannot cross: a signed build refuses an ad-hoc update at
+   install time, whatever it was offered. **A 404 means the project has
+   published no release at all**, which is a state, not a failed connection:
+   About says so instead of telling the user to check their network.
 2. **Manifest.** Downloads `update.json` and `update.json.sig`. The manifest
    names the version, the release page, and one file with its SHA-256 for each
    platform. Its Ed25519 signature must verify against the public key compiled
