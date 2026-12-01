@@ -47,16 +47,6 @@ you find something you are not fixing now. Planned features live in
   it was seen failing under three concurrent `cargo test --workspace` runs
   and passing in isolation. The budget is the issue, not the code it
   measures; a generous debug budget would make it stable under load.
-- The update installer deletes the previous app bundle immediately after the
-  swap, while the process is still running from it. macOS keeps the mapped
-  image alive, but the bundle's files are gone, so anything read lazily
-  afterwards fails — `About › MIT License` and `About › Acknowledgements`
-  open `Contents/Resources/LICENSE` and `THIRD_PARTY_NOTICES.md`. Keeping the
-  previous bundle until the next launch would close the window and leave a
-  manual rollback, at the cost of ~80 MB in `/Applications` in the meantime
-  and a startup sweep that must never remove the copy a failed rollback left
-  behind. Not changed here: it is a behaviour decision, not a bug fix. See
-  `docs/updates-plan.md` §4.7.
 - The update download holds a shared executor worker for its whole length (up
   to 30 minutes), which can starve thumbnail work. Flagged in a `ponytail:`
   comment in `app/updates.rs`; the fix is a dedicated thread.

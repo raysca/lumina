@@ -78,11 +78,17 @@ Daily.
 5. **Install at quit (macOS).** The staged app is checked again (the staging
    folder is writable by any of your processes, so it may have changed since
    the download). Then the current app is renamed aside to
-   `.Lumina-previous-<n>.app`, the new one moved into its place, and the old
-   one deleted. If the second rename fails, the first is undone and the
-   current version stays. Should even that fail, the old copy stays under its
+   `.Lumina-previous-<n>.app` and the new one moved into its place. If the
+   second rename fails, the first is undone and the current version stays.
+   Should even that fail, the old copy stays under its
    `.Lumina-previous-` name: cleanup only removes `.Lumina-update-` staging
    folders.
+
+   The old copy is **kept** after a successful install: it is the manual
+   rollback, and the process that is running right now is still executing
+   it. If the new version turns out to be broken, move that copy back to
+   `Lumina.app` and Lumina starts again. The next update removes it, so at
+   most one copy is ever left behind (an app bundle's worth of disk).
 6. **Restart into it.** **Restart to Update** installs on a background
    thread and restarts Lumina once the install succeeded; the platform's own
    restart reopens the app bundle, which is now the new one. A plain quit

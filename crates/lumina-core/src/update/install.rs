@@ -340,9 +340,35 @@ pub fn install(staged: &StagedUpdate, bundle: &Path) -> Result<()> {
         .unwrap_or_default();
     let backup = bundle.with_file_name(format!("{PREVIOUS_PREFIX}{nanos}.app"));
     swap(&staged.app, bundle, &backup)?;
-    remove(&backup);
+    // The old bundle is kept: it is the manual rollback, and the process
+    // that is running right now is still executing it. Older copies are of
+    // no use, and the folder would otherwise grow with every update.
+    if let Some(parent) = bundle.parent() {
+        remove_previous_copies(parent, &backup);
+    }
     remove(&staged.dir);
     Ok(())
+}
+
+/// Removes the app copies earlier updates left behind, except `keep`.
+///
+/// The copy the running process is executing is never removed: after a
+/// failed rollback it is the only copy of the app there is.
+fn remove_previous_copies(parent: &Path, keep: &Path) {
+    let Ok(entries) = fs::read_dir(parent) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if !name.starts_with(PREVIOUS_PREFIX) {
+            continue;
+        }
+        let path = entry.path();
+        if path == keep {
+            continue;
+        }
+        remove(&path);
+    }
 }
 
 /// `bundle` → `backup`, then `new_app` → `bundle`; undoes the first rename
@@ -582,6 +608,32 @@ mod tests {
         verify_sha256(&path, &hash).expect("the right hash passes");
         let err = verify_sha256(&path, &"a".repeat(64)).expect_err("a different hash is refused");
         assert_eq!(err.to_string(), BAD_DOWNLOAD);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// The rollback copy is kept, and only the older ones go.
+    #[test]
+    fn the_rollback_copy_is_kept_and_older_ones_go() {
+        let dir = temp_dir("rollback_copies");
+        fs::create_dir_all(&dir).unwrap();
+        let keep = dir.join(".Lumina-previous-2.app");
+        let older = dir.join(".Lumina-previous-1.app");
+        let unrelated = dir.join("Other.app");
+        for path in [&keep, &older, &unrelated] {
+            fs::create_dir_all(path).unwrap();
+        }
+        remove_previous_copies(&dir, &keep);
+        let mut left: Vec<_> = fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .collect();
+        left.sort();
+        assert_eq!(
+            left,
+            vec![".Lumina-previous-2.app", "Other.app"],
+            "the copy that is kept and the unrelated app stay; the older copy goes"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
