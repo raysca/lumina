@@ -19,6 +19,7 @@ pub mod geocoder;
 pub mod import;
 pub mod library;
 pub mod net_import;
+pub mod progress;
 pub mod sample;
 pub mod scanner;
 pub mod search;

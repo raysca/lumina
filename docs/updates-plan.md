@@ -261,7 +261,10 @@ AGENTS.md §5.1 asks for no unused fields.
     when the phase is `Failed` with a page URL, so a **failed check keeps the
     retry** ("Check for Updates") and offers the release page beside it. A
     connection error is exactly when the user wants to try again, so making
-    "Open Release Page" the primary there would take the retry away.
+    the release page the primary there would take the retry away. A failed
+    *install* carries no page URL (`Failed { page_url: None }`), so it gets
+    no release-page button — the bundle is already on disk, and the user
+    wants to retry the install, not download it again.
   - The About view (`views/preferences/about.rs`) renders the second button
     when there is one, and `settings_buttons()`
     (`app/preferences.rs:428-430`) includes it in the Tab walk.
@@ -357,10 +360,13 @@ the status line says what is happening rather than sitting on "Downloading".
 - The worker is a named thread, and the progress callback is built the way
   `app/downloads/job.rs:61-63` and `:99-101` build one: a `Box<dyn Fn(..) +
   Send + Sync>` that forwards to an `async_channel` sender.
-- The channel is drained on the UI thread with the coalescing loop of
-  `app/downloads/mod.rs:397-449` — a named thread per job, an
-  `async_channel::unbounded` of events, and a `cx.spawn` loop that applies a
-  batch per turn. This retires the `ponytail:` at `app/updates.rs:222`.
+- The channel is drained on the UI thread with the loop of
+  `app/downloads/mod.rs:397-449` — a named thread per attempt, an
+  `async_channel::unbounded` of events, and a `cx.spawn` loop that applies
+  each event as it arrives. The downloads screen coalesces a batch of events
+  into one redraw; the updater does not, because it reports at most five
+  times a second and the batching would only complicate the loop. This
+  retires the `ponytail:` at `app/updates.rs:222`.
 - **The worker's lifetime**: one worker per attempt, spawned when the
   attempt starts and joined when it ends. It is *not* a long-lived worker,
   because commit 3 reuses the same mechanism for the install and a second
@@ -408,11 +414,15 @@ UI just hands them a throwaway `AtomicBool::new(false)` every time
   `SettingsButton::CancelUpdate`, id `preferences-cancel-update`
   (`app/preferences.rs:34`). It needs an arm in `SettingsButton::id` and
   `SettingsButton::press` (`app/preferences.rs:61`, `:93`).
-- **It must be in the Tab walk**: the About tab's button list is built by
-  `settings_buttons()` (`app/preferences.rs:428-430`), which today returns
+- **It must be in the Tab walk, and only while it applies**: the About tab's
+  button list is built by `settings_buttons()` (`app/preferences.rs:428-430`),
+  which today returns
   `vec![License, Acknowledgements, self.update_button(), AutoUpdates]`. The
-  new button is appended there, and the About-tab walk test
-  (`tests/updates.rs:467`) is updated for the new order.
+  Cancel button is **appended only while the phase is `Downloading`**, the
+  same conditional form the Release Page button uses
+  (`buttons.extend(self.update_page_button())`) — a static list would put a
+  dead "Cancel" in the Tab walk in every phase. The About-tab walk test
+  (`tests/updates.rs:467`) is updated for the new button and its position.
 - **How a cancel is recognised**: `update::download` wraps its failure with
   `.context(NO_DOWNLOAD)` (`update/mod.rs:229`), so the error text alone
   would say "This update can't be installed automatically". The UI therefore
@@ -471,7 +481,7 @@ silently downgrade an explicit "Restart to Update" to "install at quit, do
 not reopen".
 
 The replacement is a new `DownloadsConfirm::RestartToUpdate` variant
-(`app/downloads/lifecycle.rs:53`) whose confirm handler calls
+(`app/downloads/lifecycle.rs:15`) whose confirm handler calls
 `restart_to_update` instead of `request_quit`
 (`app/downloads/lifecycle.rs:104`). `dismiss_downloads_prompt` then has
 nothing to clear, and the `updates.relaunch` flag, the
@@ -513,7 +523,10 @@ Installing,
 
 - `restart_to_update` moves the phase to `Installing` before it hands the
   work to the thread, and the worker's result moves it to `Idle` (the update
-  is installed) or back to `Ready` (it failed and can be retried).
+  is installed) or back to `Ready` (it failed and can be retried). The
+  worker takes a **clone** of the `StagedUpdate` (`StagedUpdate` is
+  `Clone`, `update/install.rs:49`): the phase keeps the original until the
+  install succeeds, so the worker cannot own it.
 - `install_update_on_quit` **only** installs from `Ready`. From `Installing`
   it does nothing and returns `true`: an install is already under way, and
   the quit proceeds. That is the guard the `take` used to provide, and it is
@@ -565,10 +578,10 @@ cx.restart()                                    App::restart, gpui-pre-0.3.11/sr
   → platform.restart(...)                        gpui-pre-macos-0.3.11/src/platform.rs:596
       → app_path() = [NSBundle mainBundle] bundlePath
       → spawn the shell, then Platform::quit()
-  → [NSApplication terminate:]                  gpui-pre-macos-0.3.11/src/platform.rs:576
+  → [NSApplication terminate:]                  gpui-pre-macos-0.3.11/src/platform.rs:585
   → applicationWillTerminate:                   gpui-pre-macos-0.3.11/src/platform.rs:1389
-  → cx.shutdown()                               gpui-pre-0.3.11/src/app.rs:1204, 1275
-  → the quit observers                           gpui-pre-0.3.11/src/app.rs:1291
+  → cx.shutdown()                               gpui-pre-0.3.11/src/app.rs:1204, 1274
+  → the quit observers                           gpui-pre-0.3.11/src/app.rs:1285
   → Lumina's on_app_quit                        app/state.rs:979
 ```
 
@@ -612,11 +625,15 @@ bundle's *files* are gone, so anything the app reads lazily afterwards —
 `Contents/Resources/LICENSE` and `THIRD_PARTY_NOTICES.md` — fails.
 
 This is **pre-existing**: `request_quit` installs, deletes the old bundle, and
-only then calls `cx.quit()` (`app/downloads/lifecycle.rs:81`). Commit 3 does
-not widen the window — both `cx.quit()` and `cx.restart()` terminate
-asynchronously (`Platform::quit` uses
-`DispatchQueue::main().exec_async_f`, `gpui-pre-macos-0.3.11/src/platform.rs:576`),
-so the app runs for the same short interval either way.
+only then calls `cx.quit()` (`app/downloads/lifecycle.rs:81`). Commit 3 makes
+the window **slightly wider** on the restart path — the interval between the
+deletion and the exit now also holds the worker's return, the channel event,
+the UI's drain turn and `cx.restart()`'s own asynchronous terminate — so the
+app is live and interactive throughout, and §4.7's exact casualty (*About ›
+MIT License* and *About › Acknowledgements* read
+`Contents/Resources/…` from the bundle that was just deleted) is a little
+more reachable. The hazard is unchanged in kind; it is not unchanged in
+size.
 
 **Not fixed in these three commits.** The fix is a behaviour change with its
 own costs: the previous bundle would have to survive until the next launch
@@ -625,7 +642,7 @@ own costs: the previous bundle would have to survive until the next launch
 feature decision — a retained rollback copy — rather than a fix for the
 reported bug, so it is recorded in `BUGS.md` as a follow-up instead. The
 sweep must never remove the copy left by a **failed rollback**, which is the
-only copy of the app (`update/install.rs:264`).
+only copy of the app (`update/install.rs:279`).
 
 ### 4.8 The core update modules are over the size limit too
 
@@ -665,8 +682,8 @@ crates/lumina-ui-gpui/src/app/updates/download.rs  the worker thread, the events
 ```
 
 `crate::app::updates::…` is referenced from `app/preferences.rs`,
-`app/command_palette/rows.rs`, `app/render/mod.rs` and `views/preferences/about.rs`;
-none of those paths change.
+`app/command_palette/rows.rs`, `app/state.rs` and
+`views/preferences/about.rs`; none of those paths change.
 
 ---
 
@@ -758,7 +775,7 @@ Tests:
 | `crates/lumina-ui-gpui/src/app/state.rs` | The `on_app_quit` observer keeps the "install at quit" path only. |
 | `crates/lumina-ui-gpui/src/tests/updates.rs` | The restart cases (below). |
 | `BUGS.md` | The recorded limitation from §4.7. |
-| `docs/updates.md`, `RELEASING.md` | The restart flow. |
+| `docs/updates.md`, `RELEASING.md` | The restart flow: the *Install at quit (macOS)* step (the new app is installed on the worker and swapped in, then the app restarts through the platform's own restart instead of a detached shell) and the *Using it* bullet about Restart to Update. |
 
 Tests — the existing update tests that change:
 
@@ -776,13 +793,23 @@ New cases:
 
 - Restart to Update with a running download → the prompt → **Quit** → the
   update installs **and** the app restarts (the intent survives the prompt).
-- A failed install keeps the phase `Ready` and the staging folder, on both
-  the restart path and the plain-quit path.
+- Restart to Update with a running download → the prompt → **Cancel** →
+  nothing installs, nothing restarts, the staged update survives and the
+  phase stays `Ready`.
 - **A plain quit whose install fails installs exactly once.** The
   `Installing` phase is the guard: the quit path finds an install already in
   flight and proceeds instead of starting a second one. Without it, the
   `on_app_quit` observer would run the install again inside
   `applicationWillTerminate:`.
+- **A second "Restart to Update" while an install is in flight is a no-op**
+  (the install is called once). The guard is the `Installing` phase, which
+  `restart_to_update` checks and the menu item is disabled on.
+- **The staged update survives a failed install** — two named cases: one for
+  the restart path, one for the plain-quit path. Both end with the phase
+  `Ready` and the staging folder still on disk.
+- **The install does not block the UI.** While the install runs, the window
+  still renders: the About page redraws with the `Installing` state, so the
+  app is not frozen.
 - The bundle path is unchanged after a swap (the plan's risk table promises
   this test; `swap_replaces_the_app` (`update/install.rs:407`) asserts the
   marker, not the path).
@@ -812,8 +839,11 @@ New cases:
    `lumina-core` and not translated.
 6. Every new interactive control has a keyboard path and a `debug_selector`.
    Cancel lives in the About Tab walk for exactly this reason (§1.3).
-7. No new work on the UI thread: the download and the install both run on the
-   worker thread (AGENTS.md §1, §9, §10).
+7. No new work on the UI thread: the download runs on the worker thread
+   (AGENTS.md §1, §9, §10). The **restart path's** install runs there too;
+   the **quit path's** install stays where it is — inside the termination
+   callback — which §1.3 justifies, and which `SHUTDOWN_TIMEOUT` bounds for
+   the asynchronous part.
 
 ---
 

@@ -172,40 +172,11 @@ pub struct NetworkMediaInfo {
 }
 
 /// Current phase of a download task.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DownloadPhase {
-    Connecting,
-    Downloading,
-    Finalizing,
-}
-
-/// Real-time progress report emitted during download execution.
-#[derive(Debug, Clone)]
-pub struct NetworkDownloadProgress {
-    pub phase: DownloadPhase,
-    pub bytes_downloaded: u64,
-    pub total_bytes: Option<u64>,
-    pub speed_bytes_per_sec: u64,
-    /// What is happening, e.g. "Downloading audio"; the UI adds the sizes.
-    pub message: String,
-}
-
-impl NetworkDownloadProgress {
-    pub fn new(phase: DownloadPhase, message: impl Into<String>) -> Self {
-        Self {
-            phase,
-            bytes_downloaded: 0,
-            total_bytes: None,
-            speed_bytes_per_sec: 0,
-            message: message.into(),
-        }
-    }
-
-    pub fn percent(&self) -> Option<f32> {
-        let total = self.total_bytes.filter(|t| *t > 0)?;
-        Some(((self.bytes_downloaded as f64 / total as f64) * 100.0) as f32)
-    }
-}
+///
+/// The progress vocabulary lives in [`crate::progress`] so the self-updater
+/// can report through the same types; it is re-exported here because
+/// `net_import` is where most callers meet it.
+pub use crate::progress::{DownloadPhase, NetworkDownloadProgress, ProgressCallback};
 
 /// A catalogued network download.
 #[derive(Debug)]
@@ -214,9 +185,6 @@ pub struct NetworkIngest {
     /// The item is catalogued, but the timeline could not be refreshed.
     pub timeline_error: Option<String>,
 }
-
-/// Callback type for receiving progress updates.
-pub type ProgressCallback = Box<dyn Fn(NetworkDownloadProgress) + Send + Sync>;
 
 /// Whether a bundled helper `kind` needs is missing (a damaged install):
 /// yt-dlp for web video and streams, plus ffmpeg for streams (without it
@@ -346,7 +314,8 @@ pub(crate) fn spawn_group(command: &mut Command) -> Result<(Child, impl Sized)> 
     Ok((child, reaper))
 }
 
-fn drain(pipe: Option<impl Read + Send + 'static>) -> std::thread::JoinHandle<Vec<u8>> {
+/// Drains a pipe on its own thread, so a full pipe never stalls the child.
+pub(crate) fn drain(pipe: Option<impl Read + Send + 'static>) -> std::thread::JoinHandle<Vec<u8>> {
     std::thread::spawn(move || {
         let mut buf = Vec::new();
         if let Some(mut pipe) = pipe {

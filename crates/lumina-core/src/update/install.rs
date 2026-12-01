@@ -21,6 +21,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use super::manifest;
 use super::{Asset, Release, NO_DOWNLOAD};
 use crate::net_import::run_captured;
+use crate::progress::ProgressCallback;
 
 /// Name prefix of staging folders; `remove_stale` deletes leftovers.
 const STAGING_PREFIX: &str = ".Lumina-update-";
@@ -128,9 +129,14 @@ fn designated_requirement(bundle: &Path) -> Option<String> {
 
 /// Downloads `release` beside `bundle`, checks it, and unpacks it. Leaves
 /// nothing behind on failure.
-pub fn stage(release: &Release, bundle: &Path, cancel: &AtomicBool) -> Result<StagedUpdate> {
+pub fn stage(
+    release: &Release,
+    bundle: &Path,
+    cancel: &AtomicBool,
+    progress: &ProgressCallback,
+) -> Result<StagedUpdate> {
     // The manifest is the trust anchor: verify it before downloading anything.
-    let manifest = super::fetch_manifest(release, cancel)?;
+    let manifest = super::fetch_manifest(release, cancel, progress)?;
     let artifact = super::macos_artifact(&manifest, std::env::consts::ARCH)
         .ok_or_else(|| anyhow!(NO_DOWNLOAD))?;
     let asset = release
@@ -155,6 +161,7 @@ pub fn stage(release: &Release, bundle: &Path, cancel: &AtomicBool) -> Result<St
         asset,
         requirement.as_deref(),
         cancel,
+        progress,
     );
     if staged.is_err() {
         remove(&dir);
@@ -162,6 +169,7 @@ pub fn stage(release: &Release, bundle: &Path, cancel: &AtomicBool) -> Result<St
     staged
 }
 
+#[allow(clippy::too_many_arguments)]
 fn stage_in(
     dir: &Path,
     manifest: &manifest::UpdateManifest,
@@ -169,20 +177,18 @@ fn stage_in(
     asset: &Asset,
     requirement: Option<&str>,
     cancel: &AtomicBool,
+    progress: &ProgressCallback,
 ) -> Result<StagedUpdate> {
     let zip_path = dir.join("update.zip");
-    super::download(&asset.url, &zip_path, cancel, DOWNLOAD_TIMEOUT)?;
-
-    let actual = manifest::sha256_file(&zip_path).context(BAD_DOWNLOAD)?;
-    if actual != artifact.sha256 {
-        log::warn!(
-            "update: checksum mismatch for {} ({} != {})",
-            artifact.name,
-            actual,
-            artifact.sha256
-        );
-        bail!(BAD_DOWNLOAD);
-    }
+    super::download::download_and_verify(
+        &asset.url,
+        &zip_path,
+        &artifact.sha256,
+        cancel,
+        DOWNLOAD_TIMEOUT,
+        Some(asset.size),
+        progress,
+    )?;
 
     let unpacked = dir.join("unpacked");
     let output = run_tool(

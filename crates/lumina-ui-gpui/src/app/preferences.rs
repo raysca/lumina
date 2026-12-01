@@ -52,6 +52,8 @@ pub enum SettingsButton {
     CheckUpdates,
     RestartToUpdate,
     ReleasePage,
+    /// About's Cancel, shown only while a download is running.
+    CancelUpdate,
     /// About › Check Daily, a toggle.
     AutoUpdates,
 }
@@ -78,6 +80,7 @@ impl SettingsButton {
             Self::CheckUpdates => "preferences-check-updates",
             Self::RestartToUpdate => "preferences-restart-to-update",
             Self::ReleasePage => "preferences-release-page",
+            Self::CancelUpdate => "preferences-cancel-update",
             Self::AutoUpdates => "preferences-auto-updates",
         }
     }
@@ -107,6 +110,7 @@ impl SettingsButton {
             Self::CheckUpdates => app.check_for_updates(true, cx),
             Self::RestartToUpdate => app.restart_to_update(cx),
             Self::ReleasePage => app.open_release_page(cx),
+            Self::CancelUpdate => app.cancel_update(cx),
             Self::AutoUpdates => app.set_auto_update_check(!app.config.auto_update_check, cx),
         }
     }
@@ -429,6 +433,8 @@ impl LuminaApp {
                 let mut buttons = vec![License, Acknowledgements, self.update_button()];
                 // The manual way out, when there is one to offer.
                 buttons.extend(self.update_page_button());
+                // Cancel, only while a download is running.
+                buttons.extend(self.update_cancel_button());
                 buttons.push(AutoUpdates);
                 buttons
             }

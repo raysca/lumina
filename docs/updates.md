@@ -26,6 +26,9 @@ platform.
   choose neither, it installs whenever Lumina next quits and opens with your
   next launch. On Linux, About shows the new version and how to install it;
   nothing is replaced.
+- **While the update downloads**, About shows how far it has got (the
+  percentage and the sizes) with a bar, and a **Cancel** button stops it.
+  Cancelling installs nothing; the next check starts from scratch.
 - **No published release yet** is not an error. While every release is a
   pre-release or a draft, GitHub's "latest release" has nothing to return;
   About says so and offers **Release Page** for a manual download. A
@@ -52,7 +55,8 @@ Daily.
 3. **Artifact.** Picks this platform's file from the manifest, downloads it
    over HTTPS, and checks its SHA-256 against the manifest. The manifest is
    verified before the download, so a damaged or swapped file never reaches
-   step 4.
+   step 4. The download runs on its own thread, reports its progress, and
+   can be stopped: cancelling kills the transfer and installs nothing.
 4. **Verify (macOS).** Unpacks the zip and requires a real `Lumina.app` folder
    whose code seal passes `codesign --verify --deep --strict`, with the
    `Info.plist` version the manifest names. When this Mac runs a Developer ID

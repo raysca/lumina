@@ -4,10 +4,11 @@
 //! replaces an app.
 
 use std::cell::Cell;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{anyhow, Result};
 use gpui::{Entity, VisualTestContext};
+use lumina_core::progress::{DownloadPhase, NetworkDownloadProgress, ProgressCallback};
 use lumina_core::update::install::StagedUpdate;
 use lumina_core::update::Release;
 
@@ -24,6 +25,47 @@ thread_local! {
     static RELAUNCHES: Cell<usize> = const { Cell::new(0) };
 }
 
+/// Waits for the update attempt to finish and the UI to show it.
+///
+/// The attempt runs on its own thread, so the answer arrives over a channel
+/// and the UI learns about it a turn later. The wait is on the *state*, not
+/// on a fixed delay: it ends as soon as the condition holds, and fails with
+/// a clear message if it never does.
+fn wait_for_update(
+    view: &Entity<LuminaApp>,
+    vcx: &mut VisualTestContext,
+    settled: impl Fn(&LuminaApp) -> bool,
+) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    loop {
+        let (done, phase) = view.read_with(vcx, |app, _| (settled(app), app.updates.phase.clone()));
+        if done {
+            return;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the update attempt never reached the expected state: {phase:?}"
+        );
+        vcx.run_until_parked();
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+}
+
+/// Waits until the attempt is no longer checking or downloading.
+fn wait_for_attempt(view: &Entity<LuminaApp>, vcx: &mut VisualTestContext) {
+    wait_for_update(view, vcx, |app| {
+        !matches!(
+            app.updates.phase,
+            UpdatePhase::Checking | UpdatePhase::Downloading { .. }
+        )
+    });
+}
+
+/// Waits until the phase is exactly `phase`.
+fn wait_for_phase(view: &Entity<LuminaApp>, vcx: &mut VisualTestContext, phase: UpdatePhase) {
+    wait_for_update(view, vcx, |app| app.updates.phase == phase);
+}
+
 fn release(version: &str) -> Release {
     Release {
         version: version.into(),
@@ -32,11 +74,11 @@ fn release(version: &str) -> Release {
     }
 }
 
-fn newer(_: &AtomicBool) -> Result<Release> {
+fn newer(_: &AtomicBool, _: &ProgressCallback) -> Result<Release> {
     Ok(release("99.0.0"))
 }
 
-fn staged(release: &Release, _: &AtomicBool) -> Result<StagedUpdate> {
+fn staged(release: &Release, _: &AtomicBool, _: &ProgressCallback) -> Result<StagedUpdate> {
     Ok(StagedUpdate::for_tests(&release.version))
 }
 
@@ -106,6 +148,7 @@ fn status_shows(vcx: &mut VisualTestContext, text: &str) -> bool {
 fn check_downloads_the_update_and_restart_installs_and_relaunches() {
     let (view, vcx, _dir) = about_with("update_restart", backend());
     click(vcx, "preferences-check-updates");
+    wait_for_attempt(&view, vcx);
     assert_eq!(
         phase(&view, vcx),
         UpdatePhase::Ready(StagedUpdate::for_tests("99.0.0")),
@@ -150,6 +193,7 @@ fn check_downloads_the_update_and_restart_installs_and_relaunches() {
 fn later_installs_at_the_next_quit_without_relaunching() {
     let (view, vcx, _dir) = about_with("update_later", backend());
     click(vcx, "preferences-check-updates");
+    wait_for_attempt(&view, vcx);
     assert!(matches!(phase(&view, vcx), UpdatePhase::Ready(_)));
     focus_app(vcx, &view);
     vcx.dispatch_action(crate::actions::QuitApp);
@@ -165,6 +209,7 @@ fn later_installs_at_the_next_quit_without_relaunching() {
 fn cancelled_restart_does_not_reopen_on_a_later_quit() {
     let (view, vcx, _dir) = about_with("update_cancel_restart", backend());
     click(vcx, "preferences-check-updates");
+    wait_for_attempt(&view, vcx);
     // Restart to Update met the running-downloads prompt, and the user chose Cancel.
     view.update(vcx, |app, cx| {
         app.updates.relaunch = true;
@@ -184,6 +229,7 @@ fn cancelled_restart_does_not_reopen_on_a_later_quit() {
 fn any_quit_installs_the_waiting_update() {
     let (view, vcx, _dir) = about_with("update_app_quit", backend());
     click(vcx, "preferences-check-updates");
+    wait_for_attempt(&view, vcx);
     assert!(matches!(phase(&view, vcx), UpdatePhase::Ready(_)));
     // Not through ⌘Q: the Dock, logout and shutdown reach GPUI's shutdown
     // (applicationWillTerminate on macOS) without the Quit action.
@@ -200,6 +246,7 @@ fn any_quit_installs_the_waiting_update() {
 fn check_and_restart_from_the_palette() {
     let (view, vcx, _dir) = about_with("update_keys", backend());
     run_command(&view, vcx, "check for upd");
+    wait_for_attempt(&view, vcx);
     assert!(
         matches!(phase(&view, vcx), UpdatePhase::Ready(_)),
         "⌘K Check for Updates finds and downloads the update"
@@ -218,21 +265,42 @@ fn check_and_restart_from_the_palette() {
     );
 }
 
-fn no_update(_: &AtomicBool) -> Result<Release> {
+fn no_update(_: &AtomicBool, _: &ProgressCallback) -> Result<Release> {
     Ok(release(env!("CARGO_PKG_VERSION")))
 }
 
-fn offline(_: &AtomicBool) -> Result<Release> {
+fn offline(_: &AtomicBool, _: &ProgressCallback) -> Result<Release> {
     Err(anyhow!(lumina_core::update::CHECK_FAILED))
 }
 
 /// GitHub has no full release: every release is a pre-release or a draft.
-fn no_release(_: &AtomicBool) -> Result<Release> {
+fn no_release(_: &AtomicBool, _: &ProgressCallback) -> Result<Release> {
     Err(anyhow!(lumina_core::update::NoRelease))
 }
 
-fn unsigned(_: &Release, _: &AtomicBool) -> Result<StagedUpdate> {
+fn unsigned(_: &Release, _: &AtomicBool, _: &ProgressCallback) -> Result<StagedUpdate> {
     Err(anyhow!(lumina_core::update::install::UNSIGNED))
+}
+
+/// A download that reports progress and then waits to be stopped, the way a
+/// real one does: the transfer is killed, and the attempt ends in the
+/// cancelled state.
+fn cancellable(
+    _: &Release,
+    cancel: &AtomicBool,
+    progress: &ProgressCallback,
+) -> Result<StagedUpdate> {
+    progress(NetworkDownloadProgress {
+        phase: DownloadPhase::Downloading,
+        bytes_downloaded: 40 * 1024 * 1024,
+        total_bytes: Some(80 * 1024 * 1024),
+        speed_bytes_per_sec: 0,
+        message: "Downloading".to_string(),
+    });
+    while !cancel.load(Ordering::Relaxed) {
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    Err(anyhow!("the download was cancelled"))
 }
 
 #[core::prelude::v1::test]
@@ -245,6 +313,7 @@ fn check_reports_up_to_date_offline_and_uninstallable() {
         },
     );
     click(vcx, "preferences-check-updates");
+    wait_for_attempt(&view, vcx);
     assert!(
         status_shows(vcx, "Lumina is up to date."),
         "the same version is not an update"
@@ -252,6 +321,7 @@ fn check_reports_up_to_date_offline_and_uninstallable() {
 
     view.update(vcx, |app, _| app.updates.backend.check = offline);
     click(vcx, "preferences-check-updates");
+    wait_for_attempt(&view, vcx);
     assert!(
         status_shows(vcx, lumina_core::update::CHECK_FAILED),
         "a failed check says so in plain words"
@@ -262,12 +332,86 @@ fn check_reports_up_to_date_offline_and_uninstallable() {
         app.updates.backend.stage = unsigned;
     });
     click(vcx, "preferences-check-updates");
+    wait_for_attempt(&view, vcx);
     assert!(status_shows(vcx, lumina_core::update::install::UNSIGNED));
     assert!(
         vcx.debug_bounds("preferences-release-page").is_some(),
         "an update this copy can't install offers the release page instead"
     );
     assert_eq!(counts(), (0, 0));
+}
+
+#[core::prelude::v1::test]
+fn a_download_shows_its_progress_and_can_be_cancelled() {
+    let (view, vcx, _dir) = about_with(
+        "update_cancel",
+        UpdateBackend {
+            check: newer,
+            stage: cancellable,
+            ..backend()
+        },
+    );
+    click(vcx, "preferences-check-updates");
+    // The download reports its progress; the attempt is still running.
+    wait_for_update(&view, vcx, |app| app.updates.progress.is_some());
+    render_ui(vcx);
+    assert!(
+        status_shows(vcx, "Downloading Lumina 99.0.0… 50% · 40.0 MB of 80.0 MB"),
+        "About says how far the download has got"
+    );
+    assert!(
+        vcx.debug_bounds("preferences-update-progress").is_some(),
+        "the download has a bar"
+    );
+    assert!(
+        vcx.debug_bounds("preferences-cancel-update").is_some(),
+        "a running download can be stopped"
+    );
+    // Cancel is in the Tab walk, not only clickable.
+    focus_app(vcx, &view);
+    keystrokes(vcx, "tab tab tab tab");
+    let focus = view.read_with(vcx, |app, _| app.settings_focus.map(|button| button.id()));
+    assert_eq!(
+        focus,
+        Some("preferences-cancel-update"),
+        "Tab reaches Cancel while the download runs"
+    );
+
+    click(vcx, "preferences-cancel-update");
+    wait_for_phase(&view, vcx, UpdatePhase::Cancelled);
+    assert!(
+        status_shows(vcx, lumina_core::update::CANCELLED),
+        "the cancellation is said plainly"
+    );
+    assert_eq!(counts(), (0, 0), "a cancelled download installs nothing");
+}
+
+#[core::prelude::v1::test]
+fn a_cancelled_download_does_not_break_the_next_check() {
+    let (view, vcx, _dir) = about_with(
+        "update_cancel_then_check",
+        UpdateBackend {
+            check: newer,
+            stage: cancellable,
+            ..backend()
+        },
+    );
+    click(vcx, "preferences-check-updates");
+    wait_for_update(&view, vcx, |app| {
+        matches!(app.updates.phase, UpdatePhase::Downloading { .. })
+    });
+    click(vcx, "preferences-cancel-update");
+    wait_for_phase(&view, vcx, UpdatePhase::Cancelled);
+
+    // The next attempt gets a fresh flag: a cancelled one must not leave
+    // the flag set, or every later check would be killed at once.
+    view.update(vcx, |app, _| app.updates.backend.stage = staged);
+    click(vcx, "preferences-check-updates");
+    wait_for_attempt(&view, vcx);
+    assert!(
+        matches!(phase(&view, vcx), UpdatePhase::Ready(_)),
+        "the check after a cancel works"
+    );
 }
 
 #[core::prelude::v1::test]
@@ -280,6 +424,7 @@ fn a_missing_release_is_not_reported_as_a_connection_failure() {
         },
     );
     click(vcx, "preferences-check-updates");
+    wait_for_attempt(&view, vcx);
     assert!(
         status_shows(vcx, lumina_core::update::NO_RELEASE),
         "no published release is its own message, not a connection error"
@@ -316,6 +461,7 @@ fn a_failed_check_still_offers_the_release_page() {
         },
     );
     click(vcx, "preferences-check-updates");
+    wait_for_attempt(&view, vcx);
     assert!(
         status_shows(vcx, lumina_core::update::CHECK_FAILED),
         "a failed check says so in plain words"
@@ -359,7 +505,7 @@ fn daily_check_is_opt_in_and_quiet_when_offline() {
         );
         app.auto_check_for_updates(cx);
     });
-    vcx.run_until_parked();
+    wait_for_phase(&view, vcx, UpdatePhase::Idle);
     assert_eq!(
         phase(&view, vcx),
         UpdatePhase::Idle,
@@ -371,7 +517,7 @@ fn daily_check_is_opt_in_and_quiet_when_offline() {
         assert!(app.config.auto_update_check, "Check Daily turns it on");
         app.auto_check_for_updates(cx);
     });
-    vcx.run_until_parked();
+    wait_for_phase(&view, vcx, UpdatePhase::Idle);
     assert_eq!(
         phase(&view, vcx),
         UpdatePhase::Idle,
@@ -390,7 +536,7 @@ fn daily_check_is_opt_in_and_quiet_when_offline() {
         app.updates.backend.check = newer;
         app.auto_check_for_updates(cx);
     });
-    vcx.run_until_parked();
+    wait_for_phase(&view, vcx, UpdatePhase::Idle);
     assert_eq!(
         phase(&view, vcx),
         UpdatePhase::Idle,
@@ -403,7 +549,7 @@ fn daily_check_is_opt_in_and_quiet_when_offline() {
             app.config.last_update_check_secs.map(|t| t - 24 * 60 * 60);
         app.auto_check_for_updates(cx);
     });
-    vcx.run_until_parked();
+    wait_for_attempt(&view, vcx);
     render_ui(vcx);
     assert!(
         matches!(phase(&view, vcx), UpdatePhase::Ready(_)),
@@ -448,6 +594,7 @@ fn failed_install_on_restart_keeps_lumina_open() {
         },
     );
     click(vcx, "preferences-check-updates");
+    wait_for_attempt(&view, vcx);
     click(vcx, "preferences-restart-to-update");
     view.update(vcx, |app, _| {
         assert!(
@@ -477,6 +624,7 @@ fn about_tab_walk_reaches_check_and_restart() {
         "Tab walks License, Acknowledgements, then Check for Updates"
     );
     keystrokes(vcx, "enter");
+    wait_for_attempt(&view, vcx);
     assert!(matches!(phase(&view, vcx), UpdatePhase::Ready(_)));
     assert_eq!(
         focus(&view, vcx),

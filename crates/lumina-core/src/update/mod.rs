@@ -8,6 +8,10 @@
 pub mod install;
 pub mod manifest;
 
+/// The artifact download, with progress. An implementation detail of
+/// [`install::stage`], not part of the public API.
+pub(crate) mod download;
+
 use anyhow::{anyhow, bail, Context, Result};
 use serde::Deserialize;
 use std::path::Path;
@@ -16,6 +20,7 @@ use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use crate::net_import::run_captured;
+use crate::progress::{DownloadPhase, NetworkDownloadProgress, ProgressCallback};
 
 /// The newest published (not draft, not pre-release) release.
 const LATEST_URL: &str = "https://api.github.com/repos/raysca/lumina/releases/latest";
@@ -33,6 +38,8 @@ pub const NO_DOWNLOAD: &str =
 /// "latest release" skips pre-releases and drafts, so this is what a
 /// project whose only release is a preview reports.
 pub const NO_RELEASE: &str = "There's no published Lumina release to update to yet.";
+/// Shown when the user stopped the download.
+pub const CANCELLED: &str = "The update was cancelled.";
 /// The project's releases page, offered when there is nothing to install.
 pub const RELEASES_URL: &str = "https://github.com/raysca/lumina/releases";
 /// Marks the HTTP status in curl's output; the body comes before it.
@@ -86,6 +93,10 @@ impl Release {
 pub struct Asset {
     pub name: String,
     pub url: String,
+    /// The file's size in bytes, as GitHub reports it. Used for the
+    /// download's progress bar only: the manifest's SHA-256 is what proves
+    /// the file is the right one.
+    pub size: u64,
 }
 
 #[derive(Deserialize)]
@@ -100,10 +111,18 @@ struct GhRelease {
 struct GhAsset {
     name: String,
     browser_download_url: String,
+    /// Missing on an asset GitHub has not sized yet; the progress bar then
+    /// shows bytes without a percentage.
+    #[serde(default)]
+    size: u64,
 }
 
 /// Asks GitHub for the newest published release.
-pub fn fetch_latest(cancel: &AtomicBool) -> Result<Release> {
+pub fn fetch_latest(cancel: &AtomicBool, progress: &ProgressCallback) -> Result<Release> {
+    progress(NetworkDownloadProgress::new(
+        DownloadPhase::Connecting,
+        "Checking for updates",
+    ));
     let output = run_captured(
         Command::new("curl")
             .args(["-sS", "-f", "-L", "--proto", "=https", "--max-time", "20"])
@@ -126,6 +145,10 @@ pub fn fetch_latest(cancel: &AtomicBool) -> Result<Release> {
         );
         return Err(release_error(status));
     }
+    progress(NetworkDownloadProgress::new(
+        DownloadPhase::Finalizing,
+        "Checking for updates",
+    ));
     parse_release(body)
 }
 
@@ -173,6 +196,7 @@ pub fn parse_release(json: &str) -> Result<Release> {
         .map(|asset| Asset {
             name: asset.name,
             url: asset.browser_download_url,
+            size: asset.size,
         })
         .collect();
     Ok(Release {
@@ -183,7 +207,11 @@ pub fn parse_release(json: &str) -> Result<Release> {
 }
 
 /// Downloads and verifies the release's signed manifest.
-pub fn fetch_manifest(release: &Release, cancel: &AtomicBool) -> Result<manifest::UpdateManifest> {
+pub fn fetch_manifest(
+    release: &Release,
+    cancel: &AtomicBool,
+    progress: &ProgressCallback,
+) -> Result<manifest::UpdateManifest> {
     let (Some(manifest_asset), Some(signature_asset)) =
         (release.manifest(), release.manifest_signature())
     else {
@@ -202,17 +230,21 @@ pub fn fetch_manifest(release: &Release, cancel: &AtomicBool) -> Result<manifest
     let result = (|| {
         let manifest_path = dir.join(manifest::MANIFEST_NAME);
         let signature_path = dir.join(manifest::SIGNATURE_NAME);
-        download(
+        download::download(
             &manifest_asset.url,
             &manifest_path,
             cancel,
             MANIFEST_TIMEOUT,
+            Some(manifest_asset.size),
+            progress,
         )?;
-        download(
+        download::download(
             &signature_asset.url,
             &signature_path,
             cancel,
             MANIFEST_TIMEOUT,
+            Some(signature_asset.size),
+            progress,
         )?;
         if std::fs::metadata(&manifest_path)
             .map(|m| m.len() > manifest::MAX_MANIFEST_BYTES)
@@ -252,45 +284,6 @@ pub fn macos_artifact<'a>(
     manifest
         .artifact("macos-universal")
         .or_else(|| manifest.artifact(&format!("macos-{arch}")))
-}
-
-/// Downloads `url` to `target` with system curl.
-pub(crate) fn download(
-    url: &str,
-    target: &Path,
-    cancel: &AtomicBool,
-    timeout: Duration,
-) -> Result<()> {
-    let output = run_captured(
-        Command::new("curl")
-            .args([
-                "-sS",
-                "-f",
-                "-L",
-                "--proto",
-                "=https",
-                "--connect-timeout",
-                "30",
-            ])
-            // Give up on a connection that stalls for a minute.
-            .args(["--speed-limit", "1", "--speed-time", "60", "-A", "Lumina"])
-            .arg("-o")
-            .arg(target)
-            .arg("--")
-            .arg(url),
-        cancel,
-        timeout,
-    )
-    .context(NO_DOWNLOAD)?;
-    if !output.status.success() {
-        log::warn!(
-            "update download failed ({}): {}",
-            output.status,
-            String::from_utf8_lossy(&output.stderr).trim()
-        );
-        bail!(NO_DOWNLOAD);
-    }
-    Ok(())
 }
 
 /// How this Linux copy was installed. macOS updates itself; Linux hands the
@@ -485,6 +478,25 @@ mod tests {
         let (body, status) = split_status("plain text");
         assert_eq!(body, "plain text");
         assert_eq!(status, None);
+    }
+
+    #[test]
+    fn an_asset_keeps_the_size_github_reports() {
+        let release = parse_release(RELEASE).expect("valid release JSON parses");
+        let dmg = release
+            .asset("Lumina-v0.3.0.dmg")
+            .expect("the dmg is listed");
+        assert_eq!(dmg.size, 0, "a fixture without sizes parses with none");
+        let sized = RELEASE.replace(
+            r#"{"name": "Lumina-v0.3.0.dmg", "browser_download_url": "https://example.test/a.dmg"}"#,
+            r#"{"name": "Lumina-v0.3.0.dmg", "browser_download_url": "https://example.test/a.dmg", "size": 4096}"#,
+        );
+        let release = parse_release(&sized).expect("valid release JSON parses");
+        assert_eq!(
+            release.asset("Lumina-v0.3.0.dmg").map(|asset| asset.size),
+            Some(4096),
+            "the size comes through for the progress bar"
+        );
     }
 
     #[test]

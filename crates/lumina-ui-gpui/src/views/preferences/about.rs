@@ -6,6 +6,7 @@ use gpui::*;
 
 use super::rows::row_button;
 use crate::app::preferences::SettingsButton;
+use crate::app::updates::UpdatePhase;
 use crate::app::LuminaApp;
 use crate::icons::{render_icon, Icon};
 use crate::theme;
@@ -96,6 +97,18 @@ fn render_updates(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> Div {
     };
     let on = app.config.auto_update_check;
     let status = app.update_status();
+    // The bar is the artifact download's fraction. Only while that download
+    // runs: the manifest and its signature are tiny, and their fraction
+    // would flash a full bar.
+    let fraction = match &app.updates.phase {
+        UpdatePhase::Downloading { .. } => app
+            .updates
+            .progress
+            .as_ref()
+            .and_then(|progress| progress.percent())
+            .map(|percent| percent / 100.0),
+        _ => None,
+    };
     div()
         .pt(px(14.0))
         .flex()
@@ -108,6 +121,10 @@ fn render_updates(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> Div {
                 .flex_row()
                 .gap_2()
                 .child(row_button(app, cx, button, label, None))
+                // A running download can be stopped.
+                .when_some(app.update_cancel_button(), |row, cancel| {
+                    row.child(row_button(app, cx, cancel, "Cancel", None))
+                })
                 // A check that failed leaves the manual way out beside the
                 // retry, so the user is never stuck on one button.
                 .when_some(app.update_page_button(), |row, page| {
@@ -144,6 +161,19 @@ fn render_updates(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> Div {
                         &status.clone().into(),
                     ))
                     .child(status),
+            )
+        })
+        // The download's bar, under the line that says how far it has got.
+        .when_some(fraction, |s, fraction| {
+            s.child(
+                div()
+                    .flex()
+                    .justify_center()
+                    .child(crate::views::import_dialog::progress_bar(
+                        "preferences-update-progress",
+                        fraction,
+                        240.0,
+                    )),
             )
         })
 }

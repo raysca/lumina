@@ -1,18 +1,25 @@
 //! Self-update: Check for Updates, the opt-in daily check, the download in
 //! the background, and the install at quit (Restart to Update, or the next
-//! quit after Later). The work is in `lumina_core::update`.
+//! quit after Later). The work is in `lumina_core::update`; the download
+//! runs on its own thread (`download`).
 
-use std::sync::atomic::AtomicBool;
+mod download;
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::Result;
 use gpui::*;
+use lumina_core::progress::{NetworkDownloadProgress, ProgressCallback};
 use lumina_core::update::install::{self, StagedUpdate};
 use lumina_core::update::{self as core_update, Release};
 
 use crate::app::preferences::PreferencesTab;
 use crate::app::LuminaApp;
 use crate::views::toast::{ToastAction, ToastKind};
+
+use download::{UpdateEvent, UpdateOutcome};
 
 /// The daily check waits this long after the last one.
 // Only launch (not in tests) and the macOS-only update tests call the check.
@@ -52,6 +59,8 @@ pub enum UpdatePhase {
     NoRelease {
         page_url: String,
     },
+    /// The user stopped the download.
+    Cancelled,
     /// `page_url` offers the release page for a manual download.
     Failed {
         message: String,
@@ -61,10 +70,13 @@ pub enum UpdatePhase {
 
 /// The steps that touch the network, the disk and the process. Tests swap
 /// in fakes so they never download or replace anything.
+///
+/// The progress callback travels as a borrowed argument: it is a
+/// `Box<dyn Fn…>`, so it cannot live in this `Copy` struct.
 #[derive(Clone, Copy)]
 pub struct UpdateBackend {
-    pub check: fn(&AtomicBool) -> Result<Release>,
-    pub stage: fn(&Release, &AtomicBool) -> Result<StagedUpdate>,
+    pub check: fn(&AtomicBool, &ProgressCallback) -> Result<Release>,
+    pub stage: fn(&Release, &AtomicBool, &ProgressCallback) -> Result<StagedUpdate>,
     pub install: fn(&StagedUpdate) -> Result<()>,
     pub relaunch: fn() -> Result<()>,
 }
@@ -73,7 +85,9 @@ impl Default for UpdateBackend {
     fn default() -> Self {
         Self {
             check: core_update::fetch_latest,
-            stage: |release, cancel| install::stage(release, &install::running_bundle()?, cancel),
+            stage: |release, cancel, progress| {
+                install::stage(release, &install::running_bundle()?, cancel, progress)
+            },
             install: |staged| install::install(staged, &install::running_bundle()?),
             relaunch: || install::relaunch_after_exit(&install::running_bundle()?),
         }
@@ -89,6 +103,11 @@ pub struct UpdateState {
     /// Cleared when that quit is cancelled (the downloads prompt), so a
     /// later plain quit doesn't reopen the app.
     pub(crate) relaunch: bool,
+    /// The running attempt's cancel flag. **Replaced** at the start of every
+    /// attempt: a flag that stayed set would kill every later check.
+    pub(crate) cancel: Arc<AtomicBool>,
+    /// The last progress report, for the About page.
+    pub progress: Option<NetworkDownloadProgress>,
 }
 
 impl UpdateState {
@@ -136,36 +155,107 @@ impl LuminaApp {
             return;
         }
         self.set_update_phase(UpdatePhase::Checking);
+        self.updates.progress = None;
         cx.notify();
-        let check = self.updates.backend.check;
-        let task = cx
-            .background_executor()
-            .spawn(async move { check(&AtomicBool::new(false)) });
+        self.start_attempt(manual, cx);
+    }
+
+    /// Runs one attempt on its own thread and listens to it.
+    ///
+    /// A dedicated thread, not an executor worker: the download can take
+    /// half an hour, and it must not starve the thumbnails.
+    fn start_attempt(&mut self, manual: bool, cx: &mut Context<Self>) {
+        // A fresh flag per attempt: a cancelled attempt must not leave the
+        // flag set, or every later check in this session would be killed on
+        // its first poll.
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.updates.cancel = cancel.clone();
+        let backend = self.updates.backend;
+        let (events_tx, events_rx) = async_channel::unbounded::<UpdateEvent>();
+        let spawned = std::thread::Builder::new()
+            .name("lumina-update".to_string())
+            .spawn(move || download::run(backend, cancel, events_tx));
+        if let Err(err) = spawned {
+            log::error!("spawning the update thread: {err:#}");
+            self.set_update_phase(UpdatePhase::Failed {
+                message: core_update::CHECK_FAILED.to_string(),
+                page_url: Some(core_update::RELEASES_URL.to_string()),
+            });
+            cx.notify();
+            return;
+        }
         cx.spawn(async move |this, cx| {
-            let result = task.await;
-            let _ = this.update(cx, |app, cx| app.finish_check(result, manual, cx));
+            // The channel closes when the thread ends, which ends the loop.
+            while let Ok(event) = events_rx.recv().await {
+                let _ = this.update(cx, |app, cx| app.apply_update_event(event, manual, cx));
+            }
         })
         .detach();
     }
 
-    fn finish_check(&mut self, result: Result<Release>, manual: bool, cx: &mut Context<Self>) {
+    /// Applies what the worker reported.
+    fn apply_update_event(&mut self, event: UpdateEvent, manual: bool, cx: &mut Context<Self>) {
+        match event {
+            UpdateEvent::Progress(progress) => {
+                self.updates.progress = Some(progress);
+            }
+            UpdateEvent::Downloading { version } => {
+                self.set_update_phase(UpdatePhase::Downloading { version });
+            }
+            UpdateEvent::Outcome(outcome) => self.apply_update_outcome(outcome, manual, cx),
+        }
+        cx.notify();
+    }
+
+    /// Moves to the state the attempt ended in.
+    fn apply_update_outcome(
+        &mut self,
+        outcome: UpdateOutcome,
+        manual: bool,
+        cx: &mut Context<Self>,
+    ) {
         // Every attempt counts, so offline launches don't retry each time:
         // the daily check runs at most once a day. A failed save is in the banner.
         self.config.last_update_check_secs = Some(now_secs());
         self.save_config();
-        match result {
-            Err(err) => {
-                log::warn!("update check: {err:#}");
-                // GitHub has no full release (every release is a pre-release
-                // or a draft). Not a connection problem: say what is true and
-                // offer the release page for a manual download.
-                if err.downcast_ref::<core_update::NoRelease>().is_some() {
-                    self.set_update_phase(UpdatePhase::NoRelease {
-                        page_url: core_update::RELEASES_URL.to_string(),
-                    });
-                } else if manual {
+        match outcome {
+            UpdateOutcome::NoRelease => self.set_update_phase(UpdatePhase::NoRelease {
+                page_url: core_update::RELEASES_URL.to_string(),
+            }),
+            UpdateOutcome::UpToDate => self.set_update_phase(UpdatePhase::UpToDate),
+            UpdateOutcome::Managed {
+                version,
+                page_url,
+                message,
+            } => {
+                self.set_update_phase(UpdatePhase::Managed {
+                    version: version.clone(),
+                    page_url,
+                    message: message.clone(),
+                });
+                self.show_toast_kind(
+                    ToastKind::Positive,
+                    format!("Lumina {version} is available"),
+                    Some(&message),
+                    None,
+                    cx,
+                );
+            }
+            UpdateOutcome::Ready(staged) => {
+                let title = format!("Lumina {} is ready to install", staged.version);
+                self.set_update_phase(UpdatePhase::Ready(staged));
+                self.show_toast_kind(
+                    ToastKind::Positive,
+                    title,
+                    Some("Restart now, or it installs when you quit."),
+                    Some(ToastAction::RestartToUpdate),
+                    cx,
+                );
+            }
+            UpdateOutcome::CheckFailed(message) => {
+                if manual {
                     self.set_update_phase(UpdatePhase::Failed {
-                        message: err.to_string(),
+                        message,
                         // A failed check always leaves the manual way out.
                         page_url: Some(core_update::RELEASES_URL.to_string()),
                     });
@@ -173,88 +263,33 @@ impl LuminaApp {
                     self.set_update_phase(UpdatePhase::Idle)
                 }
             }
-            Ok(release) => {
-                if core_update::is_newer(&release.version, env!("CARGO_PKG_VERSION")) {
-                    if cfg!(target_os = "macos") {
-                        self.download_update(release, manual, cx);
-                    } else {
-                        self.managed_update(release, cx);
-                    }
-                } else {
-                    self.set_update_phase(UpdatePhase::UpToDate);
-                }
-            }
-        }
-        cx.notify();
-    }
-
-    /// Linux: point at the package manager instead of replacing root-owned
-    /// files.
-    ///
-    /// Nothing is installed here, so the release's signed manifest gates
-    /// nothing: the version comes from GitHub's own API over TLS, and the
-    /// package manager — not Lumina — is what the user trusts with the
-    /// files. The manifest check would only be able to hide the advice.
-    fn managed_update(&mut self, release: Release, cx: &mut Context<Self>) {
-        let version = release.version.clone();
-        let page_url = release.page_url.clone();
-        let message = core_update::managed_message(core_update::package_kind(), &version);
-        self.set_update_phase(UpdatePhase::Managed {
-            version: version.clone(),
-            page_url,
-            message: message.clone(),
-        });
-        self.show_toast_kind(
-            ToastKind::Positive,
-            format!("Lumina {version} is available"),
-            Some(&message),
-            None,
-            cx,
-        );
-        cx.notify();
-    }
-
-    fn download_update(&mut self, release: Release, manual: bool, cx: &mut Context<Self>) {
-        self.set_update_phase(UpdatePhase::Downloading {
-            version: release.version.clone(),
-        });
-        let stage = self.updates.backend.stage;
-        // ponytail: the download holds an executor worker for its length;
-        // a dedicated thread if that ever starves thumbnails.
-        let task = cx.background_executor().spawn(async move {
-            let staged = stage(&release, &AtomicBool::new(false));
-            (release, staged)
-        });
-        cx.spawn(async move |this, cx| {
-            let (release, staged) = task.await;
-            let _ = this.update(cx, |app, cx| match staged {
-                Ok(staged) => {
-                    let title = format!("Lumina {} is ready to install", staged.version);
-                    app.set_update_phase(UpdatePhase::Ready(staged));
-                    app.show_toast_kind(
-                        ToastKind::Positive,
-                        title,
-                        Some("Restart now, or it installs when you quit."),
-                        Some(ToastAction::RestartToUpdate),
+            UpdateOutcome::StageFailed {
+                version,
+                message,
+                page_url,
+            } => {
+                if !manual {
+                    self.show_toast_kind(
+                        ToastKind::Warning,
+                        format!("Lumina {version} is available"),
+                        Some(&message),
+                        None,
                         cx,
                     );
                 }
-                Err(err) => {
-                    log::warn!("update {}: {err:#}", release.version);
-                    let message = err.to_string();
-                    if !manual {
-                        let title = format!("Lumina {} is available", release.version);
-                        app.show_toast_kind(ToastKind::Warning, title, Some(&message), None, cx);
-                    }
-                    app.set_update_phase(UpdatePhase::Failed {
-                        message,
-                        page_url: Some(release.page_url),
-                    });
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
+                self.set_update_phase(UpdatePhase::Failed {
+                    message,
+                    page_url: Some(page_url),
+                });
+            }
+            UpdateOutcome::Cancelled => self.set_update_phase(UpdatePhase::Cancelled),
+        }
+    }
+
+    /// Stops a running download. The attempt ends in the `Cancelled` state.
+    pub fn cancel_update(&mut self, cx: &mut Context<Self>) {
+        self.updates.cancel.store(true, Ordering::Relaxed);
+        cx.notify();
     }
 
     /// Restart to Update: quits (asking first if downloads are running);
@@ -369,20 +404,63 @@ impl LuminaApp {
         }
     }
 
+    /// The Cancel button, shown only while a download is running.
+    pub fn update_cancel_button(&self) -> Option<crate::app::preferences::SettingsButton> {
+        use crate::app::preferences::SettingsButton;
+        matches!(self.updates.phase, UpdatePhase::Downloading { .. })
+            .then_some(SettingsButton::CancelUpdate)
+    }
+
     /// The About page's status line.
     pub fn update_status(&self) -> String {
         match &self.updates.phase {
             UpdatePhase::Idle => String::new(),
             UpdatePhase::Checking => "Checking for updates…".into(),
             UpdatePhase::UpToDate => "Lumina is up to date.".into(),
-            UpdatePhase::Downloading { version } => format!("Downloading Lumina {version}…"),
+            UpdatePhase::Downloading { version } => {
+                let mut line = format!("Downloading Lumina {version}…");
+                if let Some(progress) = &self.updates.progress {
+                    if let Some(detail) = progress_detail(progress) {
+                        line.push(' ');
+                        line.push_str(&detail);
+                    }
+                }
+                line
+            }
             UpdatePhase::Ready(staged) => format!(
                 "Lumina {} is ready. It installs when you restart or quit.",
                 staged.version
             ),
             UpdatePhase::Managed { message, .. } => message.clone(),
             UpdatePhase::NoRelease { .. } => core_update::NO_RELEASE.to_string(),
+            UpdatePhase::Cancelled => core_update::CANCELLED.to_string(),
             UpdatePhase::Failed { message, .. } => message.clone(),
         }
+    }
+}
+
+/// The download's progress, in the words the About page shows: the
+/// percentage and the sizes. Nothing before the first byte arrives.
+fn progress_detail(progress: &NetworkDownloadProgress) -> Option<String> {
+    if progress.bytes_downloaded == 0 {
+        return None;
+    }
+    let done = format_bytes(progress.bytes_downloaded);
+    match progress.total_bytes.filter(|total| *total > 0) {
+        Some(total) => Some(format!(
+            "{}% · {done} of {}",
+            progress.percent().unwrap_or(0.0).round() as u32,
+            format_bytes(total)
+        )),
+        None => Some(done),
+    }
+}
+
+/// A byte count, in the unit that reads best for it.
+fn format_bytes(bytes: u64) -> String {
+    if bytes < 1024 * 1024 {
+        format!("{} KB", bytes / 1024)
+    } else {
+        format!("{:.1} MB", bytes as f64 / (1024.0 * 1024.0))
     }
 }

@@ -31,8 +31,22 @@ you find something you are not fixing now. Planned features live in
   `SetValue` (`gpui-base` `handle_accessibility_set_value`). Not checked with a
   real assistive client.
 
+### Testing
+
+- `tests::ui_thread::switching_library_never_waits_for_the_old_engine` is a
+  wall-clock assertion (`started.elapsed() < HOLD`, 5 s) and fails when the
+  machine is busy: a concurrent `cargo test --workspace` elsewhere on the
+  tree starves it, and the same run took 1494 s against 322 s
+  uncontended. It passes in isolation. The budget wants to be more generous
+  in debug builds, or the assertion wants a condition rather than a clock.
+
 ### Updates
 
+- `tests/ui_thread.rs` `switching_library_never_waits_for_the_old_engine` is
+  a wall-clock assertion (`HOLD = 5 s`) and fails when the machine is busy:
+  it was seen failing under three concurrent `cargo test --workspace` runs
+  and passing in isolation. The budget is the issue, not the code it
+  measures; a generous debug budget would make it stable under load.
 - The update installer deletes the previous app bundle immediately after the
   swap, while the process is still running from it. macOS keeps the mapped
   image alive, but the bundle's files are gone, so anything read lazily
