@@ -38,13 +38,30 @@ The plain "Restart Lumina" command was dropped: AGENTS.md §12 asks whether a
 change is *needed*, not whether it is cheap, and it serves none of the goals
 in §2.
 
+**A second independent review** of the revised plan and of the implemented
+commit 1 returned **APPROVE WITH CHANGES**: commit 1 was approved as it
+stands, and all four blockers it raised are in commits 2 and 3 — they are
+design gaps in plumbing that does not exist yet, not factual errors. They
+are folded in below:
+
+| Blocker | Now |
+|---|---|
+| "Take the phase only on success" removes the thing that made the second `install_update_on_quit` call a no-op, so a failed plain-quit install would run the install **twice** — and, with the install on a worker, two `install()` calls could race on the same `StagedUpdate` | §4.6: an explicit `UpdatePhase::Installing` in-flight state, so exactly one install can run; the quit path sees it and proceeds |
+| The progress callback has no path through `UpdateBackend`: `ProgressCallback` is a `Box<dyn Fn…>`, not `Copy`, so it cannot live in the `Copy` backend struct | §4.4: the two new fn-pointer signatures, with the callback travelling as a borrowed argument |
+| The cancel flag is shared across attempts and never reset, so one Cancel breaks every later check in the session | §4.5: a **fresh** `Arc<AtomicBool>` per attempt, with a test |
+| "Both paths share `install_update_on_quit`" is false once the restart path moves the install to the worker, so the phase rule has no single home | §4.6: the rule split — the worker result handler takes the phase and *then* restarts; the quit path takes it only on success |
+
+It also noted that the core update modules are **already over the 500-line
+limit** (`update/install.rs` 563 lines, `update/mod.rs` 515 after commit 1),
+which commit 2 would push further; §4.8 schedules the split.
+
 ---
 
 ## 1. What is broken
 
 ### 1.1 The check always reports a connection error (the reported symptom)
 
-`update::fetch_latest` (`crates/lumina-core/src/update/mod.rs:81`) asks GitHub
+`update::fetch_latest` (`crates/lumina-core/src/update/mod.rs:106`) asks GitHub
 for `https://api.github.com/repos/raysca/lumina/releases/latest`. That
 endpoint returns **the latest published, non-draft, non-pre-release** release.
 The project's only release, `v0.2.0`, is a **pre-release**
@@ -86,13 +103,13 @@ once the 404 is handled.
 
 | # | Severity | Where | Finding |
 |---|---|---|---|
-| 1 | Medium | `update/mod.rs:81` | A 404 ("no full release") is reported as a connection failure. |
+| 1 | Medium | `update/mod.rs:106` | A 404 ("no full release") is reported as a connection failure. |
 | 2 | Medium | `app/updates.rs:156` | A failed **check** sets `page_url: None`, so About offers no "Open Release Page" escape hatch. Only a failed *download* offers one. |
-| 3 | Medium | `app/updates.rs:179` | On Linux the package-manager advice is gated on the signed manifest. Linux installs nothing, so a release built without `UPDATE_SIGNING_KEY` hides "update via apt/Flathub" behind an error that gates nothing. |
+| 3 | Medium | `app/updates.rs:198` | On Linux the package-manager advice is gated on the signed manifest. Linux installs nothing, so a release built without `UPDATE_SIGNING_KEY` hides "update via apt/Flathub" behind an error that gates nothing. |
 | 4 | Low | `update/mod.rs` | The network path has no coverage: `fetch_latest` and `fetch_manifest` are only exercised over static JSON. That is how finding 1 survived. |
-| 5 | Low | `app/updates.rs:234` | The download holds a shared executor worker for its whole length (flagged in a `ponytail:` comment). An 80 MB download can starve thumbnail work. |
-| 6 | Low | `app/updates.rs:288` | `install_update_on_quit` takes the phase **before** installing, so a failed install discards the staged update and the user re-downloads ~80 MB to retry. |
-| 7 | Low | `app/updates.rs:288` | `install_update_on_quit` runs from both `request_quit` and `on_app_quit`; the second call is a no-op only because the phase is `take`n. |
+| 5 | Low | `app/updates.rs:222` | The download holds a shared executor worker for its whole length (flagged in a `ponytail:` comment). An 80 MB download can starve thumbnail work. |
+| 6 | Low | `app/updates.rs:276` | `install_update_on_quit` takes the phase **before** installing, so a failed install discards the staged update and the user re-downloads ~80 MB to retry. |
+| 7 | Low | `app/updates.rs:276` | `install_update_on_quit` runs from both `request_quit` and `on_app_quit`; the second call is a no-op only because the phase is `take`n. |
 | 8 | Low | `app/updates.rs:148` | `last_update_check_secs` is set before the config is saved; a failed save leaves the daily check retrying every launch. |
 | 9 | Low | `update/install.rs:100` | `designated_requirement` rejects ad-hoc builds **twice over** — the requirement is printed as a comment (`# designated => cdhash …`) *and* the filter requires `anchor apple generic` and `subject.OU`, which a cdhash requirement has neither of. Both guards are undocumented, so a future edit could remove one and not notice that the other was carrying the load. |
 
@@ -195,7 +212,7 @@ keys); the UI shows the text, it does not translate it.
 
 ```rust
 /// The status curl reported, and the body it wrote before it.
-fn split_status(stdout: &[u8]) -> (&str, Option<u16>);
+fn split_status(stdout: &str) -> (&str, Option<u16>);
 
 /// The error a failed check reports. A 404 means GitHub has no full
 /// release — every release is a pre-release or a draft — which is not a
@@ -216,8 +233,8 @@ fn release_error(status: Option<u16>) -> anyhow::Error;
   the log keeps the detail the user never sees.
 
 **The asset size comes with the progress bar** (commit 2). `GhAsset` and
-`Asset` (`update/mod.rs:60-78`) gain `size: u64`, with `#[serde(default)]` so
-the existing `RELEASE` test fixture (`update/mod.rs:308`) still parses.
+`Asset` (`update/mod.rs:86-103`) gain `size: u64`, with `#[serde(default)]` so
+the existing `RELEASE` test fixture (`update/mod.rs:363`) still parses.
 GitHub's release API already returns it. The **manifest format does not
 change**: it carries the SHA-256, which is the trust anchor. The size is a
 progress-bar hint and is clamped to 100 % if it disagrees with the transfer.
@@ -231,7 +248,7 @@ AGENTS.md §5.1 asks for no unused fields.
 - New variant `UpdatePhase::NoRelease { page_url: String }`:
   - `busy()` → false (it is not busy, there is simply nothing to install).
   - `update_status()` → `NO_RELEASE`.
-  - `open_release_page()` needs a new match arm (`app/updates.rs:329`).
+  - `open_release_page()` needs a new match arm (`app/updates.rs:317`).
 - **Two buttons, not one.** The About page's update row shows the *primary*
   action and, when there is a manual way out, a second button beside it:
   - `update_button()` → the primary: `Ready` → "Restart to Update";
@@ -245,24 +262,28 @@ AGENTS.md §5.1 asks for no unused fields.
   - The About view (`views/preferences/about.rs`) renders the second button
     when there is one, and `settings_buttons()`
     (`app/preferences.rs:428-430`) includes it in the Tab walk.
-  - `set_update_phase` (`app/updates.rs:342`) already re-points the Tab focus
+  - `set_update_phase` (`app/updates.rs:331`) already re-points the Tab focus
     for `CheckUpdates | RestartToUpdate | ReleasePage`, so the new variant
     needs no change there: the focus follows `update_button()` to the Release
     Page button.
-- `finish_check` (`app/updates.rs:145`):
-  - `Err` that downcasts to `NoRelease` → `NoRelease` phase. Quiet: no error
-    banner, no toast (the daily check stays quiet; a manual check shows the
-    sentence on About).
+- `finish_check` (`app/updates.rs:151`):
+  - `Err` that downcasts to `NoRelease` → `NoRelease` phase. **Not gated on
+    `manual`**: it is quiet either way (no error banner, no toast), so a
+    daily check that finds nothing to offer leaves the About page saying so,
+    and a manual one says it too.
   - Any other `Err` → `Failed { message, page_url: Some(RELEASES_URL) }` —
-    finding 2 fixed: a failed check always offers the release page.
+    finding 2 fixed: a failed check always offers the release page. This
+    branch **is** gated on `manual`, as before: a failed daily check stays
+    `Idle` and quiet, and a manual one reports the failure.
 - The app menu and ⌘K "Check for Updates" stay available in every state, so a
-  retry is always one keystroke away. The About page offers the release page
-  in this state because there is nothing to retry *for* until a release
-  exists.
+  retry is always one keystroke away. In the `Failed` state the About page's
+  primary button *is* the retry ("Check for Updates"); in the `NoRelease`
+  state there is nothing to retry for until a release exists, so the primary
+  button is the release page instead.
 
 ### 4.3 Linux no longer needs the manifest
 
-`app/updates.rs:179` — `managed_update` fetches the manifest only to prove the
+`app/updates.rs:198` — `managed_update` fetches the manifest only to prove the
 release is genuine, then throws the result away and shows the package-manager
 message. Linux never installs anything, so the manifest gates nothing:
 the version comes from GitHub's own API over TLS.
@@ -270,7 +291,7 @@ the version comes from GitHub's own API over TLS.
 Drop the fetch. `UpdateBackend.manifest` (`app/updates.rs:59`) and its test
 fake (`tests/updates.rs:56`) go away, along with two network round-trips and
 a whole failure mode. The `Managed` phase, `managed_message`
-(`update/mod.rs:273`) and `package_kind` (`update/mod.rs:253`) are unchanged.
+(`update/mod.rs:328`) and `package_kind` (`update/mod.rs:363`) are unchanged.
 
 ### 4.4 Progress
 
@@ -290,7 +311,7 @@ download over the network", which an update download is.
 
 **Core — the update download reports progress**
 
-`update::download` (`update/mod.rs:203`) becomes:
+`update::download` (`update/mod.rs:258`) becomes:
 
 ```rust
 pub(crate) fn download(
@@ -314,20 +335,50 @@ the status line says what is happening rather than sitting on "Downloading".
 
 **UI — a dedicated thread and a progress bar**
 
+- **The callback travels as a borrowed argument.** `ProgressCallback` is
+  `Box<dyn Fn(NetworkDownloadProgress) + Send + Sync>`, which is neither
+  `Copy` nor `Clone`, so it cannot live in the `Copy` `UpdateBackend`
+  struct. The backend's fn pointers change shape:
+
+  ```rust
+  pub struct UpdateBackend {
+      pub check: fn(&AtomicBool, &ProgressCallback) -> Result<Release>,
+      pub stage: fn(&Release, &AtomicBool, &ProgressCallback) -> Result<StagedUpdate>,
+      pub install: fn(&StagedUpdate) -> Result<()>,
+      pub relaunch: fn() -> Result<()>,
+  }
+  ```
+
+  The struct stays `Copy` (fn pointers are), and the `Box<dyn Fn>` is
+  borrowed for the call. The test fakes change to match.
 - The worker is a named thread, and the progress callback is built the way
   `app/downloads/job.rs:61-63` and `:99-101` build one: a `Box<dyn Fn(..) +
   Send + Sync>` that forwards to an `async_channel` sender.
 - The channel is drained on the UI thread with the coalescing loop of
   `app/downloads/mod.rs:397-449` — a named thread per job, an
   `async_channel::unbounded` of events, and a `cx.spawn` loop that applies a
-  batch per turn. This retires the `ponytail:` at `app/updates.rs:234`.
-- `UpdateState` (`app/updates.rs:78`) gains
+  batch per turn. This retires the `ponytail:` at `app/updates.rs:222`.
+- **The worker's lifetime**: one worker per attempt, spawned when the
+  attempt starts and joined when it ends. It is *not* a long-lived worker,
+  because commit 3 reuses the same mechanism for the install and a second
+  attempt must not share a channel with the first.
+- **`download` keeps stderr.** The rewrite from `run_captured` to
+  `spawn_group` + `wait_child` must keep stderr piped **and drained on its
+  own thread** (`net_import/direct.rs:185`), or curl blocks on a full pipe
+  and the failure detail in the log is lost.
+- `UpdateState` (`app/updates.rs:91`) gains
   `progress: Option<NetworkDownloadProgress>`.
 - About shows `Downloading Lumina 0.3.0… 42% · 34 MB of 80 MB` under the
   status line, with the existing `progress_bar` helper
   (`views/import_dialog.rs:282`).
 - `row_button` takes a `&'static str` label (`views/preferences/rows.rs:165`),
   so the percentage lives in the status text, not in the button.
+- The six importers of the progress types are all covered by the
+  `net_import` re-export: `net_import/direct.rs:12-13`,
+  `net_import/helper.rs:11-12`, `crates/lumina-core/tests/net_import_test.rs:5-6`,
+  `crates/lumina-ui-gpui/src/app/downloads/job.rs:6-8`,
+  `crates/lumina-ui-gpui/src/app/downloads/mod.rs:26` and
+  `crates/lumina-ui-gpui/src/tests/downloads_screen.rs:12`.
 
 ### 4.5 Cancel
 
@@ -341,7 +392,15 @@ UI just hands them a throwaway `AtomicBool::new(false)` every time
 **UI**
 
 - `UpdateState` gains `cancel: Arc<AtomicBool>`, cloned into the worker.
-- `UpdateBackend.check` / `UpdateBackend.stage` gain `&Arc<AtomicBool>`.
+  **A fresh flag per attempt**: the flag is *replaced*, not just stored, at
+  the start of every attempt. A shared, never-reset flag would leave it set
+  after a Cancel, and every later check would be killed on its first poll —
+  the updater would be dead until the app restarted, and would tell the user
+  their download was cancelled when they never cancelled anything. Today
+  every network call gets a fresh throwaway flag
+  (`app/updates.rs:137`), and that property has to survive.
+- `UpdateBackend.check` / `UpdateBackend.stage` gain `&Arc<AtomicBool>` and
+  `&ProgressCallback` (§4.4).
 - A **Cancel** button beside the progress in About:
   `SettingsButton::CancelUpdate`, id `preferences-cancel-update`
   (`app/preferences.rs:34`). It needs an arm in `SettingsButton::id` and
@@ -360,6 +419,9 @@ UI just hands them a throwaway `AtomicBool::new(false)` every time
   *"The update download was cancelled."*
 - On cancel the staging folder is removed by the existing error path
   (`update/install.rs:144`), and the button returns to "Check for Updates".
+- The **cancelled** state says *"The update download was cancelled."* It is
+  a core constant, like `CHECK_FAILED` and `NO_RELEASE`, so the UI does not
+  hard-code it (§6 invariant 5).
 - The **check** timestamp is unaffected: the check succeeded, and the cancel
   happens later, during the download. `last_update_check_secs` stays as
   `finish_check` set it (`app/updates.rs:148`), exactly as the existing test
@@ -372,16 +434,16 @@ UI just hands them a throwaway `AtomicBool::new(false)` every time
 (`App::restart`, `App::set_restart_path`, `Context::on_app_restart`), and its
 macOS implementation (`gpui-pre-macos-0.3.11/src/platform.rs:596`) already
 does exactly what Lumina hand-rolled in `install::relaunch_after_exit`
-(`update/install.rs:298`): it resolves the path with
+(`update/install.rs:313`): it resolves the path with
 `[NSBundle mainBundle] bundlePath`, spawns a shell that waits for this
 process to exit and then runs `open "$app_path"`, and quits the app.
 
 Because the path is the **bundle path** and the swap replaces the bundle
-*in place* (`update/install.rs:280`), the restart opens the **new** app.
+*in place* (`update/install.rs:295`), the restart opens the **new** app.
 
 **The new flow**
 
-`restart_to_update` (`app/updates.rs:274`):
+`restart_to_update` (`app/updates.rs:262`):
 
 1. If downloads are running, ask (`ask_before_leaving`) — and **carry the
    intent across the prompt** (see below).
@@ -418,8 +480,51 @@ today does `std::mem::take(&mut self.updates.phase)` *before* installing, so
 a failed install throws the staged update away. The rule becomes: take the
 phase only once the install has succeeded; on failure the phase stays `Ready`,
 the staging folder stays in place, and the user can retry without
-re-downloading. This applies to **both** paths — the restart flow and the
-plain-quit flow — because they share `install_update_on_quit`.
+re-downloading.
+
+**But taking the phase only on success removes the thing that made the
+second `install_update_on_quit` call a no-op**, and the plan has to replace
+it. Today the phase is `take`n, so the call from `on_app_quit` after the call
+from `request_quit` finds nothing to install. Without that, a *plain quit
+whose install fails* would install twice: `request_quit` fails → returns
+`true` → `cx.quit()` → `on_app_quit` → the phase is still `Ready` → the
+install runs again, inside `applicationWillTerminate:`, re-running
+`codesign --verify --deep --strict` over a universal bundle synchronously
+during termination.
+
+And with the install on the worker thread, the hazard is worse: for the
+whole (multi-second) install the phase stays `Ready`, so a plain quit in that
+window starts a **second `install()` on the same `StagedUpdate`**, running
+concurrently with the worker's. `install()` is not reentrant — it renames the
+live bundle aside, moves the staged app into place, then deletes the backup
+and the staging folder. Two of those at once can move the *new* bundle aside
+and roll it back, or leave the app at a path nobody expects.
+
+So there is an explicit **in-flight state**:
+
+```rust
+/// An install is running. The quit path finds nothing to install and
+/// proceeds; a second install cannot start.
+Installing,
+```
+
+- `restart_to_update` moves the phase to `Installing` before it hands the
+  work to the thread, and the worker's result moves it to `Idle` (the update
+  is installed) or back to `Ready` (it failed and can be retried).
+- `install_update_on_quit` **only** installs from `Ready`. From `Installing`
+  it does nothing and returns `true`: an install is already under way, and
+  the quit proceeds. That is the guard the `take` used to provide, and it is
+  now explicit rather than accidental.
+- `busy()` includes `Installing`.
+
+**Where the phase is taken — the two paths have different homes.** They do
+*not* share one function once the restart path moves the install to the
+worker, so the rule is stated per path:
+
+| Path | Who installs | When the phase is taken |
+|---|---|---|
+| Restart to Update | the worker thread (§4.4) | the worker's **result handler** takes it and *then* calls `cx.restart()` — before, not after, so `cx.restart()`'s own quit cannot re-enter `on_app_quit` and install again |
+| Plain quit | `install_update_on_quit`, on the UI thread | taken only on success; on failure it stays `Ready` |
 
 **The failed-install UI**, stated once so both paths agree:
 
@@ -435,8 +540,8 @@ is aborted and the banner explains). Only the *phase* handling changes.
 
 **What this removes**
 
-- `install::relaunch_after_exit` (`update/install.rs:298-312`).
-- The `updates.relaunch` flag (`app/updates.rs:85`), the
+- `install::relaunch_after_exit` (`update/install.rs:313-327`).
+- The `updates.relaunch` flag (`app/updates.rs:91`), the
   `UpdateBackend::relaunch` field, and the `dismiss_downloads_prompt` line
   that clears it (`app/downloads/lifecycle.rs:120`).
 
@@ -487,7 +592,7 @@ next launch picks up the update — which is the same outcome as the old
   `src/main.rs:57`, `src/app/preferences.rs:315`, `src/app/panels.rs:55`,
   and the two in `menus.rs`'s own tests (`:95`, `:147`).
 - The menus are rebuilt when the phase changes: `set_update_phase`
-  (`app/updates.rs:342`) gains a `cx: &mut Context<Self>` parameter and calls
+  (`app/updates.rs:331`) gains a `cx: &mut Context<Self>` parameter and calls
   `cx.set_menus(...)`, the way `app/panels.rs:55` does. Every call site of
   `set_update_phase` changes with it.
 - The i18n key `command.restart_to_update` already exists
@@ -497,7 +602,7 @@ next launch picks up the update — which is the same outcome as the old
 ### 4.7 A noted limitation: the old bundle is deleted while the process runs from it
 
 `install()` deletes the previous bundle immediately after the swap
-(`update/install.rs:273`, `remove(&backup)`). The running process is still
+(`update/install.rs:288`, `remove(&backup)`). The running process is still
 executing from that bundle: macOS keeps the mapped image alive, but the
 bundle's *files* are gone, so anything the app reads lazily afterwards —
 `About › MIT License` and `About › Acknowledgements` open
@@ -519,12 +624,33 @@ reported bug, so it is recorded in `BUGS.md` as a follow-up instead. The
 sweep must never remove the copy left by a **failed rollback**, which is the
 only copy of the app (`update/install.rs:264`).
 
-### 4.8 The UI module grows past its limit
+### 4.8 The core update modules are over the size limit too
 
-`app/updates.rs` is 381 lines today. Commits 2 and 3 add progress state,
-cancel plumbing, a worker thread, the `Cancelled` phase, the install result
-and the new restart flow. AGENTS.md §5.1 says to split a module that grows
-past roughly 500 lines.
+AGENTS.md §5.1: "Split modules that grow past roughly 500 lines or mix
+concerns." After commit 1, `crates/lumina-core/src/update/install.rs` is 563
+lines and `crates/lumina-core/src/update/mod.rs` is 515 — both already over,
+before commit 2 adds the progress machinery to each.
+
+Commit 2 therefore splits the core side as well as the UI side:
+
+```
+crates/lumina-core/src/update/mod.rs        the release lookup, the error
+                                           types, the manifest fetch
+crates/lumina-core/src/update/download.rs   the download and its progress
+crates/lumina-core/src/update/install.rs    staging, verification, the swap
+```
+
+`install.rs` is the one that most needs it: it currently mixes the staging
+folder's lifecycle, the code-signature checks and the swap. The split keeps
+`update::install::…` and `update::download` importable under the same paths,
+so nothing outside the module changes.
+
+### 4.9 The UI module grows past its limit
+
+`app/updates.rs` is 388 lines today. Commits 2 and 3 add progress state,
+cancel plumbing, a worker thread, the `Cancelled` phase, the `Installing`
+phase, the install result and the new restart flow. AGENTS.md §5.1 says to
+split a module that grows past roughly 500 lines.
 
 The split keeps every existing path working, because Rust resolves
 `mod updates;` to either `updates.rs` or `updates/mod.rs`:
@@ -541,6 +667,12 @@ none of those paths change.
 ---
 
 ## 5. The three commits
+
+Each commit is independently buildable, testable and revertable. **Commit 3
+depends on commit 2**: it reuses commit 2's worker thread and channel for the
+install, and on the `app/updates/mod.rs` + `app/updates/download.rs` split
+that commit 2 creates. Its commit message says so, so a reviewer bisecting
+the series does not read the intermediate state as broken.
 
 ### Commit 1 — `fix: report a missing release instead of a connection error`
 
@@ -561,10 +693,14 @@ Tests:
   `release_error(500)` is `CHECK_FAILED`. **Both fail on the current code**,
   which is what makes them regression tests (AGENTS.md §6.2).
 - Core: extend the existing `ad_hoc_signed_apps_cannot_update`
-  (`update/install.rs:465`) to assert the explicit comment-form rejection,
+  (`update/install.rs:482`) to assert the explicit comment-form rejection,
   rather than adding a new test for the same thing.
 - UI: a `NoRelease` check shows `NO_RELEASE` (not `CHECK_FAILED`), the About
-  button is `preferences-release-page`, and `open_release_page` opens the URL.
+  button is `preferences-release-page`, and the phase carries the release
+  page. **The URL itself cannot be asserted**: `VisualTestContext` exposes no
+  `opened_url()` (it exists only on `TestAppContext`/`TestContext`, in the
+  pinned external `gpui-pre`), so the observable is the phase and the
+  button's presence.
 - UI: a generic failed check shows `CHECK_FAILED`, still offers
   `preferences-release-page` **beside** `preferences-check-updates`, and the
   Tab walk reaches it — this changes the existing
@@ -580,9 +716,10 @@ Tests:
 | `crates/lumina-core/src/lib.rs` | `pub mod progress;` — every module is declared here (`lib.rs:8-35`). |
 | `crates/lumina-core/src/net_import/mod.rs` | Re-export the moved types. |
 | `crates/lumina-core/src/update/mod.rs` | `download` reports progress (via `spawn_group` + `wait_child`, not `run_captured`); `fetch_latest`/`fetch_manifest` report phases; `Asset`/`GhAsset` gain `size` (with `#[serde(default)]`) for the progress bar. |
+| `crates/lumina-core/src/update/download.rs` | **New.** The download, moved out of `mod.rs` (§4.8). |
 | `crates/lumina-core/src/update/install.rs` | `stage`/`stage_in` pass the progress callback and the expected size. |
-| `crates/lumina-ui-gpui/src/app/updates/mod.rs` | `UpdateState.progress` / `.cancel`; the `Cancelled` phase; the cancel detection after an error. |
-| `crates/lumina-ui-gpui/src/app/updates/download.rs` | **New.** The worker thread, the event channel, the progress bridge. |
+| `crates/lumina-ui-gpui/src/app/updates/mod.rs` | `UpdateState.progress` / `.cancel`; the `Cancelled` phase; the cancel detection after an error; the `UpdateBackend` signatures gain `&ProgressCallback`. |
+| `crates/lumina-ui-gpui/src/app/updates/download.rs` | **New.** The worker thread, the event channel, the progress bridge (§4.9). |
 | `crates/lumina-ui-gpui/src/app/preferences.rs` | `SettingsButton::CancelUpdate` with `id` and `press` arms; the About tab's `settings_buttons()` list (`app/preferences.rs:428-430`). |
 | `crates/lumina-ui-gpui/src/views/preferences/about.rs` | The progress line, the bar, the Cancel button. |
 | `docs/updates.md` | Progress, cancel, and what a cancel does to the daily check. |
@@ -595,6 +732,8 @@ Tests:
 - UI: the About page shows the percentage while downloading; **Cancel** sets
   the flag and the phase becomes `Cancelled`; the check timestamp is
   unaffected by a cancel.
+- UI: **a check after a cancel still succeeds** — the cancel flag is per
+  attempt, so one Cancel must not break the updater for the session.
 - UI: the About-tab Tab walk reaches Cancel — the existing
   `about_tab_walk_reaches_check_and_restart` case (`tests/updates.rs:389`) is
   updated for the new button and its position.
@@ -604,8 +743,8 @@ Tests:
 | File | Change |
 |---|---|
 | `crates/lumina-core/src/update/install.rs` | Delete `relaunch_after_exit`. |
-| `crates/lumina-ui-gpui/src/app/updates/mod.rs` | `restart_to_update` installs on the worker, then `cx.restart()`; the phase is cleared only on success, on both paths; the `updates.relaunch` flag and the `UpdateBackend::relaunch` field go. |
-| `crates/lumina-ui-gpui/src/app/updates/download.rs` | The install runs on the same worker and reports its result. |
+| `crates/lumina-ui-gpui/src/app/updates/mod.rs` | `restart_to_update` installs on the worker, then `cx.restart()`; the `Installing` phase guards against a second install; the phase is taken only on success, per path (§4.6); the `updates.relaunch` flag and the `UpdateBackend::relaunch` field go. |
+| `crates/lumina-ui-gpui/src/app/updates/download.rs` | The install runs on the same worker mechanism and reports its result. |
 | `crates/lumina-ui-gpui/src/app/downloads/lifecycle.rs` | A `DownloadsConfirm::RestartToUpdate` variant and its confirm handler; `dismiss_downloads_prompt` no longer clears a flag that no longer exists. |
 | `crates/lumina-ui-gpui/src/actions.rs` | A `RestartToUpdate` action for the menu. |
 | `crates/lumina-ui-gpui/src/menus.rs` | The menu item; `build_menus` gains `update_ready`; the two `build_menus(false)` calls in its own tests. |
@@ -623,7 +762,7 @@ Tests — the existing update tests that change:
 |---|---|---|
 | `check_downloads_the_update_and_restart_installs_and_relaunches` | `tests/updates.rs:106` | `cx.restart()` is a no-op in the visual-test platform (`gpui-pre-0.3.11/src/platform/visual_test.rs:90`), so `request_quit` is no longer called and `downloads.quit_requested` is never set. The case is rewritten around the install and the restart request. |
 | `later_installs_at_the_next_quit_without_relaunching` | `tests/updates.rs:150` | The `RELAUNCHES` counter and the `relaunched()` fake go away. |
-| `cancelled_restart_does_not_reopen_on_a_later_quit` | `tests/updates.rs:165` | Sets `app.updates.relaunch = true` — a field that no longer exists, so it is a compile error today. Rewritten around the new `DownloadsConfirm::RestartToUpdate`. |
+| `cancelled_restart_does_not_reopen_on_a_later_quit` | `tests/updates.rs:165` | Sets `app.updates.relaunch = true`. That field exists today (`app/updates.rs:91`) and stops existing **after this commit**, which is why the test is rewritten — around the new `DownloadsConfirm::RestartToUpdate`. |
 | `any_quit_installs_the_waiting_update` | `tests/updates.rs:184` | Should still pass; the plan says so explicitly. |
 | `check_and_restart_from_the_palette` | `tests/updates.rs:200` | Asserts `counts() == (1,1)`; the relaunch counter goes away. |
 | `failed_install_on_restart_keeps_lumina_open` | `tests/updates.rs:364` | The phase stays `Ready` now, so the assertion on the phase changes; the banner and "no relaunch" assertions stay. |
@@ -635,8 +774,13 @@ New cases:
   update installs **and** the app restarts (the intent survives the prompt).
 - A failed install keeps the phase `Ready` and the staging folder, on both
   the restart path and the plain-quit path.
+- **A plain quit whose install fails installs exactly once.** The
+  `Installing` phase is the guard: the quit path finds an install already in
+  flight and proceeds instead of starting a second one. Without it, the
+  `on_app_quit` observer would run the install again inside
+  `applicationWillTerminate:`.
 - The bundle path is unchanged after a swap (the plan's risk table promises
-  this test; `swap_replaces_the_app` (`update/install.rs:392`) asserts the
+  this test; `swap_replaces_the_app` (`update/install.rs:407`) asserts the
   marker, not the path).
 
 ---
@@ -644,10 +788,11 @@ New cases:
 ## 6. Invariants
 
 1. A failed swap never leaves Lumina without an app. `install::swap`
-   (`update/install.rs:280`) keeps its rollback and its test
-   (`update/install.rs:426`).
+   (`update/install.rs:295`) keeps its rollback and its test
+   (`update/install.rs:441`).
 2. A failed install never discards a staged update: the phase is taken only
-   on success, on **both** paths.
+   on success, on each path, and an install that is already in flight
+   (`Installing`) is never started a second time.
 3. The manifest signature stays the trust anchor; the API's asset size is
    presentation only and never gates an install.
 4. Nothing goes online without the user asking (Check for Updates or Check
@@ -678,13 +823,18 @@ cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace
 ```
 
-**Baseline at the time of writing** (HEAD `1595ab3`, 2026-12-01), all green:
+**Baseline at the time of writing** (HEAD `f6d856c`, commit 1 of this plan,
+2026-12-01), all green:
 
 | Gate | Result |
 |---|---|
 | `cargo fmt --all -- --check` | clean |
 | `cargo clippy --workspace --all-targets --all-features -- -D warnings` | clean |
-| `cargo test --workspace` | ok — `lumina-ui-gpui` 1536 passed / 0 failed / 1 ignored, `frame_pump` 7 passed, doc-tests 0 |
+| `cargo test --workspace` | ok — `lumina-ui-gpui` 1538 passed / 0 failed / 1 ignored, `lumina-core` 398 passed / 0 failed, `frame_pump` 7 passed, doc-tests 0 |
+
+The baseline before commit 1 was 1536 UI tests; the two new ones are
+`a_missing_release_is_not_reported_as_a_connection_failure` and
+`a_failed_check_still_offers_the_release_page`.
 
 Commit 3 additionally runs `make ui-smoke` (it changes the quit path) and
 `make ui-e2e` (report SKIP when Accessibility permission is missing — never
@@ -712,7 +862,10 @@ button, not an installed update.
 | The 80 MB download on a shared executor starves thumbnails. | Commit 2 moves it to a dedicated thread, which is the `ponytail:` the code already names. |
 | The progress total comes from the API, not the manifest. | It is clamped to 100 % and never gates an install; the SHA-256 remains the integrity check. |
 | `NoRelease` becomes a second way for the check to "not fail". | It is a distinct typed error, matched by type, with its own UI state and its own test. |
-| `app/updates.rs` grows past ~500 lines. | Split into `app/updates/mod.rs` and `app/updates/download.rs` in commit 2 (§4.8); every existing path keeps working. |
+| The cancel flag survives one Cancel and kills every later check in the session. | A **fresh** `Arc<AtomicBool>` per attempt (§4.5), with a test that checks again after a cancel. |
+| Two installs run at once on the same staged update — one on the worker, one from the quit path. | The `Installing` phase makes an in-flight install visible (§4.6); the quit path finds it and proceeds. A test asserts a failed plain-quit install happens exactly once. |
+| `app/updates.rs` grows past ~500 lines. | Split into `app/updates/mod.rs` and `app/updates/download.rs` in commit 2 (§4.9); every existing path keeps working. |
+| The core update modules are already over the size limit (`install.rs` 563 lines, `mod.rs` 515 after commit 1). | Commit 2 splits the core side too (§4.8), before commit 2 adds the progress machinery to both. |
 
 ---
 
