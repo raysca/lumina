@@ -950,7 +950,15 @@ publishes a full release when the macOS build is signed and notarized. An
 ad-hoc build, which has no requirement to check against, trusts the signed
 manifest instead — which is the design the manifest was built for.
 
-**3. Keeping the old bundle as a manual rollback — still open.** It is a
-behaviour change with a disk cost (~80 MB left in `/Applications` until the
-next launch), so it is a decision rather than a fix. The plan for it is in
-§4.7.
+**3. Keeping the old bundle as a manual rollback — done.** A successful
+install now keeps the bundle it replaced, renamed aside to
+`.Lumina-previous-<n>.app`, and the next update removes it: at most one copy
+is left behind, and a copy a *failed* rollback left behind is never the one
+removed. If a new version is broken, moving that copy back to `Lumina.app`
+starts Lumina again.
+
+Doing this also corrected §4.7, which had justified itself with a hazard
+that does not exist: after the swap the bundle's path holds the **new**
+app, so a lazy read by the still-running old app resolves to the new
+bundle's resources rather than failing. The reason to keep the copy is the
+manual rollback, not that hazard.
