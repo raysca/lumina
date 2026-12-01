@@ -101,6 +101,9 @@ once the 404 is handled.
 
 ### 1.2 Secondary findings
 
+The `file:line` references in this section point at the tree **before** commit 1 —
+they describe what was broken. §4 onward refers to the tree **after** it.
+
 | # | Severity | Where | Finding |
 |---|---|---|---|
 | 1 | Medium | `update/mod.rs:106` | A 404 ("no full release") is reported as a connection failure. |
@@ -409,7 +412,7 @@ UI just hands them a throwaway `AtomicBool::new(false)` every time
   `settings_buttons()` (`app/preferences.rs:428-430`), which today returns
   `vec![License, Acknowledgements, self.update_button(), AutoUpdates]`. The
   new button is appended there, and the About-tab walk test
-  (`tests/updates.rs:389`) is updated for the new order.
+  (`tests/updates.rs:467`) is updated for the new order.
 - **How a cancel is recognised**: `update::download` wraps its failure with
   `.context(NO_DOWNLOAD)` (`update/mod.rs:229`), so the error text alone
   would say "This update can't be installed automatically". The UI therefore
@@ -631,7 +634,8 @@ concerns." After commit 1, `crates/lumina-core/src/update/install.rs` is 563
 lines and `crates/lumina-core/src/update/mod.rs` is 515 — both already over,
 before commit 2 adds the progress machinery to each.
 
-Commit 2 therefore splits the core side as well as the UI side:
+Commit 2 therefore splits the core side as well as the UI side (this section
+and §4.9):
 
 ```
 crates/lumina-core/src/update/mod.rs        the release lookup, the error
@@ -705,7 +709,7 @@ Tests:
   `preferences-release-page` **beside** `preferences-check-updates`, and the
   Tab walk reaches it — this changes the existing
   `check_reports_up_to_date_offline_and_uninstallable` case
-  (`tests/updates.rs:234`).
+  (`tests/updates.rs:239`).
 - UI: the Linux phase no longer depends on a manifest (the fake is gone).
 
 ### Commit 2 — `feat: show update download progress and allow cancelling it`
@@ -735,7 +739,7 @@ Tests:
 - UI: **a check after a cancel still succeeds** — the cancel flag is per
   attempt, so one Cancel must not break the updater for the session.
 - UI: the About-tab Tab walk reaches Cancel — the existing
-  `about_tab_walk_reaches_check_and_restart` case (`tests/updates.rs:389`) is
+  `about_tab_walk_reaches_check_and_restart` case (`tests/updates.rs:467`) is
   updated for the new button and its position.
 
 ### Commit 3 — `feat: restart into the update with the platform's own restart`
@@ -765,8 +769,8 @@ Tests — the existing update tests that change:
 | `cancelled_restart_does_not_reopen_on_a_later_quit` | `tests/updates.rs:165` | Sets `app.updates.relaunch = true`. That field exists today (`app/updates.rs:91`) and stops existing **after this commit**, which is why the test is rewritten — around the new `DownloadsConfirm::RestartToUpdate`. |
 | `any_quit_installs_the_waiting_update` | `tests/updates.rs:184` | Should still pass; the plan says so explicitly. |
 | `check_and_restart_from_the_palette` | `tests/updates.rs:200` | Asserts `counts() == (1,1)`; the relaunch counter goes away. |
-| `failed_install_on_restart_keeps_lumina_open` | `tests/updates.rs:364` | The phase stays `Ready` now, so the assertion on the phase changes; the banner and "no relaunch" assertions stay. |
-| `about_tab_walk_reaches_check_and_restart` | `tests/updates.rs:389` | Asserts `counts() == (1,1)`. |
+| `failed_install_on_restart_keeps_lumina_open` | `tests/updates.rs:442` | The phase stays `Ready` now, so the assertion on the phase changes; the banner and "no relaunch" assertions stay. |
+| `about_tab_walk_reaches_check_and_restart` | `tests/updates.rs:467` | Asserts `counts() == (1,1)`. |
 
 New cases:
 
