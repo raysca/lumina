@@ -241,6 +241,15 @@ fn retarget_aliases(tx: &Transaction, old: &str, new: &str) -> Result<(AliasRows
         .iter()
         .map(|(alias, tag)| (alias.clone(), format!("{new}{}", &tag[old.len()..])))
         .collect();
+    for (alias, target) in &after {
+        if target.chars().count() > MAX_NAME_CHARS {
+            bail!("\"{target}\" would be longer than {MAX_NAME_CHARS} characters");
+        }
+        if alias == target {
+            bail!("\"{alias}\" cannot be an alias of itself");
+        }
+        refuse_alias_path(tx, target)?;
+    }
     let mut stmt = tx.prepare("UPDATE tag_aliases SET tag = ?2 WHERE alias = ?1;")?;
     for (alias, tag) in &after {
         stmt.execute(params![alias, tag])?;
@@ -502,19 +511,19 @@ impl Catalog {
     /// [`normalize_path`] form. Errors when `raw` is not a valid path.
     pub fn resolve_alias(&self, raw: &str) -> Result<String> {
         let path = normalize_path(raw)?;
-        resolve_in(&self.conn.lock(), path)
+        resolve_in(&self.conn.read(), path)
     }
 
     /// Why [`Catalog::add_tags_batch`] would refuse the resolved keyword
     /// `path` (it is, or sits below, an alias), or `None` when it can be
     /// stored. Lets a bulk import report one keyword and keep the rest.
     pub fn keyword_refusal(&self, path: &str) -> Result<Option<String>> {
-        alias_refusal(&self.conn.lock(), path)
+        alias_refusal(&self.conn.read(), path)
     }
 
     /// How many active items carry `path` or a keyword below it, each once.
     pub fn subtree_item_count(&self, path: &str) -> Result<usize> {
-        let conn = self.conn.lock();
+        let conn = self.conn.read();
         let count: i64 = conn.query_row(
             &subtree_count_sql(),
             params_from_iter(subtree_params(&filter_value(path))),

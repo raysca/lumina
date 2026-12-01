@@ -274,8 +274,8 @@
     _player.muted = _isMuted;
 
     if (outDuration) *outDuration = _duration;
-    if (outWidth) *outWidth = _scaledWidth;
-    if (outHeight) *outHeight = _scaledHeight;
+    if (outWidth) *outWidth = _naturalWidth;
+    if (outHeight) *outHeight = _naturalHeight;
 
     return YES;
 }
@@ -443,6 +443,7 @@
 - (void)stepFrames:(NSInteger)frames {
     [self dropChaseTarget];
     if (!_player || !_player.currentItem) return;
+    _isPlayingState = NO;
     [_player pause];
     [_pump setPlaying:NO];
     [_pump discardPending];

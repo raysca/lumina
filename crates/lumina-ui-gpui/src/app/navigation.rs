@@ -174,7 +174,12 @@ impl LuminaApp {
                 AlbumSelection::AllLibrary
             }
             AlbumSelection::Tag(tag)
-                if !self.library_tag_counts.iter().any(|(name, _)| name == &tag) =>
+                if !self.library_tag_counts.iter().any(|(name, _)| {
+                    name == &tag
+                        || name
+                            .strip_prefix(tag.as_str())
+                            .is_some_and(|rest| rest.starts_with('/'))
+                }) =>
             {
                 AlbumSelection::AllLibrary
             }

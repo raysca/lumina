@@ -3,7 +3,6 @@
 //! layout (`app/mosaic_layout.rs`) and the active view's cached rows.
 
 use std::ops::Range;
-use std::sync::Arc;
 
 use gpui::prelude::FluentBuilder;
 use gpui::*;
@@ -96,7 +95,12 @@ impl LuminaApp {
             return;
         };
         let last = layout.rows[last];
-        self.want_view_rows(first.first..last.first + last.len, cx);
+        let range = first.first..last.first + last.len;
+        self.want_view_rows(range.clone(), cx);
+        let wanted = self.displayed_rows(range);
+        if !wanted.is_empty() {
+            self.set_grid_wanted(wanted.iter().map(|item| item.id), true);
+        }
     }
 
     /// One layout row: a day header exactly `row.height` tall, or a row of
@@ -134,13 +138,39 @@ impl LuminaApp {
             RowKind::Tiles => {
                 let items = self.displayed_rows(row.first..row.first + row.len);
                 let height = row.height - row.pad;
+                let target_size = self.thumbnail_request_size();
+                if !items.is_empty() {
+                    self.set_grid_wanted(items.iter().map(|item| item.id), false);
+                }
+                let cached: Vec<Option<crate::views::grid::CachedThumb>> = self
+                    .grid_state
+                    .as_ref()
+                    .map(|state| {
+                        let mut cache = state.texture_cache.lock();
+                        items
+                            .iter()
+                            .map(|item| cache.get(&item.id).cloned())
+                            .collect()
+                    })
+                    .unwrap_or_else(|| vec![None; items.len()]);
                 let mut tiles = Vec::with_capacity(items.len());
-                for (offset, item) in items.iter().enumerate() {
+                for (offset, (item, thumb)) in items.iter().zip(cached).enumerate() {
                     let index = row.first + offset;
                     let Some(span) = layout.tiles.get(index) else {
                         break;
                     };
-                    let texture = self.card_texture(item);
+                    let texture = match thumb {
+                        Some(thumb) => {
+                            if thumb.requested < target_size {
+                                self.queue_grid_thumbnail(item);
+                            }
+                            Some(thumb.image)
+                        }
+                        None => {
+                            self.queue_grid_thumbnail(item);
+                            None
+                        }
+                    };
                     tiles.push(
                         div()
                             .absolute()
@@ -159,28 +189,6 @@ impl LuminaApp {
                     );
                 }
                 base.children(tiles).into_any_element()
-            }
-        }
-    }
-
-    /// The item's cached thumbnail, or `None` after queueing its decode.
-    /// A thumbnail decoded for a smaller tile keeps painting while a sharper
-    /// one is queued, so a zoom never flashes a skeleton.
-    fn card_texture(&self, item: &lumina_core::MediaItem) -> Option<Arc<RenderImage>> {
-        let cached = self
-            .grid_state
-            .as_ref()
-            .and_then(|state| state.texture_cache.lock().get(&item.id).cloned());
-        match cached {
-            Some(thumb) => {
-                if thumb.requested < self.thumbnail_request_size() {
-                    self.queue_thumbnail_request_item(item);
-                }
-                Some(thumb.image)
-            }
-            None => {
-                self.queue_thumbnail_request_item(item);
-                None
             }
         }
     }

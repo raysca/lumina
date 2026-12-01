@@ -18,7 +18,10 @@ static void *const kFrameQueueKey = (void *)&kFrameQueueKey;
 
 static double machSeconds(uint64_t ticks) {
     static mach_timebase_info_data_t tb;
-    if (tb.denom == 0) mach_timebase_info(&tb);
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        mach_timebase_info(&tb);
+    });
     return (double)ticks * tb.numer / tb.denom / 1e9;
 }
 

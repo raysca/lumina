@@ -120,6 +120,7 @@ pub struct LuminaEngine {
     decoder: DecoderPipeline,
     event_tx: Sender<EngineEvent>,
     active_scan_cancel: Arc<Mutex<Arc<AtomicBool>>>,
+    scan_generation: Arc<std::sync::atomic::AtomicU64>,
     read_error_reported: Arc<AtomicBool>,
     /// Serializes sidecar passes. Each pass reads the catalog inside it, so
     /// the last pass to run writes the newest values even when passes race.
@@ -259,6 +260,7 @@ impl LuminaEngine {
             decoder,
             event_tx,
             active_scan_cancel,
+            scan_generation: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             read_error_reported: Arc::new(AtomicBool::new(false)),
             sidecar_writes: Arc::new(Mutex::new(())),
             _watcher: watcher,
@@ -266,12 +268,13 @@ impl LuminaEngine {
 
         let _ = rescan_target.set(Arc::downgrade(&engine));
 
-        // Trigger initial background scan
+        // Trigger initial background scan (explicitly generation 0 so a
+        // concurrent `rescan()` before the thread starts supersedes it).
         let engine_clone = engine.clone();
         std::thread::Builder::new()
             .name("lumina-init-scan".to_string())
             .spawn(move || {
-                engine_clone.run_scan(cancel_flag);
+                engine_clone.run_scan_for_generation(cancel_flag, 0);
             })?;
 
         // In-process decodes report to this library's crash record, once

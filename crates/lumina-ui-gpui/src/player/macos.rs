@@ -257,7 +257,7 @@ impl VideoPlayerBackend for AvFoundationPlayer {
         // The second pass covers a frame whose size differs from the last
         // one (the bridge keeps it until a big enough buffer comes).
         for _ in 0..2 {
-            let capacity = frame_len(self.cached_width, self.cached_height)?;
+            let capacity = frame_len(self.cached_width, self.cached_height).unwrap_or(0);
             let mut data = Vec::<u8>::with_capacity(capacity);
             let mut width = 0i32;
             let mut height = 0i32;

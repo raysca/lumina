@@ -247,6 +247,7 @@ struct StagingDir(PathBuf);
 
 impl StagingDir {
     fn new(parent: &Path) -> Result<Self> {
+        static NEXT_STAGING: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         fs::create_dir_all(parent)
             .inspect_err(|err| log::error!("creating {}: {err}", parent.display()))
             .context(CANT_SAVE)?;
@@ -254,7 +255,8 @@ impl StagingDir {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos())
             .unwrap_or(0);
-        let path = parent.join(format!(".{nanos}{TEMP_SUFFIX}"));
+        let seq = NEXT_STAGING.fetch_add(1, Ordering::Relaxed);
+        let path = parent.join(format!(".{nanos}-{seq}{TEMP_SUFFIX}"));
         fs::create_dir(&path)
             .inspect_err(|err| log::error!("creating {}: {err}", path.display()))
             .context(CANT_SAVE)?;

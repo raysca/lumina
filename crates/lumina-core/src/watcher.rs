@@ -299,6 +299,11 @@ pub(crate) fn handle_batch(
             Err(err) => log::warn!("watcher failed to mark {path:?} missing: {err:?}"),
         }
     }
+    if !removed_ids.is_empty() || !missing.is_empty() {
+        if let Err(err) = catalog.compute_timeline_buckets() {
+            log::warn!("watcher failed to refresh timeline buckets: {err:#}");
+        }
+    }
     // One event each, so a folder of folds refreshes the UI once.
     if !removed_ids.is_empty() {
         let _ = event_tx.send(EngineEvent::ItemsRemoved(removed_ids));
@@ -311,11 +316,18 @@ pub(crate) fn handle_batch(
     }
 
     // A folder moved or copied in arrives as one event for the folder.
+    // Use symlink_metadata to match Scanner's follow_links(false) invariant.
     let mut files = Vec::new();
     for path in present {
-        if path.is_dir() {
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        if meta.is_dir() {
             files.extend(walk_media(&path));
-        } else if path.is_file() && crate::scanner::is_supported_media(&path) {
+        } else if meta.is_file() && crate::scanner::is_supported_media(&path) {
             files.push(path);
         }
     }
@@ -333,7 +345,7 @@ pub(crate) fn handle_batch(
         Ok(known) => known,
         Err(err) => {
             log::warn!("watcher failed to read catalogued files: {err:?}");
-            Default::default()
+            return;
         }
     };
     let items: Vec<_> = files
@@ -346,6 +358,9 @@ pub(crate) fn handle_batch(
     }
     match catalog.insert_or_update_batch(&items) {
         Ok(inserted) => {
+            if let Err(err) = catalog.compute_timeline_buckets() {
+                log::warn!("watcher failed to refresh timeline buckets: {err:#}");
+            }
             let _ = event_tx.send(EngineEvent::BatchDiscovered { items: inserted });
         }
         Err(err) => log::warn!("watcher failed to save {} files: {err:?}", items.len()),

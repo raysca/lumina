@@ -205,9 +205,13 @@ impl LuminaApp {
                             }
                         }
                         EngineEvent::ImportChecking { checked, total } => {
-                            if let Some(ImportDialog::Planning { checked: shown, .. }) =
-                                self.import.dialog.as_mut()
+                            if let Some(ImportDialog::Planning {
+                                walk,
+                                checked: shown,
+                                ..
+                            }) = self.import.dialog.as_mut()
                             {
+                                *walk = None;
                                 *shown = Some((checked, total));
                                 cx.notify();
                             }
@@ -532,9 +536,19 @@ impl LuminaApp {
                 self.show_video_frame(img);
             }
             if !playing {
-                // One frame is all the paused refresh needs.
-                self.video.seek_refresh_until = None;
-                self.stop_video_ticker();
+                // While scrubbing, an intermediate chase seek may have landed
+                // before the latest scrub target; keep polling until we reach it.
+                let chase_pending = self.video.is_scrubbing
+                    && self.video.scrub_time.is_some_and(|target| {
+                        (self.video.playback_time - target).abs() > SEEK_FRAME_TOLERANCE_SECS
+                    });
+                if chase_pending {
+                    self.video.step_from = Some(self.video.playback_time);
+                } else {
+                    // One frame is all the paused refresh needs.
+                    self.video.seek_refresh_until = None;
+                    self.stop_video_ticker();
+                }
             }
             self.repaint_for_video_frame(cx);
         } else if stop_ticker {

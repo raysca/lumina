@@ -12,7 +12,18 @@ use super::{
 fn fetch(url: &str, cancel: &AtomicBool) -> Result<String> {
     let output = run_captured(
         Command::new("curl")
-            .args(["-sS", "-f", "-L", "--max-time", "15", "--"])
+            .args([
+                "-sS",
+                "-f",
+                "-L",
+                "--proto",
+                "=http,https",
+                "--proto-redir",
+                "=http,https",
+                "--max-time",
+                "15",
+                "--",
+            ])
             .arg(url),
         cancel,
         INSPECT_TIMEOUT,
@@ -50,6 +61,11 @@ fn resolve(base: &str, uri: &str) -> String {
     }
 }
 
+fn is_http_url(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    lower.starts_with("http://") || lower.starts_with("https://")
+}
+
 /// Inspects an HLS playlist; refuses live streams, which never end. A master
 /// playlist is judged by its first variant.
 pub fn inspect_hls_url(url: &str, cancel: &AtomicBool) -> Result<NetworkMediaInfo> {
@@ -58,7 +74,13 @@ pub fn inspect_hls_url(url: &str, cancel: &AtomicBool) -> Result<NetworkMediaInf
         bail!("This link doesn't lead to a video Lumina can import.");
     }
     let media = match first_variant(&body) {
-        Some(variant) => fetch(&resolve(url, variant), cancel)?,
+        Some(variant) => {
+            let resolved = resolve(url, variant);
+            if !is_http_url(&resolved) {
+                bail!("This link doesn't lead to a video Lumina can import.");
+            }
+            fetch(&resolved, cancel)?
+        }
         None => body,
     };
     if !media.contains("#EXT-X-ENDLIST") {
@@ -163,7 +185,6 @@ fn percent_decode(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs;
 
     #[test]
     fn generic_playlist_names_fall_back_to_the_url() {
@@ -223,30 +244,45 @@ mod tests {
     }
 
     /// A master playlist used to count as on-demand even when its variants
-    /// were live.
+    /// were live, and variant URIs must not escape to non-HTTP schemes like `file://`.
     #[test]
     fn master_playlist_is_judged_by_its_variant() {
-        let dir = std::env::temp_dir().join(format!("lumina-hls-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        fs::write(
-            dir.join("master.m3u8"),
-            "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nlive.m3u8\n",
-        )
-        .unwrap();
-        fs::write(dir.join("live.m3u8"), "#EXTM3U\n#EXTINF:6,\nseg0.ts\n").unwrap();
-        fs::write(
-            dir.join("vod_master.m3u8"),
-            "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nvod.m3u8\n",
-        )
-        .unwrap();
-        fs::write(
-            dir.join("vod.m3u8"),
-            "#EXTM3U\n#EXTINF:6,\nseg0.ts\n#EXT-X-ENDLIST\n",
-        )
-        .unwrap();
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            for stream in listener.incoming().take(5).flatten() {
+                let mut stream = stream;
+                let mut buf = [0u8; 1024];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let path = req
+                    .lines()
+                    .next()
+                    .and_then(|l| l.split_whitespace().nth(1))
+                    .unwrap_or("/");
+                let body = match path {
+                    "/master.m3u8" => "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nlive.m3u8\n",
+                    "/live.m3u8" => "#EXTM3U\n#EXTINF:6,\nseg0.ts\n",
+                    "/vod_master.m3u8" => "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nvod.m3u8\n",
+                    "/vod.m3u8" => "#EXTM3U\n#EXTINF:6,\nseg0.ts\n#EXT-X-ENDLIST\n",
+                    "/evil_master.m3u8" => {
+                        "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nfile:///etc/hosts\n"
+                    }
+                    _ => "",
+                };
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(resp.as_bytes());
+            }
+        });
+
         let cancel = AtomicBool::new(false);
-        let base = format!("file://{}", dir.display());
+        let base = format!("http://{addr}");
 
         let live = inspect_hls_url(&format!("{base}/master.m3u8"), &cancel);
         assert!(
@@ -255,6 +291,12 @@ mod tests {
         );
         let vod = inspect_hls_url(&format!("{base}/vod_master.m3u8"), &cancel).unwrap();
         assert_eq!(vod.title, "vod_master");
-        fs::remove_dir_all(&dir).unwrap();
+
+        let evil = inspect_hls_url(&format!("{base}/evil_master.m3u8"), &cancel);
+        assert!(
+            evil.is_err(),
+            "a master playlist pointing to file:// must be refused"
+        );
+        let _ = server.join();
     }
 }

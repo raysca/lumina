@@ -278,6 +278,11 @@ impl LuminaApp {
         let Some(row) = self.bookmark_row(media, bookmark_id) else {
             return;
         };
+        // Clear competing inline inputs so `text_target()` routes keys to the
+        // bookmark rename field cleanly.
+        self.tag_input_active = false;
+        self.search_focused = false;
+        self.albums.renaming = None;
         self.video.bookmarks.rename_buffer = row.name.unwrap_or_default();
         self.video.bookmarks.renaming = Some(BookmarkRename {
             media,
@@ -373,13 +378,16 @@ impl LuminaApp {
         cx.notify();
     }
 
-    /// Closes the popover and drops its focus and any open name field.
+    /// Closes the popover and drops its focus and any popover name field
+    /// (preserving an active Info Panel rename for another video).
     pub(crate) fn close_bookmarks_menu(&mut self) {
         let b = &mut self.video.bookmarks;
         b.menu_open = false;
         b.focused = None;
-        b.renaming = None;
-        b.rename_buffer.clear();
+        if b.renaming.is_some_and(|r| !r.in_panel) {
+            b.renaming = None;
+            b.rename_buffer.clear();
+        }
     }
 }
 

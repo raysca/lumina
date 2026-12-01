@@ -2,7 +2,7 @@
 //! each row's main action, and Clear finished.
 
 use gpui::*;
-use lumina_core::{Catalog, DownloadState, MediaId, SystemAlbum};
+use lumina_core::{DownloadState, MediaId, SystemAlbum};
 
 use super::DownloadEntry;
 use crate::icons::Icon;
@@ -367,7 +367,6 @@ impl LuminaApp {
                 DownloadState::Failed,
                 DownloadState::Duplicate,
             ],
-            Catalog::clear_finished_downloads,
             cx,
         );
     }
@@ -375,22 +374,13 @@ impl LuminaApp {
     /// Clear completed (the Downloads screen): removes Done and Duplicate
     /// rows. Failed rows stay, since they hold the link for Retry.
     pub fn clear_completed_downloads(&mut self, cx: &mut Context<Self>) {
-        self.clear_downloads(
-            &[DownloadState::Done, DownloadState::Duplicate],
-            Catalog::clear_completed_downloads,
-            cx,
-        );
+        self.clear_downloads(&[DownloadState::Done, DownloadState::Duplicate], cx);
     }
 
-    /// Removes rows in `states` at once, then from the catalog with `clear`
-    /// (which must delete the same states) off the UI thread. A failed write
-    /// puts them back and shows the banner.
-    fn clear_downloads(
-        &mut self,
-        states: &[DownloadState],
-        clear: fn(&Catalog) -> anyhow::Result<usize>,
-        cx: &mut Context<Self>,
-    ) {
+    /// Removes rows in `states` at once, then deletes only those exact row IDs
+    /// from the catalog off the UI thread so a concurrently finishing job is
+    /// never deleted. A failed write puts them back and shows the banner.
+    fn clear_downloads(&mut self, states: &[DownloadState], cx: &mut Context<Self>) {
         let Some(catalog) = self.download_catalog() else {
             return;
         };
@@ -412,10 +402,14 @@ impl LuminaApp {
         }
         cx.notify();
 
+        let ids: Vec<i64> = cleared
+            .iter()
+            .filter_map(|entry| (entry.row.id >= 0).then_some(entry.row.id))
+            .collect();
         let generation = self.downloads.generation;
         let clear = cx
             .background_executor()
-            .spawn(async move { clear(&catalog) });
+            .spawn(async move { catalog.remove_downloads(&ids) });
         let mut cleared = Some(cleared);
         cx.spawn(async move |this, cx| {
             if let Err(err) = clear.await {

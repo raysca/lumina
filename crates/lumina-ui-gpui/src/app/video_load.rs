@@ -163,6 +163,9 @@ impl LuminaApp {
                 // Settings first: a rate change seeks to the current
                 // position, which would undo the pending seek below.
                 VideoSettings::of(&self.video).apply(&mut player);
+                if self.video.loop_range.is_set() {
+                    player.set_looping(false);
+                }
                 if target != start {
                     player.seek(target);
                 }

@@ -374,11 +374,23 @@ impl LuminaApp {
                 .system_album_counts
                 .get(&SystemAlbum::RecentlyDeleted)
                 .copied(),
-            AlbumSelection::Tag(tag) => self
-                .library_tag_counts
-                .iter()
-                .find(|(t, _)| t == tag)
-                .map(|(_, count)| *count),
+            AlbumSelection::Tag(tag) => {
+                // `library_tag_counts` stores direct counts per tag, whereas
+                // a tag view queries the full subtree; fall back to the view
+                // query whenever descendants exist so counts are exact.
+                let has_descendants = self.library_tag_counts.iter().any(|(t, _)| {
+                    t.strip_prefix(tag.as_str())
+                        .is_some_and(|rest| rest.starts_with('/'))
+                });
+                if has_descendants {
+                    None
+                } else {
+                    self.library_tag_counts
+                        .iter()
+                        .find(|(t, _)| t == tag)
+                        .map(|(_, count)| *count)
+                }
+            }
             // Cached by refresh_album_counts.
             AlbumSelection::Untagged => Some(self.untagged_count),
             AlbumSelection::Duplicates if self.count_refresh.duplicates_stale => None,

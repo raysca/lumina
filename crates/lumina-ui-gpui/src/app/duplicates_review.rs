@@ -326,6 +326,7 @@ impl LuminaApp {
                     }
                 }
 
+                self.refresh_bookmarks_of(keep_id);
                 self.refresh_album_counts();
                 self.refresh_duplicates();
                 self.show_toast(merged_message(count), cx);
@@ -389,6 +390,7 @@ impl LuminaApp {
             Ok(merge) => {
                 let trashed = merge.trashed();
                 let total_merged = trashed.len();
+                let keeper_ids: Vec<MediaId> = merge.keepers.iter().map(|k| k.keep_id()).collect();
                 if !trashed.is_empty() {
                     if let Some(ref sel) = self.selected_item {
                         if trashed.contains(&sel.id) {
@@ -398,6 +400,9 @@ impl LuminaApp {
                     self.push_undo(UndoAction::DuplicateMerge { merge });
                 }
 
+                for keep_id in keeper_ids {
+                    self.refresh_bookmarks_of(keep_id);
+                }
                 self.refresh_album_counts();
                 self.refresh_duplicates();
                 self.show_toast(merged_message(total_merged), cx);

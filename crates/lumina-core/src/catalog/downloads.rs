@@ -198,6 +198,24 @@ impl Catalog {
         Ok(())
     }
 
+    /// Removes the specific download rows in `ids` without touching rows that
+    /// finished concurrently.
+    pub fn remove_downloads(&self, ids: &[i64]) -> Result<usize> {
+        if ids.is_empty() {
+            return Ok(0);
+        }
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction()?;
+        let mut removed = 0;
+        for chunk in ids.chunks(500) {
+            let marks = vec!["?"; chunk.len()].join(", ");
+            let sql = format!("DELETE FROM download_queue WHERE id IN ({marks})");
+            removed += tx.execute(&sql, rusqlite::params_from_iter(chunk.iter()))?;
+        }
+        tx.commit()?;
+        Ok(removed)
+    }
+
     /// Clear finished: removes Done, Failed and Duplicate rows. The media
     /// they point at stays in the library.
     pub fn clear_finished_downloads(&self) -> Result<usize> {

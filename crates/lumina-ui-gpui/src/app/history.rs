@@ -115,11 +115,20 @@ impl NavigationHistory {
             return;
         }
         // Opening the viewer happens over the grid, so the state underneath is
-        // the same destination with the viewer closed.
+        // the same destination with the viewer closed — unless the grid itself
+        // changed (e.g. a search query) since the cursor entry was recorded, in
+        // which case we preserve the prior entry and append the grid first.
         if snapshot.viewer_open && !self.entries[self.cursor].viewer_open {
             let mut grid = snapshot.clone();
             grid.viewer_open = false;
-            self.entries[self.cursor] = grid;
+            if self.entries[self.cursor].same_destination(&grid) {
+                self.entries[self.cursor] = grid;
+            } else {
+                self.entries.truncate(self.cursor + 1);
+                self.entries.push_back(grid);
+                self.trim_front();
+                self.cursor = self.entries.len().saturating_sub(1);
+            }
         }
         self.entries.truncate(self.cursor + 1);
         self.entries.push_back(snapshot);

@@ -80,7 +80,7 @@ impl Edits {
 impl Catalog {
     /// The edits of each of `ids` in the catalog; unknown ids are left out.
     pub fn get_edits(&self, ids: &[MediaId]) -> Result<HashMap<MediaId, Edits>> {
-        let conn = self.conn.lock();
+        let conn = self.conn.read();
         let mut edits = HashMap::with_capacity(ids.len());
         // One read per 500 ids instead of a round-trip per id. The rotation
         // lives on media_items and the crop/tone on media_edits, so the join

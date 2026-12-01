@@ -620,6 +620,11 @@ impl LuminaApp {
                 if let UndoAction::Bookmark { id, .. } = action {
                     self.refresh_bookmarks_of(*id);
                 }
+                if let UndoAction::DuplicateMerge { merge } = action {
+                    for keeper in &merge.keepers {
+                        self.refresh_bookmarks_of(keeper.keep_id());
+                    }
+                }
                 // Get Info caches rights per item; reload them.
                 if matches!(action, UndoAction::Template { .. }) {
                     self.info_details = None;

@@ -98,6 +98,14 @@ pub(crate) fn evict_retired_images(
 }
 
 impl LuminaApp {
+    /// Replaces the viewer zoom-in animation, retiring the old thumbnail's GPU
+    /// texture when no other holder remains.
+    pub(crate) fn set_viewer_zoom_in(&mut self, zoom: Option<crate::motion::ZoomIn>) {
+        if let Some(old) = std::mem::replace(&mut self.viewer_zoom, zoom) {
+            self.retire_image(old.into_image());
+        }
+    }
+
     /// Replaces the viewer image, queueing the old one for GPU eviction.
     ///
     /// Only an image nobody else holds is retired: grid thumbnails shown as a
@@ -329,7 +337,7 @@ impl LuminaApp {
                     .peek(&item.id)
                     .map(|thumb| thumb.image.clone())
             });
-            self.viewer_zoom = crate::motion::ZoomIn::start(item.id.0, thumb);
+            self.set_viewer_zoom_in(crate::motion::ZoomIn::start(item.id.0, thumb));
         }
         self.select_item(item, cx);
         self.is_fullscreen_viewer = true;
@@ -353,7 +361,7 @@ impl LuminaApp {
         // The Back button or a removed item ends a slideshow too.
         self.drop_slideshow(cx);
         self.is_fullscreen_viewer = false;
-        self.viewer_zoom = None;
+        self.set_viewer_zoom_in(None);
         self.is_immersive_fullscreen = false;
         self.immersive_hud_visible = true;
         self.hud_idle = Default::default();

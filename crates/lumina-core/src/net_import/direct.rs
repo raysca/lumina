@@ -80,7 +80,18 @@ fn check_response(response: &FinalResponse) -> Result<()> {
 pub fn inspect_direct_url(url: &str, cancel: &AtomicBool) -> Result<NetworkMediaInfo> {
     let output = run_captured(
         Command::new("curl")
-            .args(["-sS", "-I", "-L", "--max-time", "15", "--"])
+            .args([
+                "-sS",
+                "-I",
+                "-L",
+                "--proto",
+                "=http,https",
+                "--proto-redir",
+                "=http,https",
+                "--max-time",
+                "15",
+                "--",
+            ])
             .arg(url),
         cancel,
         INSPECT_TIMEOUT,
@@ -150,7 +161,17 @@ pub fn download_direct_url(
     ));
     let mut command = Command::new("curl");
     command
-        .args(["-sS", "-f", "-L", "--connect-timeout", "30"])
+        .args([
+            "-sS",
+            "-f",
+            "-L",
+            "--proto",
+            "=http,https",
+            "--proto-redir",
+            "=http,https",
+            "--connect-timeout",
+            "30",
+        ])
         // Give up on a connection that stalls for a minute.
         .args(["--speed-limit", "1", "--speed-time", "60"])
         .arg("-o")

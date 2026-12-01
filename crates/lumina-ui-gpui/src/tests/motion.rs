@@ -281,9 +281,23 @@ fn the_viewer_grows_out_of_the_tile_it_opens_from() {
     render_ui(vcx);
     assert!(vcx.debug_bounds("viewer-viewport").is_some());
 
-    // Stepping inside the viewer does not zoom again; closing drops it.
+    // Stepping inside the viewer does not zoom again; closing drops it and
+    // retires its GPU texture if the grid cache already evicted it.
     view.update(vcx, |app, cx| {
-        app.viewer_zoom = None;
+        let zoom_image_id = app
+            .grid_state
+            .as_ref()
+            .and_then(|s| s.texture_cache.lock().pop(&item.id))
+            .map(|t| t.image.id)
+            .expect("opened tile is in texture_cache");
+        app.retired_images.clear();
+        app.close_viewer(cx);
+        assert!(
+            app.retired_images.iter().any(|img| img.id == zoom_image_id),
+            "closing the viewer must retire viewer_zoom's RenderImage when no other holder remains"
+        );
+        app.open_viewer(item.clone(), cx);
+        app.set_viewer_zoom_in(None);
         app.open_viewer(item.clone(), cx);
         assert!(app.viewer_zoom.is_none(), "a step does not zoom");
         app.close_viewer(cx);

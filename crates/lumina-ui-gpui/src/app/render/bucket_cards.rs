@@ -143,8 +143,12 @@ impl LuminaApp {
     }
 
     /// The focused card, `None` on Days.
+    #[cfg(test)]
     pub(crate) fn bucket_cards_focus(&self) -> Option<usize> {
-        let len = self.bucket_cards().len();
+        self.bucket_cards_focus_for(self.bucket_cards().len())
+    }
+
+    fn bucket_cards_focus_for(&self, len: usize) -> Option<usize> {
         (len > 0).then(|| self.levels.focus.min(len - 1))
     }
 
@@ -186,7 +190,10 @@ impl LuminaApp {
             "down" if plain => per_row,
             "enter" | "return" if plain => {
                 let cards = self.bucket_cards();
-                if let Some(card) = self.bucket_cards_focus().and_then(|i| cards.get(i)) {
+                if let Some(card) = self
+                    .bucket_cards_focus_for(cards.len())
+                    .and_then(|i| cards.get(i))
+                {
                     self.open_bucket_card(card.offset, cx);
                 }
                 return true;
@@ -197,8 +204,9 @@ impl LuminaApp {
             }
             _ => return true,
         };
-        if let Some(focus) = self.bucket_cards_focus() {
-            let last = self.bucket_cards().len() - 1;
+        let len = self.bucket_cards().len();
+        if let Some(focus) = self.bucket_cards_focus_for(len) {
+            let last = len - 1;
             let next = (focus as isize + step).clamp(0, last as isize) as usize;
             self.levels.focus = next;
             self.levels
@@ -215,7 +223,7 @@ impl LuminaApp {
         let per_row = self.cards_per_row();
         let rows = cards.len().div_ceil(per_row);
         let cover_h = if per_row == 3 { 200.0 } else { 150.0 };
-        let focus = self.bucket_cards_focus();
+        let focus = self.bucket_cards_focus_for(cards.len());
         let list = uniform_list(
             "bucket-cards",
             rows,

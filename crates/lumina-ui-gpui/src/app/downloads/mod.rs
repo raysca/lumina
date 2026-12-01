@@ -285,7 +285,14 @@ impl LuminaApp {
                 };
                 match inserted {
                     Ok(row) => {
-                        app.downloads.entries[index].row = row;
+                        // Drop any duplicate loaded by a concurrent `load_downloads`
+                        // before assigning the stored row to this placeholder.
+                        app.downloads
+                            .entries
+                            .retain(|e| e.row.id != row.id || e.row.id == placeholder);
+                        if let Some(idx) = app.downloads.index_of(placeholder) {
+                            app.downloads.entries[idx].row = row;
+                        }
                         app.pump_downloads(cx);
                     }
                     Err(err) => {
@@ -338,8 +345,9 @@ impl LuminaApp {
             {
                 continue;
             }
-            self.start_download(index, job.clone(), catalog.clone(), cx);
-            running += 1;
+            if self.start_download(index, job.clone(), catalog.clone(), cx) {
+                running += 1;
+            }
         }
         // The last one ended: a later run starts with no old bars.
         if running == 0 {
@@ -354,14 +362,22 @@ impl LuminaApp {
         job: JobFn,
         catalog: Catalog,
         cx: &mut Context<Self>,
-    ) {
+    ) -> bool {
         let entry = &mut self.downloads.entries[index];
         let Ok(kind) = classify_url(&entry.row.url) else {
             // Only checked URLs are queued; a stored row could predate that.
             entry.row.state = DownloadState::Failed;
             entry.row.error = Some("This link can't be downloaded.".to_string());
             entry.row.can_retry = false;
-            return;
+            let failed_row = entry.row.clone();
+            cx.background_executor()
+                .spawn(async move {
+                    if let Err(err) = catalog.update_download(&failed_row) {
+                        log::warn!("storing failed download {}: {err:#}", failed_row.id);
+                    }
+                })
+                .detach();
+            return false;
         };
         entry.row.state = DownloadState::Running;
         entry.progress = None;
@@ -411,7 +427,7 @@ impl LuminaApp {
             let entry = &mut self.downloads.entries[index];
             entry.row.state = DownloadState::Waiting;
             self.set_error("Couldn't start the download. Try again.", cx);
-            return;
+            return false;
         }
 
         let entry = &mut self.downloads.entries[index];
@@ -446,6 +462,7 @@ impl LuminaApp {
             let _ = this.update(cx, |app, cx| app.finish_download(generation, finished, cx));
         })
         .detach();
+        true
     }
 
     pub(crate) fn apply_job_events(

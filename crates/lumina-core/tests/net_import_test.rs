@@ -39,13 +39,32 @@ impl Fixture {
         Self { root, engine }
     }
 
-    /// A served "video" outside the library, as a `file://` URL.
+    /// A served "video" outside the library, over loopback HTTP so curl's
+    /// `--proto =http,https` restriction is exercised without touching the network.
     fn source(&self, name: &str, bytes: &[u8]) -> String {
-        let dir = self.root.join("server");
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join(name);
-        std::fs::write(&path, bytes).unwrap();
-        format!("file://{}", path.display())
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let payload = bytes.to_vec();
+        std::thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                let mut buf = [0u8; 1024];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let is_head = req.starts_with("HEAD ");
+                let header = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: video/quicktime\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    payload.len()
+                );
+                let _ = stream.write_all(header.as_bytes());
+                if !is_head {
+                    let _ = stream.write_all(&payload);
+                }
+            }
+        });
+        format!("http://{addr}/{name}")
     }
 
     fn download(&self, info: &NetworkMediaInfo, cancel: bool) -> anyhow::Result<PathBuf> {

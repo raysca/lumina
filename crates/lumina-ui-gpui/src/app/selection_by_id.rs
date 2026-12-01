@@ -126,8 +126,15 @@ impl LuminaApp {
         let (true, Some((lo, hi))) = (held.in_view, held.span) else {
             return;
         };
-        let positions =
-            self.positions_in(&held.ids, lo.saturating_sub(held.moved), hi + held.moved);
+        let start = lo.saturating_sub(held.moved);
+        let end = hi.saturating_add(held.moved);
+        let positions = if end.saturating_sub(start) >= MAX_REMAP_READ {
+            // Never scan tens of thousands of rows synchronously on the UI
+            // thread (e.g. after Cmd+A); fall through to the empty-remap path.
+            HashMap::new()
+        } else {
+            self.positions_in(&held.ids, start, end)
+        };
         if positions.is_empty() {
             if !self.is_fullscreen_viewer {
                 self.clear_selection(cx);

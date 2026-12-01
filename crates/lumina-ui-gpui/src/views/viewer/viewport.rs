@@ -337,13 +337,16 @@ impl ViewerViewport {
                                 .into_any_element()
                         }
                     } else if is_video {
-                        // Neutral canvas while the first video frame decodes.
+                        // Neutral canvas while the first video frame decodes,
+                        // still painting a live GPU surface if it arrived first.
                         div()
+                            .relative()
                             .w_full()
                             .h_full()
                             .rounded(theme::RADIUS_LG)
                             .overflow_hidden()
                             .bg(theme::bg_media())
+                            .children(surface_layer)
                             .into_any_element()
                     } else if is_failed && !is_missing {
                         // The decode gave up: say so, and how to see the file.

@@ -392,6 +392,21 @@ impl VideoPlayerBackend for GStreamerPlayer {
     }
 
     fn take_playback_error(&mut self) -> Option<String> {
+        if let Some(bus) = self.bus.as_ref() {
+            if let Some(message) = bus.pop_filtered(&[gst::MessageType::Error]) {
+                if let gst::MessageView::Error(error) = message.view() {
+                    log::error!(
+                        "GStreamer playback error: {} ({:?})",
+                        error.error(),
+                        error.debug()
+                    );
+                    self.playing.set(false);
+                    self.set_state(gst::State::Paused);
+                    self.playback_error
+                        .set(Some(PLAYBACK_FAILED_MESSAGE.into()));
+                }
+            }
+        }
         self.playback_error.take()
     }
 
@@ -441,6 +456,7 @@ impl VideoPlayerBackend for GStreamerPlayer {
                     return true;
                 }
                 self.playing.set(false);
+                self.set_state(gst::State::Paused);
                 return false;
             }
         }
@@ -455,13 +471,13 @@ impl VideoPlayerBackend for GStreamerPlayer {
     }
 
     fn step_frames(&mut self, frames: i32) {
-        let Some((numer, denom)) = self.frame_rate.filter(|_| self.playbin.is_some()) else {
-            return;
-        };
-        if frames == 0 {
+        if self.playbin.is_none() || frames == 0 {
             return;
         }
-        let frame_duration = f64::from(denom) / f64::from(numer);
+        let frame_duration = match self.frame_rate {
+            Some((numer, denom)) if numer > 0 && denom > 0 => f64::from(denom) / f64::from(numer),
+            _ => 1.0 / 30.0,
+        };
         let target =
             (self.seek_origin() + f64::from(frames) * frame_duration).clamp(0.0, self.duration());
         self.seek(target);

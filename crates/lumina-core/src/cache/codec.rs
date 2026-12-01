@@ -20,11 +20,19 @@ const CODEC_JPEG: u32 = 1;
 const CODEC_PNG: u32 = 2;
 const HEADER_LEN: usize = 16;
 
+fn expected_len(width: u32, height: u32) -> Option<usize> {
+    (width as usize)
+        .checked_mul(height as usize)?
+        .checked_mul(4)
+}
+
 /// `[u32 width, u32 height, u32 pixel format, u32 codec]`, little endian,
 /// then the encoded image.
 pub(super) fn encode(frame: &DecodedFrame) -> Result<Vec<u8>> {
     let (width, height) = (frame.width, frame.height);
-    if frame.data.len() != width as usize * height as usize * 4 {
+    let expected = expected_len(width, height)
+        .ok_or_else(|| anyhow!("frame dimensions overflow: {width}x{height}"))?;
+    if frame.data.len() != expected {
         bail!("frame data does not match {width}x{height}");
     }
     // Channel order is restored on decode; the encoders take RGB(A).
@@ -44,7 +52,10 @@ pub(super) fn encode(frame: &DecodedFrame) -> Result<Vec<u8>> {
     out.extend_from_slice(&format_tag.to_le_bytes());
     if opaque {
         out.extend_from_slice(&CODEC_JPEG.to_le_bytes());
-        let rgb: Vec<u8> = pixels.iter().flat_map(|px| [px[r], px[1], px[b]]).collect();
+        let mut rgb = Vec::with_capacity(pixels.len() * 3);
+        for px in pixels {
+            rgb.extend_from_slice(&[px[r], px[1], px[b]]);
+        }
         image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, JPEG_QUALITY).encode(
             &rgb,
             width,
@@ -53,10 +64,10 @@ pub(super) fn encode(frame: &DecodedFrame) -> Result<Vec<u8>> {
         )?;
     } else {
         out.extend_from_slice(&CODEC_PNG.to_le_bytes());
-        let rgba: Vec<u8> = pixels
-            .iter()
-            .flat_map(|px| [px[r], px[1], px[b], px[3]])
-            .collect();
+        let mut rgba = Vec::with_capacity(pixels.len() * 4);
+        for px in pixels {
+            rgba.extend_from_slice(&[px[r], px[1], px[b], px[3]]);
+        }
         image::codecs::png::PngEncoder::new(&mut out).write_image(
             &rgba,
             width,
@@ -72,6 +83,7 @@ pub(super) fn encode(frame: &DecodedFrame) -> Result<Vec<u8>> {
 pub(super) fn decode(id: MediaId, bytes: &[u8]) -> Option<DecodedFrame> {
     let field = |at: usize| Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?));
     let (width, height) = (field(0)?, field(4)?);
+    let expected = expected_len(width, height)?;
     let format = match field(8)? {
         0 => PixelFormat::Rgba8,
         1 => PixelFormat::Bgra8,
@@ -79,14 +91,14 @@ pub(super) fn decode(id: MediaId, bytes: &[u8]) -> Option<DecodedFrame> {
     };
     let codec = field(12)?;
     let body = bytes.get(HEADER_LEN..)?;
-    let data = match codec {
+    let (decoded_w, decoded_h, data) = match codec {
         CODEC_JPEG => decode_jpeg(body, format),
         CODEC_PNG => decode_png(body, format),
         _ => Err(anyhow!("unknown codec")),
     }
     .map_err(|err| log::warn!("unreadable thumbnail cache entry: {err:#}"))
     .ok()?;
-    (data.len() == width as usize * height as usize * 4).then_some(DecodedFrame {
+    (decoded_w == width && decoded_h == height && data.len() == expected).then_some(DecodedFrame {
         id,
         width,
         height,
@@ -95,7 +107,7 @@ pub(super) fn decode(id: MediaId, bytes: &[u8]) -> Option<DecodedFrame> {
     })
 }
 
-fn decode_jpeg(body: &[u8], format: PixelFormat) -> Result<Vec<u8>> {
+fn decode_jpeg(body: &[u8], format: PixelFormat) -> Result<(u32, u32, Vec<u8>)> {
     let colorspace = match format {
         PixelFormat::Rgba8 => ColorSpace::RGBA,
         PixelFormat::Bgra8 => ColorSpace::BGRA,
@@ -104,19 +116,24 @@ fn decode_jpeg(body: &[u8], format: PixelFormat) -> Result<Vec<u8>> {
     let options = DecoderOptions::default()
         .set_strict_mode(true)
         .jpeg_set_out_colorspace(colorspace);
-    Ok(JpegDecoder::new_with_options(ZCursor::new(body), options).decode()?)
+    let mut decoder = JpegDecoder::new_with_options(ZCursor::new(body), options);
+    let data = decoder.decode()?;
+    let (w, h) = decoder
+        .dimensions()
+        .ok_or_else(|| anyhow!("missing JPEG dimensions"))?;
+    Ok((u32::try_from(w)?, u32::try_from(h)?, data))
 }
 
-fn decode_png(body: &[u8], format: PixelFormat) -> Result<Vec<u8>> {
-    let mut data = image::load_from_memory_with_format(body, image::ImageFormat::Png)?
-        .into_rgba8()
-        .into_raw();
+fn decode_png(body: &[u8], format: PixelFormat) -> Result<(u32, u32, Vec<u8>)> {
+    let img = image::load_from_memory_with_format(body, image::ImageFormat::Png)?.into_rgba8();
+    let (w, h) = img.dimensions();
+    let mut data = img.into_raw();
     if format == PixelFormat::Bgra8 {
         for px in data.as_chunks_mut::<4>().0 {
             px.swap(0, 2);
         }
     }
-    Ok(data)
+    Ok((w, h, data))
 }
 
 #[cfg(test)]
@@ -189,6 +206,28 @@ mod tests {
         assert!(
             decode(MediaId(1), &bytes).is_none(),
             "the size must match the header"
+        );
+    }
+
+    #[test]
+    fn corrupt_header_overflow_and_transposed_dimensions_are_rejected() {
+        let mut bytes = encode(&frame(PixelFormat::Bgra8, 255)).unwrap();
+        // Overflowing width * height * 4 must not panic.
+        bytes[0..4].copy_from_slice(&u32::MAX.to_le_bytes());
+        bytes[4..8].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert!(
+            decode(MediaId(1), &bytes).is_none(),
+            "overflowing dimensions must be rejected as a miss"
+        );
+
+        // Transposed header (16x24 for a 24x16 image) has the same byte length
+        // but mismatched dimensions and must be rejected.
+        let mut transposed = encode(&frame(PixelFormat::Bgra8, 255)).unwrap();
+        transposed[0..4].copy_from_slice(&16u32.to_le_bytes());
+        transposed[4..8].copy_from_slice(&24u32.to_le_bytes());
+        assert!(
+            decode(MediaId(1), &transposed).is_none(),
+            "transposed header dimensions must be rejected"
         );
     }
 }

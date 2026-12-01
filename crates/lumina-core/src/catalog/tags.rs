@@ -160,7 +160,7 @@ impl Catalog {
 
     /// Retrieves all tags assigned to a single media item.
     pub fn get_tags_for_item(&self, id: MediaId) -> Result<Vec<String>> {
-        let conn = self.conn.lock();
+        let conn = self.conn.read();
         let mut stmt = conn
             .prepare_cached("SELECT tag FROM media_tags WHERE media_id = ?1 ORDER BY tag ASC;")?;
         let rows = stmt.query_map(params![id.0 as i64], |row| row.get::<_, String>(0))?;
@@ -171,7 +171,7 @@ impl Catalog {
     /// by tag. The batch inspector uses this to tell tags on every selected
     /// item from tags on only some of them.
     pub fn tag_counts_for_items(&self, ids: &[MediaId]) -> Result<Vec<(String, usize)>> {
-        let conn = self.conn.lock();
+        let conn = self.conn.read();
         let mut counts = std::collections::BTreeMap::<String, usize>::new();
         // Chunks keep each statement under SQLite's bound-parameter limit; a
         // (media_id, tag) row is unique, so per-chunk counts add up exactly.
@@ -197,7 +197,7 @@ impl Catalog {
     /// The subset of `ids` that carry `tag`. Tag undo uses it to record only
     /// the items an add or remove actually changes.
     pub fn ids_with_tag(&self, ids: &[MediaId], tag: &str) -> Result<Vec<MediaId>> {
-        let conn = self.conn.lock();
+        let conn = self.conn.read();
         let mut found = Vec::new();
         for chunk in ids.chunks(500) {
             // ?1 is the tag; the ids follow from ?2.
@@ -307,7 +307,7 @@ impl Catalog {
         offset: usize,
     ) -> Result<Vec<MediaItem>> {
         let clean = filter_value(tag);
-        let conn = self.conn.lock();
+        let conn = self.conn.read();
         let mut stmt = conn.prepare_cached(&items_by_tag_sql())?;
         let mut values: Vec<Value> = subtree_params(&clean).into();
         values.extend([Value::Integer(limit as i64), Value::Integer(offset as i64)]);

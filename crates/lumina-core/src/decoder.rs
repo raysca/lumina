@@ -844,8 +844,14 @@ impl DecoderPipeline {
                 }
                 #[cfg(target_os = "macos")]
                 {
-                    Self::decode_image(id, path, target_size)
-                        .or_else(|_| Self::decode_via_imageio(id, path, target_size))
+                    let tried_imageio =
+                        uses_scaled_native_decode(&ext, fs::metadata(path).map_or(0, |m| m.len()));
+                    let result = Self::decode_image(id, path, target_size);
+                    if result.is_err() && !tried_imageio {
+                        Self::decode_via_imageio(id, path, target_size)
+                    } else {
+                        result
+                    }
                 }
                 #[cfg(not(target_os = "macos"))]
                 {

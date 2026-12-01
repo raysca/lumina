@@ -349,6 +349,12 @@ impl Render for FloatingPipPlayerView {
                             .child(img(img_render).size_full().object_fit(ObjectFit::Contain))
                             .children(surface_layer)
                             .into_any_element()
+                    } else if surface_layer.is_some() {
+                        div()
+                            .size_full()
+                            .relative()
+                            .children(surface_layer)
+                            .into_any_element()
                     } else {
                         div()
                             .size_full()

@@ -14,17 +14,18 @@ impl LuminaEngine {
 
     pub fn rescan(&self) {
         let new_flag = Arc::new(AtomicBool::new(false));
-        {
+        let generation = {
             let mut lock = self.active_scan_cancel.lock();
             lock.store(true, Ordering::SeqCst);
             *lock = new_flag.clone();
-        }
+            self.scan_generation.fetch_add(1, Ordering::SeqCst) + 1
+        };
         let engine = self.clone();
         let cancel_flag = new_flag;
         let spawned = std::thread::Builder::new()
             .name("lumina-rescan".to_string())
             .spawn(move || {
-                engine.run_scan(cancel_flag);
+                engine.run_scan_for_generation(cancel_flag, generation);
             });
         if let Err(err) = spawned {
             log::error!("could not start the rescan thread: {err}");
@@ -34,8 +35,14 @@ impl LuminaEngine {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn run_scan(&self, cancel_flag: Arc<AtomicBool>) {
-        self.run_scan_with(cancel_flag, dims::read_displayed_size);
+        let generation = self.scan_generation.load(Ordering::SeqCst);
+        self.run_scan_for_generation(cancel_flag, generation);
+    }
+
+    pub(crate) fn run_scan_for_generation(&self, cancel_flag: Arc<AtomicBool>, expected_gen: u64) {
+        self.run_scan_with(cancel_flag, expected_gen, dims::read_displayed_size);
     }
 
     /// [`Self::run_scan`] with the photo-size reader for the one-time size
@@ -43,6 +50,7 @@ impl LuminaEngine {
     fn run_scan_with(
         &self,
         cancel_flag: Arc<AtomicBool>,
+        expected_gen: u64,
         measure_photo: impl Fn(&Path) -> Option<(u32, u32)>,
     ) {
         // An unmounted or deleted library folder would make every file look
@@ -52,10 +60,12 @@ impl LuminaEngine {
                 "Library folder is not available: {}",
                 self.library_root.display()
             )));
-            let total_items = self.catalog.total_count().unwrap_or(0);
-            let _ = self
-                .event_tx
-                .send(EngineEvent::ScanComplete { total_items });
+            if self.scan_generation.load(Ordering::SeqCst) == expected_gen {
+                let total_items = self.catalog.total_count().unwrap_or(0);
+                let _ = self
+                    .event_tx
+                    .send(EngineEvent::ScanComplete { total_items });
+            }
             return;
         }
         // Before the walk, so a file moved while Lumina was closed is already
@@ -78,10 +88,12 @@ impl LuminaEngine {
                     .event_tx
                     .send(EngineEvent::Error(format!("Library scan failed: {err:#}")));
                 // Not self.total_count(): its own banner would replace this one.
-                let total_items = self.catalog.total_count().unwrap_or(0);
-                let _ = self
-                    .event_tx
-                    .send(EngineEvent::ScanComplete { total_items });
+                if self.scan_generation.load(Ordering::SeqCst) == expected_gen {
+                    let total_items = self.catalog.total_count().unwrap_or(0);
+                    let _ = self
+                        .event_tx
+                        .send(EngineEvent::ScanComplete { total_items });
+                }
                 return;
             }
         };
@@ -143,13 +155,18 @@ impl LuminaEngine {
             if let Err(e) = self.catalog.compute_timeline_buckets() {
                 log::warn!("timeline bucket refresh failed: {e:#}");
             }
-            // Use the catalog's authoritative count: a cancelled rescan stops
-            // the walk early and returns only the partial count reached so far.
-            let total_items = self.catalog.total_count().unwrap_or(total_items);
-            let _ = self
-                .event_tx
-                .send(EngineEvent::ScanComplete { total_items });
-            self.run_backfills(&cancel_flag, measure_photo);
+            // Only emit ScanComplete if this scan was not superseded by a newer
+            // rescan(); a superseded scan must not mark the new scan complete.
+            let is_current = self.scan_generation.load(Ordering::SeqCst) == expected_gen;
+            if is_current {
+                // Use the catalog's authoritative count: a cancelled scan stops
+                // the walk early and returns only the partial count reached so far.
+                let total_items = self.catalog.total_count().unwrap_or(total_items);
+                let _ = self
+                    .event_tx
+                    .send(EngineEvent::ScanComplete { total_items });
+                self.run_backfills(&cancel_flag, measure_photo);
+            }
         }
     }
 
@@ -262,7 +279,8 @@ mod tests {
         let scan = {
             let engine = engine.clone();
             std::thread::spawn(move || {
-                engine.run_scan_with(Arc::new(AtomicBool::new(false)), move |path| {
+                let generation = engine.scan_generation.load(Ordering::SeqCst);
+                engine.run_scan_with(Arc::new(AtomicBool::new(false)), generation, move |path| {
                     held.recv_timeout(TEST_WAIT)
                         .expect("test releases the backfill");
                     dims::read_displayed_size(path)

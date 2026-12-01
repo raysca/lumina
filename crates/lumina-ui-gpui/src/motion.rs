@@ -467,6 +467,12 @@ impl ZoomIn {
         self.from
     }
 
+    /// Consumes the zoom and returns its thumbnail so the caller can retire
+    /// the GPU texture when no other holder remains.
+    pub(crate) fn into_image(self) -> std::sync::Arc<RenderImage> {
+        self.image
+    }
+
     /// True while the thumbnail is still flying.
     pub fn active(&self) -> bool {
         self.at.elapsed() < MOTION_SLOW

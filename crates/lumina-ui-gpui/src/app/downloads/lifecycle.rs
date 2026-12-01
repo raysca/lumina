@@ -69,8 +69,6 @@ impl LuminaApp {
         if self.ask_before_leaving(DownloadsConfirm::Quit, cx) {
             return;
         }
-        // Rows stay Running/Waiting on disk; the next open shows them paused.
-        self.downloads.reset(None);
         // Release the video player while the app still runs: exiting with
         // AVFoundation mid-decode into frames the GPU shares can hang the
         // GPU (the whole screen freezes). Stopping also records the resume
@@ -78,11 +76,14 @@ impl LuminaApp {
         self.stop_video_player();
         // State changed since the last debounced session save would be lost.
         self.save_config();
-        // Last: a failed Restart to Update stops here with the banner.
+        // Last: a failed Restart to Update stops here with the banner, leaving
+        // the downloads queue intact and usable.
         if !self.install_update_on_quit() {
             cx.notify();
             return;
         }
+        // Rows stay Running/Waiting on disk; the next open shows them paused.
+        self.downloads.reset(None);
         #[cfg(test)]
         {
             self.downloads.quit_requested = true;

@@ -208,10 +208,13 @@ impl LuminaApp {
         }
     }
 
-    /// Best known current playback position. The backend position wins when it
-    /// is usable; the tracked playback time covers a missing or not-yet-loaded
-    /// player (seeks and tests).
+    /// Best known current playback position. The tracked playback time wins
+    /// while an async seek is in flight so rapid relative/chapter seeks
+    /// accumulate; otherwise the backend position wins when usable.
     pub(crate) fn current_player_position(&self) -> f64 {
+        if self.video.seek_refresh_until.is_some() {
+            return self.video.playback_time;
+        }
         match self.video.player.as_ref().map(|player| player.position()) {
             Some(position) if position.is_finite() && position > 0.0 => position,
             _ => self.video.playback_time,
@@ -526,7 +529,7 @@ impl LuminaApp {
     }
 
     pub fn seek_video_relative(&mut self, delta_secs: f64, cx: &mut Context<Self>) {
-        let Some(player) = self.video.player.as_ref() else {
+        if self.video.player.is_none() {
             // Still loading: the seek lands when the player does.
             if self.video.item.is_some() && self.video.load_error.is_none() {
                 let duration = self.video_scrub_duration();
@@ -536,13 +539,14 @@ impl LuminaApp {
                 cx.notify();
             }
             return;
-        };
+        }
         let max_d = if self.video.duration > 0.0 {
             self.video.duration
         } else {
             3600.0
         };
-        let target = (player.position() + delta_secs).clamp(0.0, max_d);
+        let base = self.current_player_position();
+        let target = (base + delta_secs).clamp(0.0, max_d);
         self.seek_video_to_time(target);
         cx.notify();
     }
@@ -691,11 +695,29 @@ impl LuminaApp {
         }
         self.video.is_scrubbing = false;
         self.video.last_scrub_seek = None;
-        if let Some(target) = self.video.scrub_time.take() {
+        let committed = self.video.scrub_time.take();
+        if let Some(target) = committed {
             self.seek_video_to_time(target);
         }
-        if std::mem::take(&mut self.video.resume_after_scrub) && !self.video.is_playing {
-            self.toggle_video_play(cx);
+        if std::mem::take(&mut self.video.resume_after_scrub)
+            && !self.video.is_playing
+            && !self.video_unplayable()
+        {
+            let at_end = committed.is_some_and(|t| {
+                self.video.duration > 0.0 && t >= self.video.duration - END_REWIND_SECS
+            });
+            if committed.is_some() && !at_end {
+                if let Some(ref mut player) = self.video.player {
+                    player.play();
+                    self.video.is_playing = true;
+                    self.video.seek_refresh_until = None;
+                    self.start_video_ticker();
+                } else {
+                    self.video.is_playing = true;
+                }
+            } else {
+                self.toggle_video_play(cx);
+            }
         }
         cx.notify();
     }

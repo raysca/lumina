@@ -73,9 +73,12 @@ pub(crate) fn video_panel(this: &LuminaApp, item: &MediaItem) -> Option<VideoPan
             id: b.id,
             label: bookmark_label(b),
             time: bookmark_time(b.position_ms),
-            thumb: this
-                .scrub_preview_at(b.position_ms as f64 / 1000.0)
-                .map(|(_, image)| image),
+            thumb: if loaded {
+                this.scrub_preview_at(b.position_ms as f64 / 1000.0)
+                    .map(|(_, image)| image)
+            } else {
+                None
+            },
             current: Some(index) == passed,
             renaming: renaming_id == Some(b.id),
             editor: if renaming_id == Some(b.id) {
