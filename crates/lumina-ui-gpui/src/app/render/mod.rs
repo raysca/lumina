@@ -67,6 +67,9 @@ fn app_actions(div: Div, cx: &mut Context<LuminaApp>) -> Div {
     .on_action(cx.listener(|this, _: &CheckForUpdates, _w, cx| {
         this.check_for_updates(true, cx);
     }))
+    .on_action(cx.listener(|this, _: &RestartToUpdate, _w, cx| {
+        this.restart_to_update(cx);
+    }))
     .on_action(cx.listener(|this, _: &OpenLibrary, _w, cx| {
         // The menu bar is reachable over a full-screen slideshow; the
         // picker would open behind it while the show plays on.

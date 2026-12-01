@@ -17,6 +17,7 @@ pub fn render(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> AnyElement {
         .replace("{n}", &count.to_string());
     let (question, action) = match confirm {
         DownloadsConfirm::Quit => ("Quit anyway?", "Quit"),
+        DownloadsConfirm::RestartToUpdate => ("Restart to update anyway?", "Restart"),
         DownloadsConfirm::OpenLibrary(_) => ("Open another library anyway?", "Open"),
     };
 

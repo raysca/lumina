@@ -26,6 +26,9 @@ platform.
   choose neither, it installs whenever Lumina next quits and opens with your
   next launch. On Linux, About shows the new version and how to install it;
   nothing is replaced.
+- **Restart to Update** is in the Lumina menu as well, enabled once an update
+  is waiting. It asks first if downloads are still running, and the answer
+  carries through the prompt.
 - **While the update downloads**, About shows how far it has got (the
   percentage and the sizes) with a bar, and a **Cancel** button stops it.
   Cancelling installs nothing; the next check starts from scratch.
@@ -72,8 +75,13 @@ Daily.
    one deleted. If the second rename fails, the first is undone and the
    current version stays. Should even that fail, the old copy stays under its
    `.Lumina-previous-` name: cleanup only removes `.Lumina-update-` staging
-   folders. After Restart to Update, a detached shell waits for Lumina to
-   exit, then opens the new copy.
+   folders.
+6. **Restart into it.** **Restart to Update** installs on a background
+   thread and restarts Lumina once the install succeeded; the platform's own
+   restart reopens the app bundle, which is now the new one. A plain quit
+   installs the update as it goes away, and the next launch opens the new
+   version. A failed install changes nothing: the current version stays, the
+   banner says why, and the staged update is kept so it can be retried.
 
 On Linux the files belong to the package manager, so steps 4 and 5 are not
 attempted: About names the new version and whether Flathub or the Debian

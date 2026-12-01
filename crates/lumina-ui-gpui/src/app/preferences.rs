@@ -316,7 +316,10 @@ impl LuminaApp {
         self.inspector_width = self.config.inspector_width;
         self.sidebar_collapsed = !self.config.sidebar_visible;
         // The View menu names what Show/Hide Sidebar will do next.
-        cx.set_menus(crate::menus::build_menus(self.sidebar_collapsed));
+        cx.set_menus(crate::menus::build_menus(
+            self.sidebar_collapsed,
+            self.update_ready(),
+        ));
         self.inspector_open = self.config.inspector_visible;
         self.grid_columns = crate::views::search_bar::ladder_columns(self.config.grid_columns);
         self.card_fit_mode = self.config.card_fit_mode;

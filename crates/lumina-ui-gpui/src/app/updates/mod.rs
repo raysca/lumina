@@ -1,9 +1,9 @@
 //! Self-update: Check for Updates, the opt-in daily check, the download in
 //! the background, and the install at quit (Restart to Update, or the next
-//! quit after Later). The work is in `lumina_core::update`; the download
-//! runs on its own thread (`download`).
+//! quit after Later). The work is in `lumina_core::update`; the download and
+//! the install run on their own threads (`worker`).
 
-mod download;
+mod worker;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -15,11 +15,12 @@ use lumina_core::progress::{NetworkDownloadProgress, ProgressCallback};
 use lumina_core::update::install::{self, StagedUpdate};
 use lumina_core::update::{self as core_update, Release};
 
+use crate::app::downloads::DownloadsConfirm;
 use crate::app::preferences::PreferencesTab;
 use crate::app::LuminaApp;
 use crate::views::toast::{ToastAction, ToastKind};
 
-use download::{UpdateEvent, UpdateOutcome};
+use worker::{UpdateEvent, UpdateOutcome};
 
 /// The daily check waits this long after the last one.
 // Only launch (not in tests) and the macOS-only update tests call the check.
@@ -43,6 +44,9 @@ pub enum UpdatePhase {
     },
     /// Verified and waiting; installs at the next quit.
     Ready(StagedUpdate),
+    /// An install is running. Nothing else may start one: the quit path
+    /// finds this and proceeds, and the Restart to Update button is inert.
+    Installing,
     /// A newer release exists, but this build must not replace itself: the
     /// package manager (Flatpak/apt) owns the files. `message` says how to
     /// install it; `page_url` opens the release page.
@@ -78,7 +82,6 @@ pub struct UpdateBackend {
     pub check: fn(&AtomicBool, &ProgressCallback) -> Result<Release>,
     pub stage: fn(&Release, &AtomicBool, &ProgressCallback) -> Result<StagedUpdate>,
     pub install: fn(&StagedUpdate) -> Result<()>,
-    pub relaunch: fn() -> Result<()>,
 }
 
 impl Default for UpdateBackend {
@@ -89,7 +92,6 @@ impl Default for UpdateBackend {
                 install::stage(release, &install::running_bundle()?, cancel, progress)
             },
             install: |staged| install::install(staged, &install::running_bundle()?),
-            relaunch: || install::relaunch_after_exit(&install::running_bundle()?),
         }
     }
 }
@@ -99,10 +101,6 @@ impl Default for UpdateBackend {
 pub struct UpdateState {
     pub phase: UpdatePhase,
     pub backend: UpdateBackend,
-    /// Restart to Update asked for a relaunch after the quit's install.
-    /// Cleared when that quit is cancelled (the downloads prompt), so a
-    /// later plain quit doesn't reopen the app.
-    pub(crate) relaunch: bool,
     /// The running attempt's cancel flag. **Replaced** at the start of every
     /// attempt: a flag that stayed set would kill every later check.
     pub(crate) cancel: Arc<AtomicBool>,
@@ -115,7 +113,10 @@ impl UpdateState {
     pub fn busy(&self) -> bool {
         matches!(
             self.phase,
-            UpdatePhase::Checking | UpdatePhase::Downloading { .. } | UpdatePhase::Ready(_)
+            UpdatePhase::Checking
+                | UpdatePhase::Downloading { .. }
+                | UpdatePhase::Ready(_)
+                | UpdatePhase::Installing
         )
     }
 }
@@ -154,7 +155,7 @@ impl LuminaApp {
         if self.updates.busy() {
             return;
         }
-        self.set_update_phase(UpdatePhase::Checking);
+        self.set_update_phase(UpdatePhase::Checking, cx);
         self.updates.progress = None;
         cx.notify();
         self.start_attempt(manual, cx);
@@ -174,13 +175,16 @@ impl LuminaApp {
         let (events_tx, events_rx) = async_channel::unbounded::<UpdateEvent>();
         let spawned = std::thread::Builder::new()
             .name("lumina-update".to_string())
-            .spawn(move || download::run(backend, cancel, events_tx));
+            .spawn(move || worker::run(backend, cancel, events_tx));
         if let Err(err) = spawned {
             log::error!("spawning the update thread: {err:#}");
-            self.set_update_phase(UpdatePhase::Failed {
-                message: core_update::CHECK_FAILED.to_string(),
-                page_url: Some(core_update::RELEASES_URL.to_string()),
-            });
+            self.set_update_phase(
+                UpdatePhase::Failed {
+                    message: core_update::CHECK_FAILED.to_string(),
+                    page_url: Some(core_update::RELEASES_URL.to_string()),
+                },
+                cx,
+            );
             cx.notify();
             return;
         }
@@ -200,7 +204,7 @@ impl LuminaApp {
                 self.updates.progress = Some(progress);
             }
             UpdateEvent::Downloading { version } => {
-                self.set_update_phase(UpdatePhase::Downloading { version });
+                self.set_update_phase(UpdatePhase::Downloading { version }, cx);
             }
             UpdateEvent::Outcome(outcome) => self.apply_update_outcome(outcome, manual, cx),
         }
@@ -219,20 +223,26 @@ impl LuminaApp {
         self.config.last_update_check_secs = Some(now_secs());
         self.save_config();
         match outcome {
-            UpdateOutcome::NoRelease => self.set_update_phase(UpdatePhase::NoRelease {
-                page_url: core_update::RELEASES_URL.to_string(),
-            }),
-            UpdateOutcome::UpToDate => self.set_update_phase(UpdatePhase::UpToDate),
+            UpdateOutcome::NoRelease => self.set_update_phase(
+                UpdatePhase::NoRelease {
+                    page_url: core_update::RELEASES_URL.to_string(),
+                },
+                cx,
+            ),
+            UpdateOutcome::UpToDate => self.set_update_phase(UpdatePhase::UpToDate, cx),
             UpdateOutcome::Managed {
                 version,
                 page_url,
                 message,
             } => {
-                self.set_update_phase(UpdatePhase::Managed {
-                    version: version.clone(),
-                    page_url,
-                    message: message.clone(),
-                });
+                self.set_update_phase(
+                    UpdatePhase::Managed {
+                        version: version.clone(),
+                        page_url,
+                        message: message.clone(),
+                    },
+                    cx,
+                );
                 self.show_toast_kind(
                     ToastKind::Positive,
                     format!("Lumina {version} is available"),
@@ -243,7 +253,7 @@ impl LuminaApp {
             }
             UpdateOutcome::Ready(staged) => {
                 let title = format!("Lumina {} is ready to install", staged.version);
-                self.set_update_phase(UpdatePhase::Ready(staged));
+                self.set_update_phase(UpdatePhase::Ready(staged), cx);
                 self.show_toast_kind(
                     ToastKind::Positive,
                     title,
@@ -254,13 +264,16 @@ impl LuminaApp {
             }
             UpdateOutcome::CheckFailed(message) => {
                 if manual {
-                    self.set_update_phase(UpdatePhase::Failed {
-                        message,
-                        // A failed check always leaves the manual way out.
-                        page_url: Some(core_update::RELEASES_URL.to_string()),
-                    });
+                    self.set_update_phase(
+                        UpdatePhase::Failed {
+                            message,
+                            // A failed check always leaves the manual way out.
+                            page_url: Some(core_update::RELEASES_URL.to_string()),
+                        },
+                        cx,
+                    );
                 } else {
-                    self.set_update_phase(UpdatePhase::Idle)
+                    self.set_update_phase(UpdatePhase::Idle, cx)
                 }
             }
             UpdateOutcome::StageFailed {
@@ -277,12 +290,15 @@ impl LuminaApp {
                         cx,
                     );
                 }
-                self.set_update_phase(UpdatePhase::Failed {
-                    message,
-                    page_url: Some(page_url),
-                });
+                self.set_update_phase(
+                    UpdatePhase::Failed {
+                        message,
+                        page_url: Some(page_url),
+                    },
+                    cx,
+                );
             }
-            UpdateOutcome::Cancelled => self.set_update_phase(UpdatePhase::Cancelled),
+            UpdateOutcome::Cancelled => self.set_update_phase(UpdatePhase::Cancelled, cx),
         }
     }
 
@@ -292,44 +308,107 @@ impl LuminaApp {
         cx.notify();
     }
 
-    /// Restart to Update: quits (asking first if downloads are running);
-    /// the quit installs the update and opens the new version.
+    /// Restart to Update: installs the staged update and reopens the app.
+    ///
+    /// The install runs on its own thread (it verifies a code seal over a
+    /// universal bundle, which takes seconds), and the app restarts only
+    /// once the install has succeeded. A failed install leaves the current
+    /// version in place and the staged update on disk, so it can be retried.
     pub fn restart_to_update(&mut self, cx: &mut Context<Self>) {
-        if !matches!(self.updates.phase, UpdatePhase::Ready(_)) {
+        let UpdatePhase::Ready(staged) = self.updates.phase.clone() else {
+            return;
+        };
+        self.dismiss_toast(cx);
+        // Downloads that are still running: the user is asked first, and
+        // the prompt comes back here (`DownloadsConfirm::RestartToUpdate`).
+        if self.ask_before_leaving(DownloadsConfirm::RestartToUpdate, cx) {
             return;
         }
-        self.dismiss_toast(cx);
-        self.updates.relaunch = true;
-        self.request_quit(cx);
+        self.stop_video_player();
+        self.save_config();
+        // The same cleanup a plain quit does: the rows stay on disk, and the
+        // next open shows them paused.
+        self.downloads.reset(None);
+        self.install_and_restart(staged, cx);
     }
 
-    /// Called by the quit, last thing: installs a ready update, and
-    /// relaunches when Restart to Update asked for it. A failed install
-    /// keeps the current version (the swap puts it back). After Restart to
-    /// Update it returns false: the quit stops and the banner says why. A
-    /// plain quit goes ahead and the failure is logged.
-    pub(crate) fn install_update_on_quit(&mut self) -> bool {
-        let relaunch = std::mem::take(&mut self.updates.relaunch);
-        let UpdatePhase::Ready(staged) = std::mem::take(&mut self.updates.phase) else {
+    /// Installs the staged update on a worker thread and restarts the app
+    /// when it is done.
+    fn install_and_restart(&mut self, staged: StagedUpdate, cx: &mut Context<Self>) {
+        // The phase says an install is running, so nothing else starts a
+        // second one while this one does.
+        self.set_update_phase(UpdatePhase::Installing, cx);
+        let backend = self.updates.backend;
+        // The phase keeps the original until the install succeeds; the
+        // worker gets a copy.
+        let for_worker = staged.clone();
+        let (results_tx, results_rx) = async_channel::bounded::<Result<()>>(1);
+        let spawned = std::thread::Builder::new()
+            .name("lumina-update-install".to_string())
+            .spawn(move || worker::install(for_worker, backend, results_tx));
+        if let Err(err) = spawned {
+            log::error!("spawning the install thread: {err:#}");
+            self.error_message = Some(core_update::install::INSTALL_FAILED.to_string());
+            self.set_update_phase(UpdatePhase::Ready(staged), cx);
+            cx.notify();
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            let Ok(result) = results_rx.recv().await else {
+                return;
+            };
+            let _ = this.update(cx, |app, cx| app.finish_install(result, staged, cx));
+        })
+        .detach();
+    }
+
+    /// The install finished: restart into the new app, or keep the current
+    /// one and say why.
+    fn finish_install(&mut self, result: Result<()>, staged: StagedUpdate, cx: &mut Context<Self>) {
+        match result {
+            Ok(()) => {
+                log::info!("installed update {}", staged.version);
+                // The phase is cleared before the restart: the restart's own
+                // quit must not find an update to install a second time.
+                self.set_update_phase(UpdatePhase::Idle, cx);
+                cx.restart();
+            }
+            Err(err) => {
+                log::error!("installing update {}: {err:#}", staged.version);
+                self.error_message = Some(err.to_string());
+                // The staged update survives, so it can be retried.
+                self.set_update_phase(UpdatePhase::Ready(staged), cx);
+            }
+        }
+        cx.notify();
+    }
+
+    /// Called by the quit, last thing: installs a ready update.
+    ///
+    /// This is the plain-quit path: the app is going away either way, so a
+    /// failed install is logged and the quit goes ahead. The phase is taken
+    /// only on success, so a failed install leaves the staged update on disk
+    /// and the next launch can retry it.
+    ///
+    /// It returns true: the quit proceeds. (An install already running is
+    /// the `Installing` phase, and this finds nothing to do.)
+    pub(crate) fn install_update_on_quit(&mut self, cx: &mut Context<Self>) -> bool {
+        let UpdatePhase::Ready(staged) = self.updates.phase.clone() else {
             return true;
         };
+        // The install runs here, during the quit: there is no time to hand
+        // it to a thread and wait for it.
+        self.set_update_phase(UpdatePhase::Installing, cx);
         let backend = self.updates.backend;
-        if let Err(err) = (backend.install)(&staged) {
-            log::error!("installing update {}: {err:#}", staged.version);
-            if !relaunch {
-                return true;
+        match (backend.install)(&staged) {
+            Ok(()) => {
+                log::info!("installed update {}", staged.version);
+                self.set_update_phase(UpdatePhase::Idle, cx);
             }
-            self.error_message = Some(err.to_string());
-            self.set_update_phase(UpdatePhase::Failed {
-                message: err.to_string(),
-                page_url: None,
-            });
-            return false;
-        }
-        log::info!("installed update {}", staged.version);
-        if relaunch {
-            if let Err(err) = (backend.relaunch)() {
-                log::error!("relaunching after update: {err:#}");
+            Err(err) => {
+                log::error!("installing update {}: {err:#}", staged.version);
+                // The staged update survives: the next launch can retry it.
+                self.set_update_phase(UpdatePhase::Ready(staged), cx);
             }
         }
         true
@@ -363,8 +442,12 @@ impl LuminaApp {
 
     /// Moves to `phase`. About's update button changes with it; a Tab
     /// focus on that button follows to the new one.
-    fn set_update_phase(&mut self, phase: UpdatePhase) {
+    ///
+    /// The menus are rebuilt when the readiness flips: the Restart to
+    /// Update item is enabled only while an update is waiting.
+    fn set_update_phase(&mut self, phase: UpdatePhase, cx: &mut Context<Self>) {
         use crate::app::preferences::SettingsButton::*;
+        let was_ready = self.update_ready();
         self.updates.phase = phase;
         if matches!(
             self.settings_focus,
@@ -372,6 +455,17 @@ impl LuminaApp {
         ) {
             self.settings_focus = Some(self.update_button());
         }
+        if was_ready != self.update_ready() {
+            cx.set_menus(crate::menus::build_menus(
+                self.sidebar_collapsed,
+                self.update_ready(),
+            ));
+        }
+    }
+
+    /// Whether an update is waiting to be installed.
+    pub fn update_ready(&self) -> bool {
+        matches!(self.updates.phase, UpdatePhase::Ready(_))
     }
 
     /// About's update button for the current state.
@@ -431,6 +525,7 @@ impl LuminaApp {
                 "Lumina {} is ready. It installs when you restart or quit.",
                 staged.version
             ),
+            UpdatePhase::Installing => "Installing Lumina…".into(),
             UpdatePhase::Managed { message, .. } => message.clone(),
             UpdatePhase::NoRelease { .. } => core_update::NO_RELEASE.to_string(),
             UpdatePhase::Cancelled => core_update::CANCELLED.to_string(),

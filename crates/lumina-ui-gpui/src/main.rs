@@ -54,7 +54,7 @@ fn main() {
             // The corrupt-file message is cached with it and surfaced by
             // LuminaApp::new, so an earlier read cannot consume the file first.
             let (startup, _settings_error) = crate::config::AppConfig::load_startup_once();
-            cx.set_menus(crate::menus::build_menus(!startup.sidebar_visible));
+            cx.set_menus(crate::menus::build_menus(!startup.sidebar_visible, false));
             // The text fields' input key bindings and globals.
             gpui::init(cx);
 

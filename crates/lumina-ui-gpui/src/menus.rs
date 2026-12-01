@@ -5,13 +5,17 @@ use gpui::{Menu, MenuItem};
 use crate::actions::*;
 
 /// `sidebar_collapsed` picks the View menu's Show/Hide Sidebar title; the
-/// app rebuilds the menus when it changes.
-pub fn build_menus(sidebar_collapsed: bool) -> Vec<Menu> {
+/// app rebuilds the menus when it changes. `update_ready` enables the
+/// Restart to Update item, which is only useful with an update waiting.
+pub fn build_menus(sidebar_collapsed: bool, update_ready: bool) -> Vec<Menu> {
     vec![
         Menu::new("Lumina").items([
             MenuItem::action("About Lumina", ShowAbout),
             #[cfg(any(target_os = "macos", target_os = "linux"))]
             MenuItem::action(crate::i18n::t("command.check_for_updates"), CheckForUpdates),
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            MenuItem::action(crate::i18n::t("command.restart_to_update"), RestartToUpdate)
+                .disabled(!update_ready),
             MenuItem::separator(),
             MenuItem::action("Settings…", OpenPreferences),
             MenuItem::separator(),
@@ -92,7 +96,7 @@ mod tests {
 
     #[test]
     fn menu_bar_has_core_commands() {
-        let menus = build_menus(false);
+        let menus = build_menus(false, false);
         let names: Vec<&str> = menus.iter().map(|menu| menu.name.as_ref()).collect();
         assert_eq!(names, vec!["Lumina", "File", "View", "Image", "Go", "Help"]);
 
@@ -144,7 +148,7 @@ mod tests {
 
     #[test]
     fn go_menu_has_back_forward_and_albums() {
-        let menus = build_menus(false);
+        let menus = build_menus(false, false);
         let go = menus
             .iter()
             .find(|menu| menu.name.as_ref() == "Go")

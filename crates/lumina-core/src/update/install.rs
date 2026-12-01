@@ -314,24 +314,6 @@ fn swap(new_app: &Path, bundle: &Path, backup: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Opens `bundle` once this process has exited: a detached shell waits for
-/// our pid to go away, then hands the app to LaunchServices.
-pub fn relaunch_after_exit(bundle: &Path) -> Result<()> {
-    let mut command = Command::new("/bin/sh");
-    command
-        .args([
-            "-c",
-            "while kill -0 \"$0\" 2>/dev/null; do sleep 0.2; done; exec /usr/bin/open \"$1\"",
-        ])
-        .arg(std::process::id().to_string())
-        .arg(bundle);
-    // Its own process group, untracked, so quitting doesn't stop it.
-    #[cfg(unix)]
-    std::os::unix::process::CommandExt::process_group(&mut command, 0);
-    command.spawn().context(INSTALL_FAILED)?;
-    Ok(())
-}
-
 /// Removes staging folders and old copies a crash or failed swap left in `parent`.
 // ponytail: runs when the next update is staged; a launch-time sweep if
 // leftovers ever matter between updates.

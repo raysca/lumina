@@ -14,6 +14,9 @@ use crate::LuminaApp;
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum DownloadsConfirm {
     Quit,
+    /// Restart to Update: the update is installed and the app reopens.
+    /// Its own variant, so the intent survives the prompt.
+    RestartToUpdate,
     OpenLibrary(PathBuf),
 }
 
@@ -78,7 +81,7 @@ impl LuminaApp {
         self.save_config();
         // Last: a failed Restart to Update stops here with the banner, leaving
         // the downloads queue intact and usable.
-        if !self.install_update_on_quit() {
+        if !self.install_update_on_quit(cx) {
             cx.notify();
             return;
         }
@@ -109,6 +112,7 @@ impl LuminaApp {
         self.downloads.reset(self.downloads.job.clone());
         match then {
             DownloadsConfirm::Quit => self.request_quit(cx),
+            DownloadsConfirm::RestartToUpdate => self.restart_to_update(cx),
             DownloadsConfirm::OpenLibrary(path) => self.open_library(path, cx),
         }
     }
@@ -116,8 +120,6 @@ impl LuminaApp {
     /// Cancel, Esc and the backdrop: the downloads keep going.
     pub(crate) fn dismiss_downloads_prompt(&mut self, cx: &mut Context<Self>) {
         self.downloads.confirm = None;
-        // A cancelled Restart to Update: a later quit installs, but doesn't reopen.
-        self.updates.relaunch = false;
         cx.notify();
     }
 

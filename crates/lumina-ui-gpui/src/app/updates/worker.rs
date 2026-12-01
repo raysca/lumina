@@ -1,14 +1,15 @@
-//! The update worker: one thread per attempt, reporting progress and the
-//! outcome over a channel.
+//! The work that must not run on the UI thread: the update attempt and the
+//! install.
 //!
-//! The download is the long part — an ~80 MB app bundle — and it must not
-//! hold a shared executor worker (AGENTS.md §1: the UI never blocks on IO).
-//! So the attempt runs on its own thread, and the UI thread learns about it
-//! through the channel.
+//! The attempt runs on its own thread and reports progress and the outcome
+//! over a channel; the UI thread learns about it there. The install runs the
+//! same way, because verifying a code seal over a universal bundle takes
+//! seconds (AGENTS.md §1: the UI never blocks on IO).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
+use anyhow::Result;
 use lumina_core::progress::{NetworkDownloadProgress, ProgressCallback};
 use lumina_core::update as core_update;
 use lumina_core::update::install::StagedUpdate;
@@ -119,4 +120,18 @@ pub(super) fn run(
             let _ = events.send_blocking(UpdateEvent::Outcome(outcome));
         }
     }
+}
+
+/// Installs the staged update on its own thread and reports the result.
+///
+/// The install verifies the staged app's code seal, which over a universal
+/// bundle takes seconds: it must not block the UI thread. The phase is
+/// `Installing` while it runs, so nothing else can start a second install.
+pub(super) fn install(
+    staged: StagedUpdate,
+    backend: UpdateBackend,
+    results: async_channel::Sender<Result<()>>,
+) {
+    let result = (backend.install)(&staged);
+    let _ = results.send_blocking(result);
 }

@@ -1,7 +1,7 @@
 # Update feature: review and remediation plan
 
-Status: **approved, revised after independent review. Commit 1 landed;
-commits 2 and 3 not started.**
+Status: **approved, revised after independent review. Commits 1 and 2 landed;
+commit 3 in progress.**
 Scope: the self-update feature (`crates/lumina-core/src/update/`,
 `crates/lumina-ui-gpui/src/app/updates.rs`) and its user-facing docs.
 Method: read-only review of the update path, the release workflow, and the
@@ -527,10 +527,14 @@ Installing,
   worker takes a **clone** of the `StagedUpdate` (`StagedUpdate` is
   `Clone`, `update/install.rs:49`): the phase keeps the original until the
   install succeeds, so the worker cannot own it.
-- `install_update_on_quit` **only** installs from `Ready`. From `Installing`
-  it does nothing and returns `true`: an install is already under way, and
-  the quit proceeds. That is the guard the `take` used to provide, and it is
-  now explicit rather than accidental.
+- `restart_to_update` only acts from `Ready`, so a second one while the
+  install runs does nothing, and the menu item is disabled while it runs.
+- `install_update_on_quit` **only** installs from `Ready`, and it moves the
+  phase to `Installing` first. From `Installing` it does nothing and returns
+  `true`: an install is already under way, and the quit proceeds. That is
+  the guard the `take` used to provide, and it is now explicit rather than
+  accidental. Without it, a failed plain-quit install would be tried again
+  by the `on_app_quit` observer.
 - `busy()` includes `Installing`.
 
 **Where the phase is taken — the two paths have different homes.** They do
@@ -740,7 +744,7 @@ Tests:
 | `crates/lumina-core/src/update/download.rs` | **New.** The download, moved out of `mod.rs` (§4.8). |
 | `crates/lumina-core/src/update/install.rs` | `stage`/`stage_in` pass the progress callback and the expected size. |
 | `crates/lumina-ui-gpui/src/app/updates/mod.rs` | `UpdateState.progress` / `.cancel`; the `Cancelled` phase; the cancel detection after an error; the `UpdateBackend` signatures gain `&ProgressCallback`. |
-| `crates/lumina-ui-gpui/src/app/updates/download.rs` | **New.** The worker thread, the event channel, the progress bridge (§4.9). |
+| `crates/lumina-ui-gpui/src/app/updates/worker.rs` | **New.** The worker threads: the attempt (progress and outcome) and the install. Named `worker`, not `download`, because it holds both. |
 | `crates/lumina-ui-gpui/src/app/preferences.rs` | `SettingsButton::CancelUpdate` with `id` and `press` arms; the About tab's `settings_buttons()` list (`app/preferences.rs:428-430`). |
 | `crates/lumina-ui-gpui/src/views/preferences/about.rs` | The progress line, the bar, the Cancel button. |
 | `docs/updates.md` | Progress, cancel, and what a cancel does to the daily check. |
@@ -765,9 +769,11 @@ Tests:
 |---|---|
 | `crates/lumina-core/src/update/install.rs` | Delete `relaunch_after_exit`. |
 | `crates/lumina-ui-gpui/src/app/updates/mod.rs` | `restart_to_update` installs on the worker, then `cx.restart()`; the `Installing` phase guards against a second install; the phase is taken only on success, per path (§4.6); the `updates.relaunch` flag and the `UpdateBackend::relaunch` field go. |
-| `crates/lumina-ui-gpui/src/app/updates/download.rs` | The install runs on the same worker mechanism and reports its result. |
+| `crates/lumina-ui-gpui/src/app/updates/worker.rs` | The install runs on the same worker mechanism and reports its result. |
 | `crates/lumina-ui-gpui/src/app/downloads/lifecycle.rs` | A `DownloadsConfirm::RestartToUpdate` variant and its confirm handler; `dismiss_downloads_prompt` no longer clears a flag that no longer exists. |
-| `crates/lumina-ui-gpui/src/actions.rs` | A `RestartToUpdate` action for the menu. |
+| `crates/lumina-ui-gpui/src/views/downloads_confirm.rs` | The prompt's question and action for the new variant ("Restart to update anyway?" / "Restart"). |
+| `crates/lumina-ui-gpui/src/actions.rs` | A `RestartToUpdate` action for the menu. It shares its name with the command palette's `CommandId::RestartToUpdate`; they are different namespaces. |
+| `crates/lumina-ui-gpui/src/app/render/mod.rs` | The menu action's handler. |
 | `crates/lumina-ui-gpui/src/menus.rs` | The menu item; `build_menus` gains `update_ready`; the two `build_menus(false)` calls in its own tests. |
 | `crates/lumina-ui-gpui/src/main.rs` | The `build_menus` call (`main.rs:57`). |
 | `crates/lumina-ui-gpui/src/app/panels.rs` | The `build_menus` call (`app/panels.rs:55`). |
@@ -857,18 +863,21 @@ cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace
 ```
 
-**Baseline at the time of writing** (HEAD `f6d856c`, commit 1 of this plan,
-2026-12-01), all green:
+**Baseline at the time of writing** (after commit 2, 2026-12-01), all green:
 
 | Gate | Result |
 |---|---|
 | `cargo fmt --all -- --check` | clean |
 | `cargo clippy --workspace --all-targets --all-features -- -D warnings` | clean |
-| `cargo test --workspace` | ok — `lumina-ui-gpui` 1538 passed / 0 failed / 1 ignored, `lumina-core` 398 passed / 0 failed, `frame_pump` 7 passed, doc-tests 0 |
+| `cargo test --workspace` | ok — `lumina-ui-gpui` 1542 passed / 0 failed / 1 ignored, `lumina-core` 400 passed / 0 failed, `frame_pump` 7 passed, doc-tests 0 |
 
-The baseline before commit 1 was 1536 UI tests; the two new ones are
-`a_missing_release_is_not_reported_as_a_connection_failure` and
-`a_failed_check_still_offers_the_release_page`.
+The baseline before this work was 1536 UI tests and 398 core. The six new
+ones: `a_missing_release_is_not_reported_as_a_connection_failure` and
+`a_failed_check_still_offers_the_release_page` (commit 1);
+`a_download_shows_its_progress_and_can_be_cancelled` and
+`a_cancelled_download_does_not_break_the_next_check` (commit 2);
+`a_second_restart_while_the_install_runs_does_nothing` and
+`a_failed_install_at_quit_keeps_the_update_staged` (commit 3).
 
 Commit 3 additionally runs `make ui-smoke` (it changes the quit path) and
 `make ui-e2e` (report SKIP when Accessibility permission is missing — never

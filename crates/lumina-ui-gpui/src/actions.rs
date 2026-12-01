@@ -12,6 +12,7 @@ actions!(
         ShowShortcuts,
         ShowAbout,
         CheckForUpdates,
+        RestartToUpdate,
         QuitApp,
         ToggleSidebar,
         ToggleInspector,

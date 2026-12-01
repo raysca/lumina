@@ -52,7 +52,10 @@ impl LuminaApp {
         }
         self.slide_panels(before);
         // The View menu names what the item will do next.
-        cx.set_menus(crate::menus::build_menus(self.sidebar_collapsed));
+        cx.set_menus(crate::menus::build_menus(
+            self.sidebar_collapsed,
+            self.update_ready(),
+        ));
         cx.notify();
     }
 

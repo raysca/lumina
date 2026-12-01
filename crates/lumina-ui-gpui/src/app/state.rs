@@ -976,10 +976,10 @@ impl LuminaApp {
         // Every quit installs a waiting update, not only ⌘Q: the Dock, logout
         // and shutdown reach GPUI's quit observers (applicationWillTerminate).
         // After `request_quit` already installed it, this is a no-op.
-        cx.on_app_quit(|app: &mut Self, _cx| {
+        cx.on_app_quit(|app: &mut Self, cx| {
             // As in `request_quit`: no player may outlive the app.
             app.stop_video_player();
-            app.install_update_on_quit();
+            app.install_update_on_quit(cx);
             async {}
         })
         .detach();
