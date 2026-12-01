@@ -5,7 +5,7 @@
 //! runs, which needs the child process's own tick rather than
 //! [`crate::net_import::run_captured`] (whose tick does nothing).
 
-use anyhow::{bail, Context, Result};
+use anyhow::{bail, Result};
 use std::fs;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -88,32 +88,5 @@ pub(crate) fn download(
         DownloadPhase::Finalizing,
         "Verifying",
     ));
-    Ok(())
-}
-
-/// Downloads `url` to `target` and checks its SHA-256 against `expected`.
-///
-/// The hash is the trust check: the manifest says what the file must be,
-/// and the size GitHub reports is only a progress hint.
-pub(crate) fn download_and_verify(
-    url: &str,
-    target: &Path,
-    expected_sha256: &str,
-    cancel: &AtomicBool,
-    timeout: Duration,
-    expected_bytes: Option<u64>,
-    progress: &ProgressCallback,
-) -> Result<()> {
-    download(url, target, cancel, timeout, expected_bytes, progress)?;
-    let actual = crate::update::manifest::sha256_file(target)
-        .context(crate::update::install::BAD_DOWNLOAD)?;
-    if actual != expected_sha256 {
-        log::warn!(
-            "update: checksum mismatch ({} != {})",
-            actual,
-            expected_sha256
-        );
-        bail!(crate::update::install::BAD_DOWNLOAD);
-    }
     Ok(())
 }

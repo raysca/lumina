@@ -203,21 +203,56 @@ fn stage_in(
     progress: &ProgressCallback,
 ) -> Result<StagedUpdate> {
     let zip_path = dir.join("update.zip");
-    super::download::download_and_verify(
+    super::download::download(
         &asset.url,
         &zip_path,
-        &artifact.sha256,
         cancel,
         DOWNLOAD_TIMEOUT,
         Some(asset.size),
         progress,
     )?;
+    // The hash is the trust check: the manifest says what the file must be.
+    verify_sha256(&zip_path, &artifact.sha256)?;
 
+    let staged = unpack_and_verify(&zip_path, dir, requirement, &manifest.version)?;
+    // The zip isn't needed once unpacked; keep the staging folder small.
+    if let Err(err) = fs::remove_file(&zip_path) {
+        log::warn!("update: can't remove {zip_path:?}: {err}");
+    }
+    Ok(StagedUpdate {
+        version: manifest.version.clone(),
+        dir: dir.to_path_buf(),
+        app: staged,
+        requirement: requirement.map(str::to_string),
+    })
+}
+
+/// Checks a downloaded file against the hash the manifest names.
+fn verify_sha256(path: &Path, expected: &str) -> Result<()> {
+    let actual = manifest::sha256_file(path).context(BAD_DOWNLOAD)?;
+    if actual != expected {
+        log::warn!("update: checksum mismatch ({actual} != {expected})");
+        bail!(BAD_DOWNLOAD);
+    }
+    Ok(())
+}
+
+/// Unpacks a downloaded zip and checks the app inside it.
+///
+/// The zip must hold a `Lumina.app` at its root — the release workflow
+/// builds it with `ditto --keepParent` — and that app must pass
+/// [`verify`].
+fn unpack_and_verify(
+    zip_path: &Path,
+    dir: &Path,
+    requirement: Option<&str>,
+    version: &str,
+) -> Result<PathBuf> {
     let unpacked = dir.join("unpacked");
     let output = run_tool(
         Command::new("ditto")
             .args(["-x", "-k"])
-            .arg(&zip_path)
+            .arg(zip_path)
             .arg(&unpacked),
     )?;
     if !output.status.success() {
@@ -228,17 +263,8 @@ fn stage_in(
         bail!(BAD_DOWNLOAD);
     }
     let app = unpacked.join("Lumina.app");
-    verify(&app, requirement, &manifest.version)?;
-    // The zip isn't needed once unpacked; keep the staging folder small.
-    if let Err(err) = fs::remove_file(&zip_path) {
-        log::warn!("update: can't remove {zip_path:?}: {err}");
-    }
-    Ok(StagedUpdate {
-        version: manifest.version.clone(),
-        dir: dir.to_path_buf(),
-        app,
-        requirement: requirement.map(str::to_string),
-    })
+    verify(&app, requirement, version)?;
+    Ok(app)
 }
 
 /// Refuses `app` unless it is a real folder, its code seal is intact, it is
@@ -485,6 +511,77 @@ mod tests {
             vec![".Lumina-previous-5.app", "Lumina.app", "Other.app"],
             "only staging folders go; a copy left by a failed rollback is kept"
         );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A signed app bundle, zipped the way the release workflow builds it:
+    /// `ditto -c -k --keepParent`, so the zip holds `Lumina.app` at its root.
+    #[cfg(target_os = "macos")]
+    fn zipped_app(dir: &Path, version: &str) -> (PathBuf, String) {
+        let app = dir.join("Lumina.app");
+        fs::create_dir_all(app.join("Contents/MacOS")).expect("bundle dirs");
+        fs::copy("/usr/bin/true", app.join("Contents/MacOS/Lumina")).expect("the binary");
+        fs::write(
+            app.join("Contents/Info.plist"),
+            format!(
+                "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict>\
+                 <key>CFBundleExecutable</key><string>Lumina</string>\
+                 <key>CFBundleIdentifier</key><string>test.lumina.update</string>\
+                 <key>CFBundleShortVersionString</key><string>{version}</string>\
+                 </dict></plist>"
+            ),
+        )
+        .expect("the plist");
+        let signed = Command::new("codesign")
+            .args(["-s", "-", "--force"])
+            .arg(&app)
+            .output()
+            .expect("codesign runs on macOS");
+        assert!(signed.status.success(), "signing the fixture: {signed:?}");
+        let zip = dir.join("app.zip");
+        let packed = Command::new("ditto")
+            .args(["-c", "-k", "--keepParent"])
+            .arg(&app)
+            .arg(&zip)
+            .output()
+            .expect("ditto runs on macOS");
+        assert!(packed.status.success(), "zipping the fixture: {packed:?}");
+        let hash = manifest::sha256_file(&zip).expect("the hash of the zip");
+        (zip, hash)
+    }
+
+    /// The last steps of an update, with no network: the zip is unpacked,
+    /// the app inside it is checked, and the staged update points at it.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_downloaded_zip_is_unpacked_and_checked() {
+        let dir = temp_dir("unpack");
+        let (zip, _hash) = zipped_app(&dir, "9.9.9");
+        let app = unpack_and_verify(&zip, &dir, None, "9.9.9").expect("the zip holds a good app");
+        assert!(app.is_dir(), "the staged app is a real folder");
+        assert_eq!(
+            app.file_name().and_then(|name| name.to_str()),
+            Some("Lumina.app"),
+            "the zip holds Lumina.app at its root"
+        );
+        // The version must be the one the manifest names.
+        let err = unpack_and_verify(&zip, &dir, None, "0.0.1")
+            .expect_err("a version that does not match is refused");
+        assert_eq!(err.to_string(), UNTRUSTED);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// The hash is the trust check: a file that is not the one the manifest
+    /// names is refused.
+    #[test]
+    fn a_download_that_is_not_the_manifests_file_is_refused() {
+        let dir = temp_dir("sha");
+        let path = dir.join("update.zip");
+        fs::write(&path, b"not the file the manifest names").expect("the file");
+        let hash = manifest::sha256_file(&path).expect("the hash");
+        verify_sha256(&path, &hash).expect("the right hash passes");
+        let err = verify_sha256(&path, &"a".repeat(64)).expect_err("a different hash is refused");
+        assert_eq!(err.to_string(), BAD_DOWNLOAD);
         let _ = fs::remove_dir_all(&dir);
     }
 
