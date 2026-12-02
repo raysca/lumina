@@ -298,16 +298,17 @@ impl MosaicLayout {
         let end = self.rows.partition_point(|r| r.y < y.end);
         start..end.max(start)
     }
+
+    /// Total content height across all rows in this layout.
+    pub(crate) fn total_height(&self) -> f32 {
+        self.rows.last().map_or(0.0, |r| r.y + r.height)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Height of the whole layout.
-    fn total_height(layout: &MosaicLayout) -> f32 {
-        layout.rows.last().map_or(0.0, |r| r.y + r.height)
-    }
     use lumina_core::MediaId;
 
     fn cells(aspects: &[f32], day: u32) -> Vec<LayoutCell> {
@@ -497,7 +498,7 @@ mod tests {
             header + 190.0 + SECTION_GAP,
             "the second header sits a section gap below the first day's rows"
         );
-        assert_eq!(total_height(&layout), 2.0 * header + SECTION_GAP + 380.0);
+        assert_eq!(layout.total_height(), 2.0 * header + SECTION_GAP + 380.0);
 
         let flat = MosaicLayout::justify(&cs, 1000.0, 190.0, false);
         assert!(
@@ -589,7 +590,7 @@ mod tests {
             );
         }
         assert_eq!(layout.rows_in(-10.0..0.0), 0..0, "nothing above the top");
-        let all = layout.rows_in(0.0..total_height(&layout));
+        let all = layout.rows_in(0.0..layout.total_height());
         assert_eq!(
             all,
             0..layout.rows.len(),
@@ -643,7 +644,7 @@ mod tests {
 
         let empty = MosaicLayout::justify(&[], 800.0, 190.0, true);
         assert!(empty.rows.is_empty() && empty.tiles.is_empty());
-        assert_eq!(total_height(&empty), 0.0);
+        assert_eq!(empty.total_height(), 0.0);
         assert_eq!(empty.vertical_neighbour(0, true), None);
         assert_eq!(empty.rows_in(0.0..100.0), 0..0);
     }

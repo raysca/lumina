@@ -20,12 +20,11 @@
 
 <nav class="nav" aria-label="Main">
   <div class="wrap">
-    <a class="brand" href="#top"><img src="assets/brand/lumina-icon.svg" alt="" width="28" height="28">Lumina</a>
+    <a class="brand" href="#top"><img src="assets/brand/lumina-icon.svg" alt="" width="26" height="26">Lumina</a>
     <ul>
       <li><a href="#privacy">Privacy</a></li>
       <li><a href="#features">Features</a></li>
-      <li><a href="#web-import">Downloads</a></li>
-      <li><a href="#everything">Everything else</a></li>
+      <li><a href="#web-import">URL Import</a></li>
       <li class="keep"><a href="https://github.com/raysca/lumina">Source</a></li>
       <li class="keep"><a class="btn btn-primary btn-sm" href="#download">Download</a></li>
     </ul>
@@ -34,22 +33,22 @@
 
 <main id="main">
 
-<!-- 01 HERO -->
+<!-- HERO -->
 <header class="hero" id="top">
   <div class="hero-glow" aria-hidden="true"></div>
   <div class="wrap" style="position:relative">
-    <span class="pill reveal">Source-available (MIT) · macOS &amp; Linux · Windows coming</span>
+    <p class="hero-meta">Free and source-available (MIT) for macOS and Linux (Windows planned)</p>
     <h1>
-      <span class="hero-line" style="--d:.1s">Your photos.</span>
-      <span class="hero-line" style="--d:.25s">Your videos.</span>
-      <span class="hero-line accent" style="--d:.4s">Nowhere else.</span>
+      <span class="hero-line" style="--d:.08s">Your photos.</span>
+      <span class="hero-line" style="--d:.22s">Your videos.</span>
+      <span class="hero-line" style="--d:.36s">Nowhere else.</span>
     </h1>
-    <p class="lede reveal" style="--d:.55s">A private, native photo and video library built in Rust. Scroll through thousands of files at 120&nbsp;Hz, with zero telemetry, no account and no cloud lock-in.</p>
-    <div class="cta reveal" style="--d:.65s">
+    <p class="lede">A private, native photo and video library built in Rust. Scroll through thousands of files at 120&nbsp;Hz, with zero telemetry, no account and no cloud lock-in.</p>
+    <div class="cta">
       <a class="btn btn-primary" href="#download" id="hero-download">Download Lumina</a>
-      <a class="btn btn-ghost" href="#features">See what it does</a>
+      <a class="btn btn-ghost" href="https://github.com/raysca/lumina">Inspect source</a>
     </div>
-    <p class="fine reveal" style="--d:.7s">Free and source-available under the MIT licence. Nothing to sign up for.</p>
+    <p class="fine">Nothing to sign up for. Runs offline on your own folders.</p>
 
     <figure class="hero-shot">
       <img class="shot" src="assets/screenshots/hero.webp" width="2880" height="1800" alt="The Lumina library window: a mosaic of photos sorted by rating, with the inspector open on a five-star photo of the Château Frontenac at dusk" decoding="async">
@@ -59,27 +58,16 @@
 
 <div class="wrap">
 
-  <!-- 02 STATS -->
-  <section class="stats reveal" aria-label="At a glance">
-    <div><strong data-count="120" data-suffix=" Hz">120 Hz</strong><span>Smooth scrolling across thousands of files</span></div>
-    <div><strong>0</strong><span>Telemetry, analytics or background calls</span></div>
-    <div><strong>XMP</strong><span>Originals untouched. Zero catalogue lock-in</span></div>
-    <div><strong>MIT</strong><span>Source-available. Free forever, no account</span></div>
-  </section>
-
-  <!-- 03 PRIVACY -->
-  <section class="chapter center" id="privacy">
-    <div class="kicker reveal">Private by design</div>
-    <h2 class="reveal">Turn off your Wi-Fi.<br>Lumina won't notice.</h2>
-    <p class="sub reveal">Search, maps and places all work offline. The world map ships inside the app and the geocoder is built in, so no server ever learns where your photos were taken — and zero telemetry ever leaves your machine.</p>
-    <!-- Places map: drawn from the same Natural Earth outline the app bundles. -->
-    <figure class="map card" aria-label="Offline map with clusters of photos in Greece, Mongolia, Korea, Japan, Québec and more">
+  <!-- PRIVACY -->
+  <section class="chapter" id="privacy">
+    <h2>Turn off your Wi-Fi.<br>Lumina won't notice.</h2>
+    <p class="sub">Search, maps and places all work offline. The world map ships inside the app and the place-name lookup is built in, so no server ever learns where your photos were taken, and zero telemetry ever leaves your machine.</p>
+    <figure class="map card" aria-label="Offline map with clusters of photos across North America, Europe and Asia">
       <img src="assets/world.svg" alt="" style="position:absolute;inset:0;width:100%;height:100%">
       <span class="offline">Offline</span>
       <span class="pin" style="left:56.7%;top:30.7%;--d:.1s">20</span>
       <span class="pin" style="left:77.8%;top:23.6%;--d:.2s">10</span>
-      <span class="pin" style="left:85.8%;top:31.6%;--d:.3s">7</span>
-      <span class="pin" style="left:87.7%;top:32.1%;--d:.35s">4</span>
+      <span class="pin" style="left:86.2%;top:31.8%;--d:.3s">11</span>
       <span class="pin" style="left:30.3%;top:23.7%;--d:.4s">6</span>
       <span class="pin" style="left:48.9%;top:30.7%;--d:.5s">5</span>
       <span class="pin" style="left:53.3%;top:15.4%;--d:.55s">4</span>
@@ -89,154 +77,150 @@
       <span class="pin" style="left:38.0%;top:73.6%;--d:.75s">1</span>
       <span class="pin" style="left:81.7%;top:41.2%;--d:.8s">1</span>
     </figure>
-    <ul class="ticks reveal" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));text-align:left;max-width:900px;margin:40px auto 0">
+    <ul class="ticks ticks-row">
       <li>No account, cloud library or sync</li>
       <li>No analytics, telemetry or crash uploads</li>
       <li>Inspectable, source-available Rust code</li>
     </ul>
   </section>
 
-  <!-- 04 SPEED -->
-  <section class="chapter center" id="features">
-    <div class="kicker reveal">Fast and native</div>
-    <h2 class="reveal">Thousands of photos and videos.<br>120&nbsp;Hz, zero dropped frames.</h2>
-    <p class="sub reveal">Built in Rust on GPUI — the GPU-accelerated engine behind the Zed editor, with no Electron bloat. Decoding and SQLite search run in a headless core, so scrolling through thousands of items never waits on your disk.</p>
-    <!-- VIDEO SLOT: 10 s silent loop of the grid scrolling. Until then this animated grid stands in. -->
-    <div class="speed reveal" aria-hidden="true">
-      <div class="track"><div style="background:linear-gradient(135deg,#1a1f2b,#4f6fa8)"></div><div style="background:linear-gradient(135deg,#1c2626,#4f9a94)"></div><div style="background:linear-gradient(135deg,#2b2416,#d9b46e)"></div><div style="background:linear-gradient(160deg,#2b2416,#d9b46e)"></div><div style="background:linear-gradient(30deg,#262420,#a39a86)"></div><div style="background:linear-gradient(200deg,#2e1f1a,#b8644a)"></div><div style="background:linear-gradient(30deg,#262420,#a39a86)"></div><div style="background:linear-gradient(200deg,#262420,#a39a86)"></div><div style="background:linear-gradient(160deg,#33261a,#e9a23b)"></div><div style="background:linear-gradient(160deg,#2a1f2e,#9a6a8f)"></div><div style="background:linear-gradient(30deg,#1d2b33,#5d8aa3)"></div><div style="background:linear-gradient(30deg,#33261a,#e9a23b)"></div><div style="background:linear-gradient(200deg,#262420,#a39a86)"></div><div style="background:linear-gradient(200deg,#262420,#a39a86)"></div><div style="background:linear-gradient(135deg,#2b2416,#d9b46e)"></div><div style="background:linear-gradient(30deg,#1d2b33,#5d8aa3)"></div><div style="background:linear-gradient(160deg,#2e1f1a,#b8644a)"></div><div style="background:linear-gradient(160deg,#1a1f2b,#4f6fa8)"></div><div style="background:linear-gradient(225deg,#262420,#a39a86)"></div><div style="background:linear-gradient(135deg,#3b2a1a,#c7843a)"></div><div style="background:linear-gradient(30deg,#1c2626,#4f9a94)"></div><div style="background:linear-gradient(200deg,#1a1f2b,#4f6fa8)"></div><div style="background:linear-gradient(30deg,#1a1f2b,#4f6fa8)"></div><div style="background:linear-gradient(30deg,#262420,#a39a86)"></div><div style="background:linear-gradient(135deg,#262420,#a39a86)"></div><div style="background:linear-gradient(200deg,#1d2b33,#5d8aa3)"></div><div style="background:linear-gradient(135deg,#262420,#a39a86)"></div><div style="background:linear-gradient(200deg,#3b2a1a,#c7843a)"></div><div style="background:linear-gradient(225deg,#2b2416,#d9b46e)"></div><div style="background:linear-gradient(225deg,#33261a,#e9a23b)"></div><div style="background:linear-gradient(135deg,#1a1f2b,#4f6fa8)"></div><div style="background:linear-gradient(200deg,#262420,#a39a86)"></div><div style="background:linear-gradient(135deg,#1a1f2b,#4f6fa8)"></div><div style="background:linear-gradient(135deg,#1c2626,#4f9a94)"></div><div style="background:linear-gradient(135deg,#2b2416,#d9b46e)"></div><div style="background:linear-gradient(160deg,#2b2416,#d9b46e)"></div><div style="background:linear-gradient(30deg,#262420,#a39a86)"></div><div style="background:linear-gradient(200deg,#2e1f1a,#b8644a)"></div><div style="background:linear-gradient(30deg,#262420,#a39a86)"></div><div style="background:linear-gradient(200deg,#262420,#a39a86)"></div><div style="background:linear-gradient(160deg,#33261a,#e9a23b)"></div><div style="background:linear-gradient(160deg,#2a1f2e,#9a6a8f)"></div><div style="background:linear-gradient(30deg,#1d2b33,#5d8aa3)"></div><div style="background:linear-gradient(30deg,#33261a,#e9a23b)"></div><div style="background:linear-gradient(200deg,#262420,#a39a86)"></div><div style="background:linear-gradient(200deg,#262420,#a39a86)"></div><div style="background:linear-gradient(135deg,#2b2416,#d9b46e)"></div><div style="background:linear-gradient(30deg,#1d2b33,#5d8aa3)"></div><div style="background:linear-gradient(160deg,#2e1f1a,#b8644a)"></div><div style="background:linear-gradient(160deg,#1a1f2b,#4f6fa8)"></div><div style="background:linear-gradient(225deg,#262420,#a39a86)"></div><div style="background:linear-gradient(135deg,#3b2a1a,#c7843a)"></div><div style="background:linear-gradient(30deg,#1c2626,#4f9a94)"></div><div style="background:linear-gradient(200deg,#1a1f2b,#4f6fa8)"></div><div style="background:linear-gradient(30deg,#1a1f2b,#4f6fa8)"></div><div style="background:linear-gradient(30deg,#262420,#a39a86)"></div><div style="background:linear-gradient(135deg,#262420,#a39a86)"></div><div style="background:linear-gradient(200deg,#1d2b33,#5d8aa3)"></div><div style="background:linear-gradient(135deg,#262420,#a39a86)"></div><div style="background:linear-gradient(200deg,#3b2a1a,#c7843a)"></div><div style="background:linear-gradient(225deg,#2b2416,#d9b46e)"></div><div style="background:linear-gradient(225deg,#33261a,#e9a23b)"></div><div style="background:linear-gradient(135deg,#1a1f2b,#4f6fa8)"></div><div style="background:linear-gradient(200deg,#262420,#a39a86)"></div></div>
-      <span class="fps">120 Hz</span>
-    </div>
+  <!-- SPEED & SCALE -->
+  <section class="chapter" id="features">
+    <h2>120&nbsp;Hz scrolling across thousands of files</h2>
+    <p class="sub">Built in Rust on GPUI (the GPU-accelerated engine behind the Zed editor, with no web-wrapper bloat). Decoding and local database search run in the background, so browsing thousands of photos and videos never waits on your disk.</p>
+    <figure class="frame wide">
+      <img class="shot" src="assets/screenshots/grid.webp" width="2880" height="1800" alt="Browsing the Lumina library grid by month, with a timeline scrubber on the right" loading="lazy" decoding="async">
+    </figure>
   </section>
 
-  <!-- 05 DATA OWNERSHIP -->
-  <section class="chapter center">
-    <div class="kicker reveal">No lock-in</div>
-    <h2 class="reveal">Your folders stay yours.<br>Leave anytime with everything.</h2>
-    <p class="sub reveal">Lumina indexes your existing folders in place and never modifies your original files. Ratings, colour labels, keywords, captions and IPTC rights are saved in standard, Adobe-compatible XMP sidecars right next to your media.</p>
-    <ul class="ticks reveal" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));text-align:left;max-width:900px;margin:40px auto 0">
+  <!-- DATA OWNERSHIP -->
+  <section class="chapter">
+    <h2>Standard XMP sidecars, zero catalogue lock-in</h2>
+    <p class="sub">Lumina indexes your existing folders in place and never modifies your original files. Ratings, colour labels, keywords, captions and copyright info are saved in standard XMP metadata files right next to your media.</p>
+    <ul class="ticks ticks-row">
       <li>Originals never touched or locked in</li>
-      <li>Standard XMP sidecars for Lightroom &amp; darktable</li>
-      <li>Open any shot in your editor with ⌘E</li>
+      <li>Compatible with Lightroom and darktable</li>
+      <li>Open any shot in your editor with <code data-linux-key="Ctrl+E">⌘E</code></li>
     </ul>
   </section>
 
-  <!-- 06 SEARCH -->
+  <!-- SEARCH -->
   <section class="chapter">
     <div class="split">
       <div>
-        <div class="kicker reveal">Search</div>
-        <h2 class="reveal">Find it the way you remember it.</h2>
-        <p class="sub reveal">Type what you recall — <code>camera:Sony iso:&gt;800 city:Kyoto rating:&gt;=4 is:pick</code> — or combine places, lenses, tags and captions. It's instant, and it all runs locally on your machine.</p>
-        <p class="count reveal"><a href="https://github.com/raysca/lumina/blob/main/docs/search.md">See every search filter</a></p>
+        <h2>Find any shot in milliseconds</h2>
+        <p class="sub">Type what you recall, such as <code>camera:Sony iso:&gt;800 city:Kyoto rating:&gt;=4 is:pick</code>, or combine places, lenses, tags and captions. It all runs locally on your machine.</p>
+        <p class="count"><a href="https://github.com/raysca/lumina/blob/main/docs/search.md">See every search filter</a></p>
       </div>
-      <figure class="frame reveal"><img class="shot" src="assets/screenshots/search.webp" width="2400" height="1800" alt="Searching for tag places/europe with a rating of 4 or more: two filter chips and 21 matching photos" loading="lazy" decoding="async"></figure>
+      <figure class="frame"><img class="shot" src="assets/screenshots/search.webp" width="2400" height="1800" alt="Searching for tag places/europe with a rating of 4 or more: two filter chips and 21 matching photos" loading="lazy" decoding="async"></figure>
     </div>
   </section>
 
-  <!-- 07 SMART ALBUMS -->
+  <!-- SMART ALBUMS -->
   <section class="chapter">
     <div class="split rev">
       <div>
-        <div class="kicker reveal">Smart albums</div>
-        <h2 class="reveal">Albums that fill themselves.</h2>
-        <p class="sub reveal">Match on camera, lens, date, rating, flag, place or keyword hierarchy, with a live count and preview as you build. Twelve come built in, and you can add as many of your own as you like.</p>
+        <h2>Smart albums that fill themselves</h2>
+        <p class="sub">Match on camera, lens, date, rating, flag, place or nested keyword tags, with a live count and preview as you build. Twelve come built in, and you can add as many of your own as you like.</p>
       </div>
-      <figure class="frame reveal"><img class="shot" src="assets/screenshots/smart-album.webp" width="1810" height="1100" alt="The smart album editor: rating at least 4 stars and keywords contain europe, with a live preview and 21 items matching" loading="lazy" decoding="async"></figure>
+      <figure class="frame"><img class="shot" src="assets/screenshots/smart-album.webp" width="1810" height="1100" alt="The smart album editor: rating at least 4 stars and keywords contain europe, with a live preview and 21 items matching" loading="lazy" decoding="async"></figure>
     </div>
   </section>
 
-  <!-- 08 VIDEO -->
+  <!-- VIDEO -->
   <section class="chapter">
-    <div class="kicker reveal">Video</div>
-    <h2 class="reveal">Video, right beside your photos.</h2>
-    <p class="sub reveal">Your videos live in the same timeline, albums and searches as your photos, with native playback, timestamped bookmarks and Picture-in-Picture.</p>
+    <h2>Video playback, bookmarks and Picture-in-Picture</h2>
+    <p class="sub">Your videos live in the same timeline, albums and searches as your photos, with native system playback.</p>
     <div class="bento">
-      <div class="card big reveal">
+      <div class="card big">
         <h3>A real player, built in</h3>
-        <p>Scrub with real-frame previews, step frame by frame, jump between chapters, set a loop range and switch audio tracks — all on native AVFoundation or GStreamer playback.</p>
+        <p>Scrub with real-frame previews, step frame by frame, jump between chapters, set a loop range and switch audio tracks without leaving your library.</p>
         <figure class="frame"><img class="shot" src="assets/screenshots/video.webp" width="2880" height="1800" alt="The built-in video player with a scrub bar, playback speed, volume, loop and full-screen controls" loading="lazy" decoding="async"></figure>
       </div>
-      <div class="card reveal" style="--d:.1s">
+      <div class="card">
         <h3>Video bookmarks</h3>
         <p>Press <kbd style="min-width:28px;height:26px;padding:0 6px;font-size:12px;border-radius:6px;border-bottom-width:2px">B</kbd> to save moments in long clips, name them, and jump straight to any mark with <code>[</code> and <code>]</code> from the player or inspector.</p>
       </div>
-      <div class="card reveal" style="--d:.15s">
+      <div class="card">
         <h3>Picture in Picture</h3>
-        <p>Pop a video out with <code>⌥P</code> and keep watching while you browse, cull or inspect photos in the rest of your library.</p>
+        <p>Pop a video out with <code data-linux-key="Alt+P">⌥P</code> and keep watching while you browse, cull or inspect photos across the rest of your library.</p>
       </div>
-      <div class="card reveal" style="--d:.2s">
+      <div class="card">
         <h3>Playback speed</h3>
-        <p>Adjust from quarter speed to four times — remembered automatically between launches.</p>
-        <div class="speeds" aria-label="Speeds: 0.25, 0.5, 1, 1.5, 2 and 4 times">
+        <p>Adjust from quarter speed to four times, remembered automatically between launches.</p>
+        <div class="speeds" aria-label="Supported playback speeds: 0.25x, 0.5x, 1x, 1.5x, 2x and 4x">
           <span>0.25×</span><span>0.5×</span><span>1×</span><span class="on">1.5×</span><span>2×</span><span>4×</span>
         </div>
       </div>
     </div>
   </section>
 
-  <!-- 09 INTEGRATED INTERNET DOWNLOAD -->
+  <!-- INTEGRATED INTERNET DOWNLOAD -->
   <section class="chapter" id="web-import">
     <div class="split">
       <div>
-        <div class="kicker reveal">Integrated downloads</div>
-        <h2 class="reveal">YouTube and HLS streams,<br>saved straight to your library.</h2>
-        <p class="sub reveal">Paste a link from YouTube, another video site or an HLS stream (<code>.m3u8</code>) and Lumina fetches it directly into your local archive — with a built-in download queue, pause and resume, and duplicate checks. Nothing runs unless you ask.</p>
-        <p class="count reveal"><a href="https://github.com/raysca/lumina/blob/main/docs/network-import.md">How URL import works</a></p>
+        <h2>Save YouTube and HLS streams to your archive</h2>
+        <p class="sub">Paste a link from YouTube, another video site or an adaptive web stream (HLS / <code>.m3u8</code>) and Lumina fetches it directly into your local library. Nothing runs unless you ask.</p>
+        <p class="count"><a href="https://github.com/raysca/lumina/blob/main/docs/network-import.md">How URL import works</a></p>
       </div>
-      <div class="card reveal" style="padding:28px;display:flex;flex-direction:column;gap:16px">
-        <h3>Built-in download queue</h3>
-        <p style="margin:0;color:var(--text-2);font-size:15px">Only the URL you paste is contacted — no background network activity, no browser extensions and no extra tools to manage.</p>
-        <div class="link-in" aria-hidden="true">https://youtube.com/watch?v=… <b>Import</b></div>
-        <div class="queue" aria-hidden="true">
-          <div style="--p:72%"><span>Harbour timelapse (YouTube)</span><span>72%</span></div>
-          <div style="--p:38%"><span>Field stream (HLS · 1080p)</span><span>38%</span></div>
-        </div>
-      </div>
+      <ul class="ticks" style="margin-top:0">
+        <li>Built-in download queue with pause, resume and live progress</li>
+        <li>Automatic duplicate checks before saving to your library</li>
+        <li>Only the URL you paste is contacted: no background network calls or browser extensions</li>
+        <li>Saved videos appear alongside your local clips with full search, tags and bookmarks</li>
+      </ul>
     </div>
   </section>
 
-  <!-- 10 CULLING -->
-  <section class="chapter center">
-    <div class="kicker reveal">Culling</div>
-    <h2 class="reveal">Cull a shoot without<br>touching the mouse.</h2>
-    <p class="sub reveal">Pick, reject and rate as fast as you can press a key. Compare up to nine shots with one shared zoom, review bursts as stacks, then clear the rejects in one go. Almost everything can be undone.</p>
-    <figure class="keys reveal">
-      <kbd>P</kbd><kbd>X</kbd><kbd>0–5</kbd><kbd>C</kbd><kbd>⌘K</kbd><kbd>⌘Z</kbd>
-      <figcaption>Pick · Reject · Rate · Compare · Command palette · Undo</figcaption>
+  <!-- CULLING -->
+  <section class="chapter">
+    <h2>Cull a shoot without touching the mouse</h2>
+    <p class="sub">Pick, reject and rate as fast as you can press a key. Compare up to nine shots with one shared zoom, review bursts as stacks, then clear the rejects in one go. Almost everything can be undone.</p>
+    <figure class="keys">
+      <kbd>P</kbd><kbd>X</kbd><kbd>0–5</kbd><kbd>C</kbd><kbd data-linux-key="Ctrl+K">⌘K</kbd><kbd data-linux-key="Ctrl+Z">⌘Z</kbd>
+      <figcaption>Pick, Reject, Rate, Compare, Command palette, Undo</figcaption>
     </figure>
-    <figure class="frame wide reveal"><img class="shot" src="assets/screenshots/compare.webp" width="2880" height="1380" alt="Comparing two shots of camels in the Gobi Desert side by side: one marked Pick with five stars, the other Reject" loading="lazy" decoding="async"></figure>
+    <figure class="frame wide"><img class="shot" src="assets/screenshots/compare.webp" width="2880" height="1380" alt="Comparing two shots of camels in the Gobi Desert side by side: one marked Pick with five stars, the other Reject" loading="lazy" decoding="async"></figure>
   </section>
 
-  <!-- 11 WORD CLOUD -->
-  <section class="chapter center" id="everything">
-    <div class="kicker reveal">And so much more</div>
-    <h2 class="reveal">All of this, too.</h2>
-    <div class="cloud">
-      <div class="cluster"><p>ORGANISE</p><ul><li class="w-m" style="--d:0.00s">Albums</li><li class="w-s" style="--d:0.06s">Colour labels</li><li class="w-xl" style="--d:0.12s">Smart albums</li><li class="w-m" style="--d:0.18s">Favourites</li><li class="w-s" style="--d:0.24s">Years · Months · Days</li><li class="w-l" style="--d:0.30s">Mosaic</li><li class="w-l" style="--d:0.36s">Keywords</li></ul></div>
-      <div class="cluster"><p>CULLING</p><ul><li class="w-s" style="--d:0.00s">RAW + JPEG pairs</li><li class="w-xl" style="--d:0.06s">Pick &amp; reject</li><li class="w-s" style="--d:0.12s">Bursts</li><li class="w-m" style="--d:0.18s">Similar shots</li><li class="w-l" style="--d:0.24s">Compare 2–9</li><li class="w-m" style="--d:0.30s">Star ratings</li></ul></div>
-      <div class="cluster"><p>VIDEO</p><ul><li class="w-xl" style="--d:0.00s">YouTube &amp; HLS import</li><li class="w-l" style="--d:0.06s">Bookmarks</li><li class="w-s" style="--d:0.12s">Frame stepping</li><li class="w-m" style="--d:0.18s">Chapters</li><li class="w-s" style="--d:0.24s">Loop ranges</li><li class="w-m" style="--d:0.30s">Picture in Picture</li><li class="w-l" style="--d:0.36s">Playback speed</li></ul></div>
-      <div class="cluster"><p>PRIVACY</p><ul><li class="w-s" style="--d:0.00s">Offline geocoder</li><li class="w-l" style="--d:0.06s">Zero telemetry</li><li class="w-s" style="--d:0.12s">Signed updates</li><li class="w-xl" style="--d:0.18s">Offline map</li><li class="w-m" style="--d:0.24s">No cloud</li><li class="w-l" style="--d:0.30s">No account</li></ul></div>
-      <div class="cluster"><p>METADATA</p><ul><li class="w-m" style="--d:0.00s">IPTC rights</li><li class="w-l" style="--d:0.06s">Lightroom-compatible</li><li class="w-xl" style="--d:0.12s">XMP sidecars</li><li class="w-m" style="--d:0.18s">Captions</li><li class="w-s" style="--d:0.24s">Originals untouched</li><li class="w-s" style="--d:0.30s">Templates</li></ul></div>
-      <div class="cluster"><p>EVERYDAY</p><ul><li class="w-s" style="--d:0.00s">Export without GPS</li><li class="w-m" style="--d:0.06s">Import by date</li><li class="w-l" style="--d:0.12s">Undo everything</li><li class="w-l" style="--d:0.18s">Quick edits &amp; crop</li><li class="w-xl" style="--d:0.24s">⌘K palette</li><li class="w-m" style="--d:0.30s">Missing-file recovery</li><li class="w-s" style="--d:0.36s">Slideshow</li></ul></div>
+  <!-- EXTRA CAPABILITIES -->
+  <section class="chapter" id="everything">
+    <h2>And the everyday essentials</h2>
+    <div class="extras-grid">
+      <div class="extra-item">
+        <h3>Non-destructive edits</h3>
+        <p>Rotate, crop and adjust exposure in the viewer without ever altering your original file.</p>
+      </div>
+      <div class="extra-item">
+        <h3>Privacy-safe exports</h3>
+        <p>Export JPEGs with your edits applied and all GPS and EXIF metadata stripped.</p>
+      </div>
+      <div class="extra-item">
+        <h3>Metadata templates</h3>
+        <p>Stamp copyright, creator and contact details across a whole shoot in one step.</p>
+      </div>
+      <div class="extra-item">
+        <h3>Missing-file recovery</h3>
+        <p>Moved files reconnect automatically inside your library while keeping all tags and ratings.</p>
+      </div>
     </div>
-    <p class="count reveal" style="margin-top:48px"><a href="https://github.com/raysca/lumina/blob/main/docs/features.md">Read the full feature reference</a></p>
+    <p class="count" style="margin-top:28px"><a href="https://github.com/raysca/lumina/blob/main/docs/features.md">Read the full feature reference</a></p>
   </section>
 
-  <!-- 12 DOWNLOAD -->
-  <section class="download reveal" id="download">
-    <div class="kicker">Download</div>
-    <h2>Take your library back.</h2>
-    <p class="sub" style="margin-left:auto;margin-right:auto">Free, source-available, forever. Nothing to sign up for.</p>
+  <!-- DOWNLOAD -->
+  <section class="download" id="download">
+    <h2>Download Lumina</h2>
+    <p class="sub">Current release: <code>v0.2.0</code>. Free, source-available, nothing to sign up for. Verify downloads with <code>SHA256SUMS.txt</code> on the release page.</p>
     <div class="platforms">
       <div class="platform" data-os="mac">
         <h3>macOS</h3>
-        <p>macOS 12 or newer. Apple silicon and Intel. Signed and notarised.</p>
+        <p>macOS 12 or newer (Apple silicon and Intel). Signed and notarised <code>.dmg</code>.</p>
         <a class="btn btn-primary btn-sm" href="https://github.com/raysca/lumina/releases/latest">Download .dmg</a>
       </div>
       <div class="platform" data-os="linux">
         <h3>Linux</h3>
-        <p>x86_64, Ubuntu 24.04 or newer. Flatpak or .deb.</p>
-        <a class="btn btn-primary btn-sm" href="https://github.com/raysca/lumina/releases/latest">Download</a>
+        <p>x86_64, Ubuntu 24.04 or newer (<code>.deb</code> or Flatpak). HEIC and RAW previews are macOS-only for now.</p>
+        <a class="btn btn-primary btn-sm" href="https://github.com/raysca/lumina/releases/latest">Download .deb / Flatpak</a>
       </div>
       <div class="platform" data-os="windows">
         <h3>Windows</h3>
@@ -253,15 +237,14 @@ cargo run -p lumina-ui-gpui</pre>
   </section>
 
   <!-- FAQ -->
-  <section class="chapter center" id="faq">
-    <div class="kicker reveal">Questions</div>
-    <h2 class="reveal">Frequently asked</h2>
+  <section class="chapter" id="faq">
+    <h2>Frequently asked questions</h2>
     <div class="faq">
       <details><summary>Is Lumina really free and source-available?</summary><p>Yes. Lumina is open source under the MIT licence, so you can inspect every line of code or build it yourself. There is no paid tier, no account and no storage plan to upsell.</p></details>
       <details><summary>Does Lumina send any telemetry or upload anything?</summary><p>Never. There is zero analytics, telemetry or crash reporting. Lumina only goes online when you explicitly choose Check for Updates (or turn on daily checks, which are off by default) or paste a link into Import Video from URL.</p></details>
       <details><summary>Will it change or move my files?</summary><p>No. Lumina never modifies your originals. Edits are stored in its catalogue and applied on screen, and metadata is written to XMP sidecars next to your files. Importing copies files into dated folders; opening a folder indexes it in place.</p></details>
       <details><summary>Which photo and video formats does it support?</summary><p>JPEG, PNG, WebP, HEIC, TIFF and common camera RAW files, plus MP4, MOV, M4V, AVI and MKV video. Linux does not preview HEIC or RAW yet. <a href="https://github.com/raysca/lumina/blob/main/docs/features.md#supported-formats">Format details</a></p></details>
-      <details><summary>Can I use it with Lightroom or my favourite editor?</summary><p>Yes. Lumina reads and writes Adobe-compatible XMP sidecars, and Edit in… (⌘E) opens any photo in the editor you choose. Lumina is a library and culling tool, not a RAW developer.</p></details>
+      <details><summary>Can I use it with Lightroom or my favourite editor?</summary><p>Yes. Lumina reads and writes Adobe-compatible XMP sidecars, and Edit in… (<code data-linux-key="Ctrl+E">⌘E</code>) opens any photo in the editor you choose. Lumina is a library and culling tool, not a RAW developer.</p></details>
       <details><summary>What about Windows?</summary><p>Windows is planned. Watch the repository's releases on GitHub to hear when it lands.</p></details>
     </div>
   </section>

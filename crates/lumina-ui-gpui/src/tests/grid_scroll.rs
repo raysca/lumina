@@ -463,3 +463,322 @@ fn rail_lens_never_covers_a_year_label() {
     render_ui(vcx);
     assert_lens_clears_labels(vcx, "the older row");
 }
+
+#[core::prelude::v1::test]
+fn grid_scrollbar_shows_across_scrollable_grid_views() {
+    let (_dir, engine) = seed_rail_library("grid_scrollbar_visibility");
+    let (album, _) = super::albums::album_with_members(&engine, "Tiny", 2);
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = rail_app(&mut cx, engine);
+
+    let rail = bounds(vcx, "timeline-rail");
+    let grid = bounds(vcx, "media-grid");
+    let scrollbar = vcx
+        .debug_bounds("grid-scrollbar")
+        .expect("scrollable All Media grid must show grid-scrollbar alongside timeline-rail");
+    assert!(
+        scrollbar.origin.x >= grid.origin.x
+            && (scrollbar.right() - grid.right()).abs() < gpui::px(0.5)
+            && scrollbar.right() <= rail.origin.x + gpui::px(0.5)
+            && scrollbar.size.height > gpui::px(0.0),
+        "grid-scrollbar must sit along media-grid's right edge, left of timeline-rail: {scrollbar:?} vs {grid:?} / {rail:?}"
+    );
+
+    // Non-date sort hides the rail and keeps the scrollbar visible.
+    view.update(vcx, |app, cx| {
+        app.set_sort_field(lumina_core::SortField::FileName, cx);
+    });
+    render_ui(vcx);
+    render_ui(vcx);
+    assert!(
+        vcx.debug_bounds("timeline-rail").is_none(),
+        "name sort hides the timeline rail"
+    );
+    let scrollbar = vcx
+        .debug_bounds("grid-scrollbar")
+        .expect("scrollable view without timeline rail must draw grid-scrollbar");
+    let grid = bounds(vcx, "media-grid");
+    assert!(
+        scrollbar.origin.x >= grid.origin.x
+            && (scrollbar.right() - grid.right()).abs() < gpui::px(0.5)
+            && scrollbar.size.height > gpui::px(0.0),
+        "grid-scrollbar must sit along the right edge of media-grid: {scrollbar:?} vs {grid:?}"
+    );
+
+    // A tiny album fits in one row so no scrollbar is needed.
+    view.update(vcx, |app, cx| {
+        app.select_album(crate::views::sidebar::AlbumSelection::Album(album.id), cx);
+    });
+    render_ui(vcx);
+    render_ui(vcx);
+    assert!(vcx.debug_bounds("timeline-rail").is_none());
+    assert!(
+        vcx.debug_bounds("grid-scrollbar").is_none(),
+        "non-scrollable album must not expose grid-scrollbar"
+    );
+}
+
+#[core::prelude::v1::test]
+fn grid_scrollbar_click_and_drag_scroll_without_marquee() {
+    use std::collections::BTreeSet;
+
+    let (_dir, engine) = seed_library("grid_scrollbar_drag", 200);
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, engine);
+    view.update(vcx, |app, cx| {
+        app.grid_columns = 4;
+        app.set_sort_field(lumina_core::SortField::FileName, cx);
+    });
+    render_ui(vcx);
+    render_ui(vcx);
+
+    let items = view.read_with(vcx, |app, _| app.get_active_slice(0..4));
+    let bar = bounds(vcx, "grid-scrollbar");
+    assert_eq!(view.read_with(vcx, |app, _| app.grid_top_row()), 0);
+
+    // Rightmost card in row 0 stays clickable beside the 16px scrollbar strip.
+    let rightmost_card = leak(format!("media-card-{}", items[3].id.0));
+    click(vcx, rightmost_card);
+    view.update(vcx, |app, _| {
+        assert_eq!(
+            app.selected_indices,
+            BTreeSet::from([3usize]),
+            "scrollbar must not block clicks on the rightmost card column"
+        );
+    });
+
+    // Clear selection, then sweep a marquee from card 0 and release over the scrollbar.
+    view.update(vcx, |app, cx| app.clear_selection(cx));
+    render_ui(vcx);
+    let drag_card = bounds(vcx, leak(format!("media-card-{}", items[0].id.0))).center();
+    let bar_release = gpui::point(bar.center().x, drag_card.y + gpui::px(20.0));
+    vcx.simulate_mouse_down(
+        drag_card,
+        gpui::MouseButton::Left,
+        gpui::Modifiers::default(),
+    );
+    render_ui(vcx);
+    vcx.simulate_mouse_move(
+        bar_release,
+        Some(gpui::MouseButton::Left),
+        gpui::Modifiers::default(),
+    );
+    render_ui(vcx);
+    vcx.simulate_mouse_up(
+        bar_release,
+        gpui::MouseButton::Left,
+        gpui::Modifiers::default(),
+    );
+    render_ui(vcx);
+    view.update(vcx, |app, _| {
+        assert!(
+            !app.selected_indices.is_empty(),
+            "marquee drag starting on the grid must keep working even when ending over the scrollbar"
+        );
+        app.selected_indices.clear();
+        app.selected_index = None;
+    });
+    render_ui(vcx);
+
+    // Click near the bottom of the scrollbar track to jump down near the end (50 total rows).
+    let track_bottom = gpui::point(bar.center().x, bar.bottom() - gpui::px(12.0));
+    vcx.simulate_click(track_bottom, gpui::Modifiers::default());
+    render_ui(vcx);
+    render_ui(vcx);
+
+    let after_click = view.update(vcx, |app, _| {
+        assert!(
+            !app.grid_drag.active,
+            "clicking scrollbar must not start grid drag"
+        );
+        assert!(
+            app.selected_indices.is_empty(),
+            "clicking scrollbar must not alter grid selection"
+        );
+        app.grid_top_row()
+    });
+    assert!(
+        after_click > 20,
+        "clicking near bottom of scrollbar must jump deep into the 50-row grid (got row {after_click})"
+    );
+
+    // Drag from near the bottom of the scrollbar back up to the top.
+    let drag_start = gpui::point(bar.center().x, track_bottom.y);
+    let drag_end = gpui::point(bar.center().x, bar.top() + gpui::px(4.0));
+    vcx.simulate_mouse_move(drag_start, None, gpui::Modifiers::default());
+    vcx.simulate_mouse_down(
+        drag_start,
+        gpui::MouseButton::Left,
+        gpui::Modifiers::default(),
+    );
+    render_ui(vcx);
+    vcx.simulate_mouse_move(
+        drag_end,
+        Some(gpui::MouseButton::Left),
+        gpui::Modifiers::default(),
+    );
+    render_ui(vcx);
+    vcx.simulate_mouse_up(
+        drag_end,
+        gpui::MouseButton::Left,
+        gpui::Modifiers::default(),
+    );
+    render_ui(vcx);
+    render_ui(vcx);
+
+    let after_drag = view.update(vcx, |app, _| {
+        assert!(
+            !app.grid_drag.active,
+            "dragging scrollbar must not activate marquee"
+        );
+        app.grid_top_row()
+    });
+    assert_eq!(
+        after_drag, 0,
+        "dragging scrollbar thumb all the way to the top must return to row 0 (got {after_drag})"
+    );
+}
+
+#[core::prelude::v1::test]
+fn mosaic_scrollbar_shows_across_mosaic_views_and_scrolls() {
+    let (_dir, engine) = seed_library("mosaic_scrollbar", 120);
+    let (album, _) = super::albums::album_with_members(&engine, "TinyMosaic", 2);
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, engine);
+
+    click(vcx, "view-mode-mosaic");
+    render_ui(vcx);
+    render_ui(vcx);
+    assert!(vcx.debug_bounds("timeline-rail").is_some());
+    let bar = bounds(vcx, "grid-scrollbar");
+    let rail = bounds(vcx, "timeline-rail");
+    assert!(
+        (bar.right() - rail.origin.x).abs() < gpui::px(0.5),
+        "mosaic scrollbar sits flush left of timeline rail: {bar:?} vs {rail:?}"
+    );
+
+    // Name sort hides the rail on a 120-item Mosaic library taller than the 900px overdraw.
+    view.update(vcx, |app, cx| {
+        app.set_sort_field(lumina_core::SortField::FileName, cx);
+    });
+    render_ui(vcx);
+    render_ui(vcx);
+
+    assert!(vcx.debug_bounds("timeline-rail").is_none());
+    let bar = bounds(vcx, "grid-scrollbar");
+    let total_rows = view.read_with(vcx, |app, _| app.mosaic_layout().unwrap().rows.len());
+    assert_eq!(view.read_with(vcx, |app, _| app.mosaic_top_row()), 0);
+
+    // Clicking near the bottom must reach near the true bottom of MosaicLayout,
+    // not stop at ListState's ~900px unmeasured overdraw cap.
+    let track_bottom = gpui::point(bar.center().x, bar.bottom() - gpui::px(10.0));
+    vcx.simulate_click(track_bottom, gpui::Modifiers::default());
+    render_ui(vcx);
+    render_ui(vcx);
+
+    let after_click = view.read_with(vcx, |app, _| app.mosaic_top_row());
+    assert!(
+        after_click >= total_rows.saturating_sub(10),
+        "clicking near bottom of mosaic scrollbar must reach near the end of {total_rows} rows (got {after_click})"
+    );
+
+    // Dragging the thumb all the way to the top returns to row 0.
+    let drag_start = gpui::point(bar.center().x, bar.bottom() - gpui::px(12.0));
+    let drag_end = gpui::point(bar.center().x, bar.top() + gpui::px(4.0));
+    vcx.simulate_mouse_move(drag_start, None, gpui::Modifiers::default());
+    vcx.simulate_mouse_down(
+        drag_start,
+        gpui::MouseButton::Left,
+        gpui::Modifiers::default(),
+    );
+    render_ui(vcx);
+    vcx.simulate_mouse_move(
+        drag_end,
+        Some(gpui::MouseButton::Left),
+        gpui::Modifiers::default(),
+    );
+    render_ui(vcx);
+    vcx.simulate_mouse_up(
+        drag_end,
+        gpui::MouseButton::Left,
+        gpui::Modifiers::default(),
+    );
+    render_ui(vcx);
+    render_ui(vcx);
+    assert_eq!(
+        view.read_with(vcx, |app, _| app.mosaic_top_row()),
+        0,
+        "dragging mosaic scrollbar to the top must return to row 0"
+    );
+
+    // A tiny album in Mosaic fits in one row and hides the scrollbar.
+    view.update(vcx, |app, cx| {
+        app.select_album(crate::views::sidebar::AlbumSelection::Album(album.id), cx);
+    });
+    render_ui(vcx);
+    render_ui(vcx);
+    assert!(vcx.debug_bounds("timeline-rail").is_none());
+    assert!(
+        vcx.debug_bounds("grid-scrollbar").is_none(),
+        "non-scrollable mosaic album must not expose grid-scrollbar"
+    );
+}
+
+#[core::prelude::v1::test]
+fn bucket_cards_scrollbar_shows_alongside_rail_and_scrolls() {
+    let (_dir, engine) = seed_many_years("bucket_cards_scrollbar");
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = rail_app(&mut cx, engine);
+
+    click(vcx, "view-mode-mosaic");
+    render_ui(vcx);
+    click(vcx, "zoom-level-years");
+    render_ui(vcx);
+    render_ui(vcx);
+
+    let rail = bounds(vcx, "timeline-rail");
+    let bar = bounds(vcx, "grid-scrollbar");
+    assert!(
+        (bar.right() - rail.origin.x).abs() < gpui::px(0.5),
+        "bucket-cards scrollbar sits flush left of timeline rail: {bar:?} vs {rail:?}"
+    );
+
+    let rightmost_card = (1997..=2026)
+        .filter_map(|y| vcx.debug_bounds(leak(format!("year-card-{y}"))))
+        .max_by(|a, b| f32::from(a.right()).total_cmp(&f32::from(b.right())))
+        .expect("row of year cards must be drawn");
+    assert!(
+        rightmost_card.right() <= bar.origin.x + gpui::px(0.5),
+        "bucket-cards scrollbar must sit in the right gutter clear of the rightmost card: {rightmost_card:?} vs {bar:?}"
+    );
+
+    let scroll_y = |view: &gpui::Entity<crate::LuminaApp>, vcx: &mut gpui::VisualTestContext| {
+        view.read_with(vcx, |app, _| {
+            -f32::from(app.levels.scroll.0.borrow().base_handle.offset().y)
+        })
+    };
+    assert_eq!(scroll_y(&view, vcx), 0.0);
+    let track_bottom = gpui::point(bar.center().x, bar.bottom() - gpui::px(10.0));
+    vcx.simulate_click(track_bottom, gpui::Modifiers::default());
+    render_ui(vcx);
+    render_ui(vcx);
+    assert!(
+        scroll_y(&view, vcx) > 100.0,
+        "clicking lower on the bucket-cards scrollbar must scroll down (got y={})",
+        scroll_y(&view, vcx)
+    );
+
+    // A short 2-year library fits in one row and hides the bucket-cards scrollbar.
+    let (_dir2, small_engine) = seed_rail_library("bucket_cards_small");
+    let mut cx2 = crate::tests::TestApp::single();
+    let (_view2, vcx2) = rail_app(&mut cx2, small_engine);
+    click(vcx2, "view-mode-mosaic");
+    render_ui(vcx2);
+    click(vcx2, "zoom-level-years");
+    render_ui(vcx2);
+    render_ui(vcx2);
+    assert!(
+        vcx2.debug_bounds("grid-scrollbar").is_none(),
+        "non-scrollable bucket-cards view must not expose grid-scrollbar"
+    );
+}

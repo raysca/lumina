@@ -30,7 +30,7 @@ pub(crate) struct GroupLevels {
     month_covers: HashMap<(i32, u32), MediaId>,
     /// The focused card; ↵ opens it. Back to the first on a level change.
     focus: usize,
-    scroll: UniformListScrollHandle,
+    pub(crate) scroll: UniformListScrollHandle,
 }
 
 impl GroupLevels {
@@ -235,6 +235,8 @@ impl LuminaApp {
                         div()
                             .w_full()
                             .pb(px(CARD_GAP))
+                            .pl(px(GRID_ROW_PADDING_LEFT))
+                            .pr(px(GRID_ROW_PADDING_RIGHT))
                             .flex()
                             .flex_row()
                             .gap(px(CARD_GAP))
@@ -254,9 +256,9 @@ impl LuminaApp {
             .flex_1()
             .h_full()
             .pt_2()
-            .pl(px(GRID_ROW_PADDING_LEFT))
-            .pr(px(GRID_ROW_PADDING_RIGHT))
-            .child(list)
+            .child(div().relative().size_full().child(list).child(
+                super::grid::render_grid_scrollbar("bucket-cards-scrollbar", &self.levels.scroll),
+            ))
             .into_any_element()
     }
 

@@ -82,7 +82,7 @@ pub(crate) fn restore_offset(
 }
 
 /// Content y of the list's top edge.
-fn scroll_y(layout: &MosaicLayout, list: &ListState) -> f32 {
+pub(crate) fn scroll_y(layout: &MosaicLayout, list: &ListState) -> f32 {
     let top = list.logical_scroll_top();
     layout
         .rows

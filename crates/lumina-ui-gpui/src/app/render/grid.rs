@@ -55,164 +55,184 @@ impl LuminaApp {
                 self.render_month_header()
             })
             .child(
-                uniform_list(
-                    "media-grid",
-                    total_rows,
-                    cx.processor(move |this, range: std::ops::Range<usize>, _window, cx| {
-                        let mut rows = Vec::with_capacity(range.len());
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        uniform_list(
+                            "media-grid",
+                            total_rows,
+                            cx.processor(
+                                move |this, range: std::ops::Range<usize>, _window, cx| {
+                                    let mut rows = Vec::with_capacity(range.len());
 
-                        // uniform_list also calls this with row 0 on every
-                        // layout, only to measure a row. That call must not move
-                        // the fetch window or the month band, or a deep scroll
-                        // swaps both between row 0 and the viewport each frame
-                        // and never stops redrawing.
-                        // A real pass can also be 0..1 (a viewport one row
-                        // tall, scrolled to the top), so it only counts as
-                        // measuring when the list is scrolled away from row 0.
-                        let measuring =
-                            range == (0..1) && total_rows > 1 && this.grid_top_row() != 0;
+                                    // uniform_list also calls this with row 0 on every
+                                    // layout, only to measure a row. That call must not move
+                                    // the fetch window or the month band, or a deep scroll
+                                    // swaps both between row 0 and the viewport each frame
+                                    // and never stops redrawing.
+                                    // A real pass can also be 0..1 (a viewport one row
+                                    // tall, scrolled to the top), so it only counts as
+                                    // measuring when the list is scrolled away from row 0.
+                                    let measuring = range == (0..1)
+                                        && total_rows > 1
+                                        && this.grid_top_row() != 0;
 
-                        // Fetch all visible items for this frame in a single SQLite query
-                        let visible_start = range.start * cols;
-                        let visible_end = cmp::min(range.end * cols, effective_count);
-                        let visible_items =
-                            if visible_start >= visible_end || this.grid_state.is_none() {
-                                Vec::new()
-                            } else {
-                                if !measuring {
-                                    this.want_view_rows(visible_start..visible_end, cx);
-                                }
-                                this.displayed_rows(visible_start..visible_end)
-                            };
-                        // What this pass draws and prefetches (2 rows ahead
-                        // for smooth scrolling) is the wanted set: a decode
-                        // queued for a tile scrolled past is skipped. A
-                        // measuring pass queues nothing and keeps the set. A
-                        // 0..1 pass at the top may be uniform_list measuring
-                        // too, so it only adds to the set; the real pass of
-                        // the same frame replaces it.
-                        if !measuring {
-                            let prefetch_start = range.end;
-                            let prefetch_end = cmp::min(prefetch_start + 2, total_rows);
-                            let prefetch = this.prefetch_items(prefetch_start..prefetch_end);
-                            this.set_grid_wanted(
-                                visible_items
-                                    .iter()
-                                    .chain(prefetch.iter())
-                                    .map(|item| item.id),
-                                range != (0..1),
-                            );
-                            for item in &prefetch {
-                                this.queue_grid_thumbnail(item);
-                            }
-                        }
-
-                        // The month band reads the top row from this fetch, so
-                        // it costs no extra query.
-                        let top = visible_items.first().map(|i| (i.year, i.month));
-                        if !measuring && this.month_header.top != top {
-                            this.month_header.top = top;
-                            cx.spawn(async move |this, cx| {
-                                let _ = this.update(cx, |_app, cx| {
-                                    cx.notify();
-                                });
-                            })
-                            .detach();
-                        }
-
-                        let mut to_decode = Vec::new();
-                        for row_ix in range {
-                            let start = row_ix * cols;
-                            let end = cmp::min(start + cols, effective_count);
-                            let slice_start = start.saturating_sub(visible_start);
-                            let slice_end =
-                                end.saturating_sub(visible_start).min(visible_items.len());
-                            let items = if slice_start < slice_end {
-                                &visible_items[slice_start..slice_end]
-                            } else {
-                                &[][..]
-                            };
-
-                            let (row_textures, decode_needed) =
-                                if let Some(ref state) = this.grid_state {
-                                    let mut cache = state.texture_cache.lock();
-                                    let mut texs = Vec::with_capacity(items.len());
-                                    let mut needed_items = Vec::new();
-                                    for item in items {
-                                        if let Some(thumb) = cache.get(&item.id).cloned() {
-                                            texs.push(Some(thumb.image.clone()));
-                                            if thumb.requested < needed {
-                                                // Zoomed in or moved to a sharper
-                                                // display: keep these pixels on
-                                                // screen, fetch the bigger size.
-                                                needed_items.push(item);
-                                            }
-                                        } else {
-                                            texs.push(None);
-                                            needed_items.push(item);
+                                    // Fetch all visible items for this frame in a single SQLite query
+                                    let visible_start = range.start * cols;
+                                    let visible_end = cmp::min(range.end * cols, effective_count);
+                                    let visible_items = if visible_start >= visible_end
+                                        || this.grid_state.is_none()
+                                    {
+                                        Vec::new()
+                                    } else {
+                                        if !measuring {
+                                            this.want_view_rows(visible_start..visible_end, cx);
+                                        }
+                                        this.displayed_rows(visible_start..visible_end)
+                                    };
+                                    // What this pass draws and prefetches (2 rows ahead
+                                    // for smooth scrolling) is the wanted set: a decode
+                                    // queued for a tile scrolled past is skipped. A
+                                    // measuring pass queues nothing and keeps the set. A
+                                    // 0..1 pass at the top may be uniform_list measuring
+                                    // too, so it only adds to the set; the real pass of
+                                    // the same frame replaces it.
+                                    if !measuring {
+                                        let prefetch_start = range.end;
+                                        let prefetch_end = cmp::min(prefetch_start + 2, total_rows);
+                                        let prefetch =
+                                            this.prefetch_items(prefetch_start..prefetch_end);
+                                        this.set_grid_wanted(
+                                            visible_items
+                                                .iter()
+                                                .chain(prefetch.iter())
+                                                .map(|item| item.id),
+                                            range != (0..1),
+                                        );
+                                        for item in &prefetch {
+                                            this.queue_grid_thumbnail(item);
                                         }
                                     }
-                                    drop(cache);
-                                    (texs, needed_items)
-                                } else {
-                                    (vec![None; items.len()], Vec::new())
-                                };
 
-                            if !measuring {
-                                to_decode.extend(decode_needed.into_iter().cloned());
-                            }
+                                    // The month band reads the top row from this fetch, so
+                                    // it costs no extra query.
+                                    let top = visible_items.first().map(|i| (i.year, i.month));
+                                    if !measuring && this.month_header.top != top {
+                                        this.month_header.top = top;
+                                        cx.spawn(async move |this, cx| {
+                                            let _ = this.update(cx, |_app, cx| {
+                                                cx.notify();
+                                            });
+                                        })
+                                        .detach();
+                                    }
 
-                            let mut row_cards = Vec::with_capacity(cols);
-                            for (offset_in_row, item) in items.iter().enumerate() {
-                                let texture = row_textures.get(offset_in_row).cloned().flatten();
-                                row_cards.push(this.render_media_card(
-                                    item,
-                                    start + offset_in_row,
-                                    photo,
-                                    texture,
-                                    cx,
-                                ));
-                            }
+                                    let mut to_decode = Vec::new();
+                                    for row_ix in range {
+                                        let start = row_ix * cols;
+                                        let end = cmp::min(start + cols, effective_count);
+                                        let slice_start = start.saturating_sub(visible_start);
+                                        let slice_end = end
+                                            .saturating_sub(visible_start)
+                                            .min(visible_items.len());
+                                        let items = if slice_start < slice_end {
+                                            &visible_items[slice_start..slice_end]
+                                        } else {
+                                            &[][..]
+                                        };
 
-                            while row_cards.len() < cols {
-                                row_cards.push(div().flex_1().into_any_element());
-                            }
+                                        let (row_textures, decode_needed) = if let Some(ref state) =
+                                            this.grid_state
+                                        {
+                                            let mut cache = state.texture_cache.lock();
+                                            let mut texs = Vec::with_capacity(items.len());
+                                            let mut needed_items = Vec::new();
+                                            for item in items {
+                                                if let Some(thumb) = cache.get(&item.id).cloned() {
+                                                    texs.push(Some(thumb.image.clone()));
+                                                    if thumb.requested < needed {
+                                                        // Zoomed in or moved to a sharper
+                                                        // display: keep these pixels on
+                                                        // screen, fetch the bigger size.
+                                                        needed_items.push(item);
+                                                    }
+                                                } else {
+                                                    texs.push(None);
+                                                    needed_items.push(item);
+                                                }
+                                            }
+                                            drop(cache);
+                                            (texs, needed_items)
+                                        } else {
+                                            (vec![None; items.len()], Vec::new())
+                                        };
 
-                            rows.push(
-                                div()
-                                    .id(row_ix)
-                                    .w_full()
-                                    .h(px(row_h))
-                                    // The row gap sits above the cards, so the first
-                                    // row's square-tile selection ring (RING_OUTSET in
-                                    // card.rs, outside the tile) is never clipped by the
-                                    // list's top edge. Captioned tiles have no outset
-                                    // ring (their outline is on the thumb).
-                                    .pt(px(row_gap))
-                                    .pl(px(GRID_ROW_PADDING_LEFT))
-                                    .pr(px(padding_right))
-                                    .flex()
-                                    .flex_row()
-                                    .gap(px(column_gap))
-                                    // Cards keep their own height; a captioned
-                                    // row's spare bottom is its row gap.
-                                    .items_start()
-                                    .children(row_cards),
-                            );
-                        }
-                        // Grid decodes run newest first: queued bottom-right
-                        // to top-left, the screen fills in reading order.
-                        for item in to_decode.iter().rev() {
-                            this.queue_grid_thumbnail(item);
-                        }
+                                        if !measuring {
+                                            to_decode.extend(decode_needed.into_iter().cloned());
+                                        }
 
-                        rows
-                    }),
-                )
-                .track_scroll(&scroll_handle)
-                .debug_selector(|| "media-grid".to_string())
-                .flex_1()
-                .min_h_0(),
+                                        let mut row_cards = Vec::with_capacity(cols);
+                                        for (offset_in_row, item) in items.iter().enumerate() {
+                                            let texture =
+                                                row_textures.get(offset_in_row).cloned().flatten();
+                                            row_cards.push(this.render_media_card(
+                                                item,
+                                                start + offset_in_row,
+                                                photo,
+                                                texture,
+                                                cx,
+                                            ));
+                                        }
+
+                                        while row_cards.len() < cols {
+                                            row_cards.push(div().flex_1().into_any_element());
+                                        }
+
+                                        rows.push(
+                                            div()
+                                                .id(row_ix)
+                                                .w_full()
+                                                .h(px(row_h))
+                                                // The row gap sits above the cards, so the first
+                                                // row's square-tile selection ring (RING_OUTSET in
+                                                // card.rs, outside the tile) is never clipped by the
+                                                // list's top edge. Captioned tiles have no outset
+                                                // ring (their outline is on the thumb).
+                                                .pt(px(row_gap))
+                                                .pl(px(GRID_ROW_PADDING_LEFT))
+                                                .pr(px(padding_right))
+                                                .flex()
+                                                .flex_row()
+                                                .gap(px(column_gap))
+                                                // Cards keep their own height; a captioned
+                                                // row's spare bottom is its row gap.
+                                                .items_start()
+                                                .children(row_cards),
+                                        );
+                                    }
+                                    // Grid decodes run newest first: queued bottom-right
+                                    // to top-left, the screen fills in reading order.
+                                    for item in to_decode.iter().rev() {
+                                        this.queue_grid_thumbnail(item);
+                                    }
+
+                                    rows
+                                },
+                            ),
+                        )
+                        .track_scroll(&scroll_handle)
+                        .debug_selector(|| "media-grid".to_string())
+                        .flex_1()
+                        .min_h_0(),
+                    )
+                    .child(render_grid_scrollbar(
+                        "media-grid-scrollbar",
+                        &scroll_handle,
+                    )),
             )
             // Marquee rectangle, painted in window coordinates so it follows the
             // pointer regardless of which card is hovered. Card selection
@@ -373,6 +393,58 @@ impl LuminaApp {
             )
             .into_any_element()
     }
+}
+
+/// Track width of the grid/mosaic vertical scrollbar (`16px` overlay strip).
+const GRID_SCROLLBAR_WIDTH: Pixels = px(16.0);
+
+fn scrollbar_thumb_style(
+    thumb: gpui::base::ScrollbarThumbStyle,
+    color: Hsla,
+    width: f32,
+) -> gpui::base::ScrollbarThumbStyle {
+    thumb
+        .bg(color)
+        .width(px(width))
+        .inset(px(4.0))
+        .radius(px(999.0))
+        .min_length(px(40.0))
+}
+
+/// Vertical overlay scrollbar for Grid, Mosaic, and Bucket Card views.
+pub(super) fn render_grid_scrollbar<H: gpui::base::ScrollbarHandle + Clone>(
+    id: &'static str,
+    scroll_handle: &H,
+) -> impl IntoElement {
+    let scrollable = f32::from(scroll_handle.content_size().height)
+        > f32::from(scroll_handle.viewport_bounds().size.height) + 0.5;
+    let bar = gpui::base::Scrollbar::vertical(scroll_handle)
+        .id(id)
+        .mode(gpui::base::ScrollbarMode::Always)
+        .styles(|styles| {
+            let thumb_idle: Hsla = Hsla::from(theme::t2()).opacity(0.55);
+            let thumb_hover: Hsla = Hsla::from(theme::t2()).opacity(0.85);
+            let thumb_active: Hsla = Hsla::from(theme::t1()).opacity(0.95);
+            let track_idle: Hsla = Hsla::from(theme::bg_2()).opacity(0.28);
+            let track_hover: Hsla = Hsla::from(theme::bg_2()).opacity(0.55);
+            styles
+                .track(|t| t.width(GRID_SCROLLBAR_WIDTH).bg(track_idle))
+                .track_hover(|t| t.width(GRID_SCROLLBAR_WIDTH).bg(track_hover))
+                .track_active(|t| t.width(GRID_SCROLLBAR_WIDTH).bg(track_hover))
+                .thumb(|t| scrollbar_thumb_style(t, thumb_idle, 6.0))
+                .thumb_hover(|t| scrollbar_thumb_style(t, thumb_hover, 8.0))
+                .thumb_active(|t| scrollbar_thumb_style(t, thumb_active, 8.0))
+        });
+    div()
+        .when(scrollable, |d| {
+            d.debug_selector(|| "grid-scrollbar".to_string())
+        })
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .right_0()
+        .w(GRID_SCROLLBAR_WIDTH)
+        .child(bar)
 }
 
 /// "June 2022"; items without a date (year 0) read "Undated".

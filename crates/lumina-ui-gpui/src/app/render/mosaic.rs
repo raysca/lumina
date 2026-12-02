@@ -3,10 +3,12 @@
 //! layout (`app/mosaic_layout.rs`) and the active view's cached rows.
 
 use std::ops::Range;
+use std::sync::Arc;
 
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 
+use crate::app::mosaic_nav::{offset_for_y, scroll_y};
 use crate::app::LuminaApp;
 use crate::icons::{render_icon, Icon};
 use crate::theme;
@@ -48,8 +50,9 @@ impl LuminaApp {
             self.want_mosaic_rows(layout, &list_state, cx);
         }
         let this = cx.entity().downgrade();
-        let rows = list(list_state, move |ix, _window, cx| {
-            let Some(layout) = layout.clone() else {
+        let row_layout = layout.clone();
+        let rows = list(list_state.clone(), move |ix, _window, cx| {
+            let Some(layout) = row_layout.clone() else {
                 return Empty.into_any_element();
             };
             this.update(cx, |app, cx| app.render_mosaic_row(ix, &layout, cx))
@@ -65,9 +68,19 @@ impl LuminaApp {
             .child(
                 div()
                     .debug_selector(|| "mosaic-list".to_string())
+                    .relative()
                     .flex_1()
                     .min_h_0()
-                    .child(rows),
+                    .child(rows)
+                    .children(layout.as_ref().map(|layout| {
+                        super::grid::render_grid_scrollbar(
+                            "mosaic-scrollbar",
+                            &MosaicScrollbarHandle {
+                                list: list_state.clone(),
+                                layout: layout.clone(),
+                            },
+                        )
+                    })),
             )
             .child(self.render_grid_drag_rect())
             .into_any_element()
@@ -335,6 +348,36 @@ impl LuminaApp {
                     ),
             )
             .into_any_element()
+    }
+}
+
+/// Bridges `gpui::base::Scrollbar` to Mosaic's precomputed [`MosaicLayout`],
+/// avoiding `ListState`'s partial measured-overdraw height cap on long views.
+#[derive(Clone)]
+struct MosaicScrollbarHandle {
+    list: ListState,
+    layout: Arc<MosaicLayout>,
+}
+
+impl gpui::base::ScrollbarHandle for MosaicScrollbarHandle {
+    fn viewport_bounds(&self) -> Bounds<Pixels> {
+        self.list.viewport_bounds()
+    }
+
+    fn offset(&self) -> Point<Pixels> {
+        point(px(0.0), px(-scroll_y(&self.layout, &self.list)))
+    }
+
+    fn set_offset(&self, offset: Point<Pixels>) {
+        let viewport_h = f32::from(self.list.viewport_bounds().size.height);
+        let max_scroll = (self.layout.total_height() - viewport_h).max(0.0);
+        let target = (-f32::from(offset.y)).clamp(0.0, max_scroll);
+        self.list.scroll_to(offset_for_y(&self.layout, target));
+    }
+
+    fn content_size(&self) -> Size<Pixels> {
+        let viewport = self.list.viewport_bounds().size;
+        size(viewport.width, px(self.layout.total_height()))
     }
 }
 
