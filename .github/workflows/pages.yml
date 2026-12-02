@@ -10,7 +10,10 @@ on:
       - site/**
       - resources/brand/**
       - resources/fonts/**
+      - resources/icons/**
       - docs/assets/screenshots/**
+      - docs/assets/library/**
+      - scripts/extract-library-photos.sh
       - .github/workflows/pages.yml
   workflow_dispatch:
 
