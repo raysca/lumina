@@ -255,6 +255,11 @@ impl Catalog {
              SELECT ?1, position_ms, name, created_epoch_ms FROM video_bookmarks WHERE media_id = ?2;",
             params![keep.0 as i64, other.0 as i64],
         )?;
+        tx.execute(
+            "INSERT OR IGNORE INTO video_posters (media_id, position_ms, updated_epoch_ms)
+             SELECT ?1, position_ms, updated_epoch_ms FROM video_posters WHERE media_id = ?2;",
+            params![keep.0 as i64, other.0 as i64],
+        )?;
         let (path, parent, name, inode): (String, String, String, Option<i64>) = tx.query_row(
             r#"
             SELECT m.file_path, m.parent_dir, m.file_name, s.file_inode

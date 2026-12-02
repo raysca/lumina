@@ -132,6 +132,8 @@ impl LuminaApp {
             CommandId::ShowBookmarks => self.toggle_bookmarks_menu(cx),
             CommandId::PreviousBookmark => self.jump_bookmark(false, cx),
             CommandId::NextBookmark => self.jump_bookmark(true, cx),
+            CommandId::SetVideoThumbnail => self.set_video_thumbnail_at_playhead(cx),
+            CommandId::ResetVideoThumbnail => self.reset_video_thumbnail(cx),
             CommandId::PreviousItem => self.navigate_selection(-1, cx),
             CommandId::NextItem => self.navigate_selection(1, cx),
             CommandId::VolumeUp => self.nudge_video_volume(true, cx),

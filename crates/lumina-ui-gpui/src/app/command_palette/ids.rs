@@ -123,6 +123,9 @@ pub enum CommandId {
     ShowBookmarks,
     PreviousBookmark,
     NextBookmark,
+    /// Custom video poster thumbnail from playhead / reset to default.
+    SetVideoThumbnail,
+    ResetVideoThumbnail,
     /// Previous / next item while the viewer is open.
     PreviousItem,
     NextItem,
@@ -258,6 +261,8 @@ impl Command {
             SetLoopStart | SetLoopEnd | ClearLoopRange => Icon::Repeat,
             AddBookmark => Icon::BookmarkPlus,
             ShowBookmarks | PreviousBookmark | NextBookmark => Icon::Bookmark,
+            SetVideoThumbnail => Icon::ImagePlus,
+            ResetVideoThumbnail => Icon::RotateCcw,
             PreviousItem => Icon::StepBack,
             NextItem => Icon::StepForward,
             VolumeUp | VolumeDown => Icon::Volume,

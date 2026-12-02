@@ -290,6 +290,15 @@ impl Catalog {
             CREATE UNIQUE INDEX IF NOT EXISTS idx_video_bookmarks_media_pos
                 ON video_bookmarks(media_id, position_ms);
 
+            -- v29: custom poster timestamp per video, in milliseconds. Not
+            -- searched, so no trigger. Removed with the item on permanent delete.
+            CREATE TABLE IF NOT EXISTS video_posters (
+                media_id INTEGER PRIMARY KEY,
+                position_ms INTEGER NOT NULL,
+                updated_epoch_ms INTEGER NOT NULL,
+                FOREIGN KEY (media_id) REFERENCES media_items(id) ON DELETE CASCADE
+            );
+
             -- v18: non-destructive edits per item; rotation stays in
             -- media_items.rotation_quarters. A row with no edit is deleted
             -- instead of stored.

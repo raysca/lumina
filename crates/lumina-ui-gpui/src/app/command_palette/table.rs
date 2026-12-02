@@ -154,6 +154,8 @@ pub fn commands() -> &'static [Command] {
         cmd(ShowBookmarks, "command.show_bookmarks", "", "video bookmarks list markers chapters"),
         cmd(PreviousBookmark, "command.previous_bookmark", "[", "video bookmark marker back jump"),
         cmd(NextBookmark, "command.next_bookmark", "]", "video bookmark marker forward jump"),
+        cmd(SetVideoThumbnail, "command.set_video_thumbnail", "⇧⌘T", "video thumbnail poster cover frame current playhead"),
+        cmd(ResetVideoThumbnail, "command.reset_video_thumbnail", "", "video thumbnail poster cover reset default clear"),
         cmd(PreviousItem, "command.previous_item", "[", "viewer previous photo video item back"),
         cmd(NextItem, "command.next_item", "]", "viewer next photo video item forward"),
         cmd(VolumeUp, "command.volume_up", "↑", "video sound louder audio"),
@@ -219,10 +221,10 @@ mod table_tests {
             .fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
                 (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
             });
-        assert_eq!(table.len(), 164, "command count changed");
+        assert_eq!(table.len(), 166, "command count changed");
         assert_eq!(
             hash,
-            6_323_664_975_660_466_141,
+            2_223_492_193_305_506_298,
             "command table changed:\n{}",
             rows.join("\n")
         );

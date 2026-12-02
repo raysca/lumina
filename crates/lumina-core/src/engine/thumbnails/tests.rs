@@ -468,3 +468,64 @@ fn cached_video_tiles_skip_a_busy_video_lane() {
     );
     let _ = fs::remove_dir_all(dir);
 }
+
+#[test]
+fn set_and_clear_video_poster_evict_disk_cache_and_decode_custom_frame() {
+    let fixture = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../lumina-ui-gpui/tests/fixtures/clip.mp4");
+    let dir = temp_library("video_poster_cache");
+    let video_path = dir.join("clip.mp4");
+    fs::copy(&fixture, &video_path).expect("fixture clip copies");
+
+    let (engine, events) =
+        LuminaEngine::open_with_paths(dir.clone(), dir.join("catalog.db"), Some(dir.join("cache")))
+            .expect("engine must open");
+    while let Ok(event) = events.recv_timeout(TEST_WAIT) {
+        if matches!(event, EngineEvent::ScanComplete { .. }) {
+            break;
+        }
+    }
+    let item = engine
+        .get_item_slice(0..1)
+        .into_iter()
+        .next()
+        .expect("scanned video must be cataloged");
+    assert_eq!(item.media_type, MediaType::Video);
+
+    let first = request_thumbnail_frame(&engine, item.id, 320);
+    assert!(first.width > 0 && first.height > 0);
+    let cache_file = engine.cache.cache_file_path(&DiskCache::compute_key(
+        &item.path,
+        item.file_size,
+        item.mtime_epoch_ms,
+        320,
+    ));
+    assert!(cache_file.exists(), "initial video poster fills disk cache");
+
+    assert_eq!(engine.set_video_poster(item.id, 500).unwrap(), None);
+    assert_eq!(engine.video_poster_ms(item.id).unwrap(), Some(500));
+    assert!(
+        !cache_file.exists(),
+        "setting custom video poster must evict stale disk cache"
+    );
+
+    let custom = request_thumbnail_frame(&engine, item.id, 320);
+    assert!(custom.width > 0 && custom.height > 0);
+    assert!(
+        cache_file.exists(),
+        "requesting thumbnail after set_video_poster re-populates disk cache"
+    );
+
+    assert_eq!(engine.clear_video_poster(item.id).unwrap(), Some(500));
+    assert_eq!(engine.video_poster_ms(item.id).unwrap(), None);
+    assert!(
+        !cache_file.exists(),
+        "clearing custom video poster must evict disk cache"
+    );
+
+    // An out-of-range custom timestamp falls back cleanly to the default frame.
+    let fallback = crate::DecoderPipeline::decode_video_at(item.id, &item.path, Some(999_999), 320)
+        .expect("out-of-range timestamp must fall back to default frame");
+    assert!(fallback.width > 0 && fallback.height > 0);
+    let _ = fs::remove_dir_all(dir);
+}

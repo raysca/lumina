@@ -28,6 +28,7 @@ pub struct KeeperSnapshot {
     had_caption: bool,
     had_edits: bool,
     had_rights: bool,
+    had_video_poster: bool,
     /// `(album, merged copy)`: albums whose key photo was a merged copy.
     covers: Vec<(i64, MediaId)>,
     /// Timestamps (`position_ms`) the keeper already had bookmarked.
@@ -96,6 +97,7 @@ impl KeeperSnapshot {
                         had_caption: false,
                         had_edits: false,
                         had_rights: false,
+                        had_video_poster: false,
                         covers: Vec::new(),
                         bookmark_positions: Vec::new(),
                     })
@@ -118,6 +120,7 @@ impl KeeperSnapshot {
         snapshot.had_caption = exists("SELECT 1 FROM media_captions WHERE media_id = ?1;")?;
         snapshot.had_edits = exists("SELECT 1 FROM media_edits WHERE media_id = ?1;")?;
         snapshot.had_rights = exists("SELECT 1 FROM media_rights WHERE media_id = ?1;")?;
+        snapshot.had_video_poster = exists("SELECT 1 FROM video_posters WHERE media_id = ?1;")?;
         let mut covers = tx.prepare_cached("SELECT id FROM albums WHERE cover_media_id = ?1;")?;
         for trash_id in trash_ids {
             let rows = covers.query_map([trash_id.0 as i64], |row| row.get(0))?;
@@ -169,6 +172,9 @@ impl KeeperSnapshot {
         }
         if !self.had_caption {
             tx.execute("DELETE FROM media_captions WHERE media_id = ?1;", [keep])?;
+        }
+        if !self.had_video_poster {
+            tx.execute("DELETE FROM video_posters WHERE media_id = ?1;", [keep])?;
         }
         Catalog::insert_fts_for_items(tx, &[keep])?;
 
@@ -608,5 +614,35 @@ mod tests {
             2,
             "emptying Recently Deleted keeps merged bookmarks on the keeper"
         );
+    }
+
+    #[test]
+    fn duplicate_merge_preserves_video_posters_and_undo_restores() {
+        let catalog = Catalog::open_in_memory().unwrap();
+        let keep = plain(&catalog, "/lib/keep_poster.mp4");
+        let dup = plain(&catalog, "/lib/dup_poster.mp4");
+        catalog
+            .batch_insert_hashes(&[(keep, 1_000, "b".into()), (dup, 1_000, "b".into())])
+            .unwrap();
+        catalog.set_video_poster(dup, 7_500).unwrap();
+
+        let merge = DuplicateMerge {
+            keepers: catalog
+                .merge_duplicate_group(keep, &[dup])
+                .unwrap()
+                .into_iter()
+                .collect(),
+        };
+        assert_eq!(catalog.video_poster_ms(keep).unwrap(), Some(7_500));
+
+        let undone = catalog.undo_duplicate_merge(&merge).unwrap().restored;
+        assert_eq!(catalog.video_poster_ms(keep).unwrap(), None);
+        assert_eq!(catalog.video_poster_ms(dup).unwrap(), Some(7_500));
+
+        catalog.redo_duplicate_merge(&undone).unwrap();
+        catalog
+            .permanently_delete_items(&[dup], crate::catalog::DeletionTarget::CatalogOnly)
+            .unwrap();
+        assert_eq!(catalog.video_poster_ms(keep).unwrap(), Some(7_500));
     }
 }

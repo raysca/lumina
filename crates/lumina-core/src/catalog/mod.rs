@@ -37,6 +37,7 @@ pub use media::GeoPoint;
 pub(crate) mod paths;
 mod places;
 pub use places::PlaceCount;
+mod posters;
 mod rights;
 pub use rights::Rights;
 mod roots;
@@ -67,7 +68,7 @@ use crate::{MediaId, MediaItem, MediaType};
 /// Bumped whenever the catalog layout changes. The ad-hoc pragma migrations are
 /// idempotent, and this version is stamped into `PRAGMA user_version` so future
 /// migrations can dispatch on it.
-pub const SCHEMA_VERSION: i64 = 28;
+pub const SCHEMA_VERSION: i64 = 29;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeletionTarget {

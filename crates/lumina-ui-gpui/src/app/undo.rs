@@ -149,6 +149,12 @@ pub enum UndoAction {
         before: Option<Bookmark>,
         after: Option<Bookmark>,
     },
+    /// Custom video poster timestamp (in ms) in the catalog.
+    VideoPoster {
+        id: MediaId,
+        before: Option<i64>,
+        after: Option<i64>,
+    },
     /// A deleted metadata template (user config, not the catalog); undo
     /// puts it back at `index`.
     TemplateDeleted {
@@ -200,8 +206,9 @@ impl UndoAction {
             | UndoAction::AlbumDeleted { .. }
             | UndoAction::AlbumMembership { .. }
             | UndoAction::AlbumCover { .. }
-            // Bookmarks live in the catalog only, never in a sidecar.
+            // Bookmarks and custom video posters live in the catalog only.
             | UndoAction::Bookmark { .. }
+            | UndoAction::VideoPoster { .. }
             | UndoAction::TemplateDeleted { .. } => Vec::new(),
             UndoAction::Template { change } => change.affected_ids(),
             UndoAction::TagRows { change, .. } => change.affected_ids(),
@@ -236,6 +243,7 @@ impl UndoAction {
             UndoAction::AlbumMembership { added: false, .. } => "remove from album",
             UndoAction::AlbumCover { .. } => "album cover",
             UndoAction::Bookmark { .. } => "bookmark",
+            UndoAction::VideoPoster { .. } => "video thumbnail",
             UndoAction::Template { .. } => "template",
             UndoAction::TemplateDeleted { .. } => "template delete",
             UndoAction::TagRows { label, .. } => label,
@@ -376,6 +384,17 @@ impl UndoAction {
                         engine.rename_bookmark(row.id, row.name.as_deref().unwrap_or(""))
                     }
                     (None, None) => Ok(()),
+                }
+            }
+            UndoAction::VideoPoster {
+                id,
+                before: b,
+                after: a,
+            } => {
+                let target = if before { *b } else { *a };
+                match target {
+                    Some(ms) => engine.set_video_poster(*id, ms).map(|_| ()),
+                    None => engine.clear_video_poster(*id).map(|_| ()),
                 }
             }
             UndoAction::Template { change } => engine.replay_template_change(change, before),
@@ -620,9 +639,13 @@ impl LuminaApp {
                 if let UndoAction::Bookmark { id, .. } = action {
                     self.refresh_bookmarks_of(*id);
                 }
+                if let UndoAction::VideoPoster { id, .. } = action {
+                    self.evict_grid_thumbnails(&[*id]);
+                }
                 if let UndoAction::DuplicateMerge { merge } = action {
                     for keeper in &merge.keepers {
                         self.refresh_bookmarks_of(keeper.keep_id());
+                        self.evict_grid_thumbnails(&[keeper.keep_id()]);
                     }
                 }
                 // Get Info caches rights per item; reload them.

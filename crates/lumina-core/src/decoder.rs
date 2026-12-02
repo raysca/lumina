@@ -769,6 +769,29 @@ impl DecoderPipeline {
         crate::video_frame::decode(id, path, target_size, VIDEO_THUMB_TIMEOUT)
     }
 
+    /// A video's thumbnail at a custom timestamp (`position_ms`), falling back
+    /// to the default poster frame if seeking to that position fails.
+    pub fn decode_video_at(
+        id: MediaId,
+        path: &Path,
+        position_ms: Option<i64>,
+        target_size: u32,
+    ) -> Result<DecodedFrame> {
+        if let Some(ms) = position_ms.filter(|&ms| ms >= 0) {
+            match crate::video_frame::decode_at_time(id, path, ms, target_size, VIDEO_THUMB_TIMEOUT)
+            {
+                Ok(frame) => return Ok(frame),
+                Err(err) => {
+                    log::warn!(
+                        "custom video thumbnail at {ms} ms failed for {:?}, falling back to default frame: {err:#}",
+                        path
+                    );
+                }
+            }
+        }
+        Self::decode_video(id, path, target_size)
+    }
+
     /// QuickLook's thumbnail of `path`, for RAW files ImageIO cannot read.
     /// qlmanage hangs on a file it cannot read, so each failure costs the
     /// tool timeout; images and videos never come here.

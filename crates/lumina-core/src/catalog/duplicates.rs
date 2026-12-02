@@ -466,6 +466,22 @@ impl Catalog {
                 bookmark_stmt.execute(params![keep_id.0 as i64, trash_id.0 as i64])?;
             }
         }
+
+        // 9. Video posters: keep the keeper's custom thumbnail when it has one,
+        // otherwise preserve the trashed copy's custom thumbnail.
+        {
+            let mut poster_stmt = tx.prepare_cached(
+                r#"
+                INSERT OR IGNORE INTO video_posters
+                    (media_id, position_ms, updated_epoch_ms)
+                SELECT ?1, position_ms, updated_epoch_ms
+                FROM video_posters WHERE media_id = ?2;
+                "#,
+            )?;
+            for trash_id in trash_ids {
+                poster_stmt.execute(params![keep_id.0 as i64, trash_id.0 as i64])?;
+            }
+        }
         Ok(())
     }
 

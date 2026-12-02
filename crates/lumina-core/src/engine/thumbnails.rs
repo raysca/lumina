@@ -63,8 +63,13 @@ impl TileJob {
         }
         let is_video = item.media_type == MediaType::Video;
         let decode = move || {
-            let frame =
-                LuminaEngine::decode_and_cache(&cache, &item, plan.decode_size, plan.cacheable);
+            let frame = LuminaEngine::decode_and_cache(
+                &catalog,
+                &cache,
+                &item,
+                plan.decode_size,
+                plan.cacheable,
+            );
             callback(frame.map(|frame| edits::apply_edits(frame, &plan.edits)));
         };
         if !is_video {
@@ -235,9 +240,13 @@ impl LuminaEngine {
         // The edit preview's source: shown now, so the viewer's lane.
         self.decoder
             .spawn_viewer(move || match catalog.get_item_by_id(id) {
-                Ok(Some(item)) => {
-                    callback(Self::decode_through_cache(&cache, &item, target_size, true))
-                }
+                Ok(Some(item)) => callback(Self::decode_through_cache(
+                    &catalog,
+                    &cache,
+                    &item,
+                    target_size,
+                    true,
+                )),
                 Ok(None) => callback(None),
                 Err(err) => {
                     log::warn!("failed to read item {id:?} for an unedited frame: {err:?}");
@@ -256,13 +265,15 @@ impl LuminaEngine {
         F: FnOnce(Option<DecodedFrame>),
     {
         let plan = ThumbnailPlan::new(&catalog, &item, target_size);
-        let frame = Self::decode_through_cache(&cache, &item, plan.decode_size, plan.cacheable);
+        let frame =
+            Self::decode_through_cache(&catalog, &cache, &item, plan.decode_size, plan.cacheable);
         callback(frame.map(|frame| edits::apply_edits(frame, &plan.edits)));
     }
 
     /// The unedited decode of `item` at `size`: from the disk cache when
     /// present, else decoded and written back only when `cacheable`.
     fn decode_through_cache(
+        catalog: &Catalog,
         cache: &DiskCache,
         item: &MediaItem,
         size: u32,
@@ -277,18 +288,31 @@ impl LuminaEngine {
         ) {
             return Some(frame);
         }
-        Self::decode_and_cache(cache, item, size, cacheable)
+        Self::decode_and_cache(catalog, cache, item, size, cacheable)
     }
 
     /// Decodes `item` at `size`, writing the result to the disk cache when
     /// `cacheable`. For callers that already missed the cache.
     fn decode_and_cache(
+        catalog: &Catalog,
         cache: &DiskCache,
         item: &MediaItem,
         size: u32,
         cacheable: bool,
     ) -> Option<DecodedFrame> {
-        match DecoderPipeline::decode_media(item.id, item.media_type, &item.path, size) {
+        let decoded = if item.media_type == MediaType::Video {
+            let poster_ms = match catalog.video_poster_ms(item.id) {
+                Ok(ms) => ms,
+                Err(err) => {
+                    log::warn!("failed to read video poster for {:?}: {err:?}", item.id);
+                    None
+                }
+            };
+            DecoderPipeline::decode_video_at(item.id, &item.path, poster_ms, size)
+        } else {
+            DecoderPipeline::decode_media(item.id, item.media_type, &item.path, size)
+        };
+        match decoded {
             Ok(frame) => {
                 if cacheable && size <= MAX_CACHED_DECODE {
                     if let Err(err) = cache.put_cached(

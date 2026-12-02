@@ -121,6 +121,18 @@ impl LuminaApp {
             .map(|i| i.media_type == MediaType::Video)
             .unwrap_or(false);
 
+        if is_video
+            && !self.video.in_pip
+            && !self.video_unplayable()
+            && cmd_or_ctrl
+            && keystroke.modifiers.shift
+            && !keystroke.modifiers.alt
+            && key.eq_ignore_ascii_case("t")
+        {
+            self.set_video_thumbnail_at_playhead(cx);
+            return true;
+        }
+
         if key.eq_ignore_ascii_case("p") && keystroke.modifiers.alt && !cmd_or_ctrl {
             self.toggle_pip(cx);
             return true;

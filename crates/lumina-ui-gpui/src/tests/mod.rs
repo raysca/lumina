@@ -126,6 +126,7 @@ mod video_bookmarks;
 mod video_controls;
 mod video_filters;
 mod video_player;
+mod video_poster;
 mod video_scrub;
 mod video_scrub_drag;
 mod video_tiles;

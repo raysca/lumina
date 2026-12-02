@@ -786,6 +786,39 @@ impl LuminaEngine {
         self.catalog.restore_bookmark(bookmark)
     }
 
+    /// Custom poster timestamp in milliseconds for `id`, or `None` for the default frame.
+    pub fn video_poster_ms(&self, id: MediaId) -> Result<Option<i64>> {
+        self.catalog.video_poster_ms(id)
+    }
+
+    /// Sets the custom poster timestamp in milliseconds for `id`, evicts its
+    /// cached thumbnails, and returns the previous custom timestamp (if any).
+    pub fn set_video_poster(&self, id: MediaId, position_ms: i64) -> Result<Option<i64>> {
+        let previous = self.catalog.set_video_poster(id, position_ms)?;
+        self.evict_item_thumbnails(id);
+        Ok(previous)
+    }
+
+    /// Clears the custom poster timestamp for `id`, evicts its cached
+    /// thumbnails, and returns the previous custom timestamp (if any).
+    pub fn clear_video_poster(&self, id: MediaId) -> Result<Option<i64>> {
+        let previous = self.catalog.clear_video_poster(id)?;
+        if previous.is_some() {
+            self.evict_item_thumbnails(id);
+        }
+        Ok(previous)
+    }
+
+    fn evict_item_thumbnails(&self, id: MediaId) {
+        if let Ok(Some(item)) = self.catalog.get_item_by_id(id) {
+            self.cache.remove_cached_items([(
+                item.path.as_path(),
+                item.file_size,
+                item.mtime_epoch_ms,
+            )]);
+        }
+    }
+
     /// Each id's edits (rotation, crop, exposure, auto-enhance); ids not in
     /// the catalog are left out.
     pub fn get_edits(&self, ids: &[MediaId]) -> Result<HashMap<MediaId, Edits>> {

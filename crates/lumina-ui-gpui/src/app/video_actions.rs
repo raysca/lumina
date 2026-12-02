@@ -829,6 +829,110 @@ pub(super) fn fill_missing_dimensions(item: &mut MediaItem, width: u32, height: 
     }
 }
 
+impl LuminaApp {
+    /// Returns the single selected video id (viewer item when open outside PiP,
+    /// else single grid/viewer selection if it is a video).
+    pub(crate) fn selected_video_id(&self) -> Option<MediaId> {
+        if self.is_fullscreen_viewer {
+            if !self.video.in_pip {
+                if let Some(id) = self
+                    .video
+                    .item
+                    .as_ref()
+                    .filter(|item| item.media_type == MediaType::Video)
+                    .map(|item| item.id)
+                {
+                    return Some(id);
+                }
+            }
+            return self
+                .selected_item
+                .as_ref()
+                .filter(|item| item.media_type == MediaType::Video)
+                .map(|item| item.id);
+        }
+        let id = self.single_selected_id()?;
+        self.selected_item
+            .as_ref()
+            .filter(|item| item.id == id && item.media_type == MediaType::Video)
+            .map(|item| item.id)
+    }
+
+    /// Sets the open video's custom thumbnail to the current playhead frame.
+    pub fn set_video_thumbnail_at_playhead(&mut self, cx: &mut Context<Self>) {
+        if !self.loop_range_applies() {
+            return;
+        }
+        let Some(id) = self.bookmark_media() else {
+            return;
+        };
+        let Some(engine) = self.grid_state.as_ref().map(|s| s.engine.clone()) else {
+            return;
+        };
+        let at = self.current_player_position();
+        let position_ms = if at.is_finite() && at > 0.0 {
+            (at * 1000.0).round() as i64
+        } else {
+            0
+        };
+        let previous = match engine.set_video_poster(id, position_ms) {
+            Ok(prev) => prev,
+            Err(err) => {
+                self.set_error(format!("Couldn't set video thumbnail: {err:#}"), cx);
+                return;
+            }
+        };
+        self.evict_grid_thumbnails(&[id]);
+        self.push_undo(crate::app::undo::UndoAction::VideoPoster {
+            id,
+            before: previous,
+            after: Some(position_ms),
+        });
+        let message = crate::i18n::t("video.thumbnail_set").replace(
+            "{time}",
+            &crate::app::video_bookmarks::bookmark_time(position_ms),
+        );
+        self.set_last_action(message.clone());
+        self.show_undo_toast(message, cx);
+        cx.notify();
+    }
+
+    /// Resets the selected or open video's custom thumbnail back to the
+    /// default frame.
+    pub fn reset_video_thumbnail(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.selected_video_id() else {
+            return;
+        };
+        let Some(engine) = self.grid_state.as_ref().map(|s| s.engine.clone()) else {
+            return;
+        };
+        let previous = match engine.clear_video_poster(id) {
+            Ok(prev) => prev,
+            Err(err) => {
+                self.set_error(format!("Couldn't reset video thumbnail: {err:#}"), cx);
+                return;
+            }
+        };
+        let Some(prev_ms) = previous else {
+            let message = crate::i18n::t("video.thumbnail_already_default");
+            self.set_last_action(message.clone());
+            self.show_toast(message, cx);
+            cx.notify();
+            return;
+        };
+        self.evict_grid_thumbnails(&[id]);
+        self.push_undo(crate::app::undo::UndoAction::VideoPoster {
+            id,
+            before: Some(prev_ms),
+            after: None,
+        });
+        let message = crate::i18n::t("video.thumbnail_reset");
+        self.set_last_action(message.clone());
+        self.show_undo_toast(message, cx);
+        cx.notify();
+    }
+}
+
 #[cfg(test)]
 mod dimension_tests {
     use super::fill_missing_dimensions;

@@ -259,7 +259,9 @@ impl LuminaApp {
             | CommandId::AddBookmark
             | CommandId::ShowBookmarks
             | CommandId::PreviousBookmark
-            | CommandId::NextBookmark => self.loop_range_applies(),
+            | CommandId::NextBookmark
+            | CommandId::SetVideoThumbnail => self.loop_range_applies(),
+            CommandId::ResetVideoThumbnail => self.selected_video_id().is_some(),
             CommandId::PreviousItem | CommandId::NextItem => {
                 self.is_fullscreen_viewer && self.slideshow.is_none()
             }

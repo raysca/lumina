@@ -122,7 +122,7 @@ impl LuminaApp {
     /// again after a display-only edit (rotation, and later edits and
     /// external saves): the GPU texture cache is keyed by id alone. The grid
     /// re-requests the visible thumbnails when it next paints.
-    pub(crate) fn evict_rendered(&mut self, ids: &[MediaId]) {
+    pub(crate) fn evict_grid_thumbnails(&mut self, ids: &[MediaId]) {
         let Some(state) = self.grid_state.as_ref() else {
             return;
         };
@@ -140,6 +140,10 @@ impl LuminaApp {
         for image in stale {
             self.retire_image(image);
         }
+    }
+
+    pub(crate) fn evict_rendered(&mut self, ids: &[MediaId]) {
+        self.evict_grid_thumbnails(ids);
         // The open item's full-size frame is re-requested through the normal
         // background path, so the decoder, not the UI, transforms it.
         if let Some(open) = self

@@ -204,6 +204,17 @@ pub(super) fn render(
         .when(bookmarks_offered(this), |zone| {
             zone.child(
                 round_button(
+                    "video-set-thumbnail",
+                    Icon::ImagePlus,
+                    t("video.set_thumbnail"),
+                    false,
+                )
+                .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
+                    this.set_video_thumbnail_at_playhead(cx);
+                })),
+            )
+            .child(
+                round_button(
                     "video-bookmark-add",
                     Icon::BookmarkPlus,
                     t("video.bookmark_add"),

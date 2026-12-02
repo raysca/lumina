@@ -222,6 +222,32 @@ pub(crate) fn decode_at(
     Ok(frames)
 }
 
+/// Decodes a single frame of the video at `path` at `position_ms`, fitted
+/// inside `target_size` square, with zero-tolerance seeking.
+pub(crate) fn decode_at_time(
+    id: MediaId,
+    path: &Path,
+    position_ms: i64,
+    target_size: u32,
+    timeout: Duration,
+) -> Result<DecodedFrame> {
+    let time_secs = (position_ms.max(0) as f64) / 1000.0;
+    let cancel = AtomicI32::new(0);
+    let mut frames = decode_at(
+        path,
+        &[time_secs],
+        target_size,
+        Duration::ZERO,
+        timeout,
+        &cancel,
+    )?;
+    let (_, mut frame) = frames
+        .pop()
+        .ok_or_else(|| anyhow::anyhow!("no frame decoded at {position_ms} ms"))?;
+    frame.id = id;
+    Ok(frame)
+}
+
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 pub(crate) fn decode_at(
     _path: &Path,
