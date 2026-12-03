@@ -1,0 +1,193 @@
+<!doctype html>
+<!--
+  Source for the README's designed images (docs/assets/readme/).
+  render.sh opens this page once per asset as assets.html?a=<id>&t=<light|dark>
+  and screenshots it. Edit the copy here, then run scripts/readme-assets/render.sh.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+  @font-face { font-family: "Inter"; src: url("../../resources/fonts/Inter-Regular.otf"); font-weight: 400; }
+  @font-face { font-family: "Inter"; src: url("../../resources/fonts/Inter-Medium.otf"); font-weight: 500; }
+  @font-face { font-family: "Inter"; src: url("../../resources/fonts/Inter-SemiBold.otf"); font-weight: 600; }
+  @font-face { font-family: "Inter Tight"; src: url("../../resources/fonts/InterTight-SemiBold.ttf"); font-weight: 600; }
+  @font-face { font-family: "JetBrains Mono"; src: url("../../resources/fonts/JetBrainsMono-Regular.ttf"); }
+
+  :root {
+    --amber: #e9a23b; --amber-hi: #f6c46e; --amber-lo: #d9822b; --amber-ink: #1a1206;
+    --graphite: #0a0a0c; --panel: #141417; --line: #27272a;
+    /* Light theme: text sits on GitHub's white page. */
+    --fg: #18181b; --fg-2: #52525b; --card: #f6f6f4; --card-line: #e4e4e1; --accent: #b86d10;
+  }
+  body.dark {
+    /* Dark theme: text sits on GitHub's #0d1117 page. */
+    --fg: #f4f4f2; --fg-2: #a1a1aa; --card: #16161a; --card-line: #2a2a2f; --accent: var(--amber);
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { background: transparent; }
+  body { font-family: "Inter", sans-serif; color: var(--fg); -webkit-font-smoothing: antialiased; }
+  .asset { display: none; position: relative; overflow: hidden; }
+  .asset.on { display: flex; }
+  .ic {
+    display: inline-block; width: var(--sz, 20px); height: var(--sz, 20px); background: currentColor;
+    -webkit-mask: var(--i) center / contain no-repeat;
+  }
+
+  /* ---------- hero (always dark, opaque) ---------- */
+  #hero {
+    width: 1200px; height: 600px; background: var(--graphite); color: #f4f4f2;
+    align-items: center; padding-left: 72px;
+  }
+  #hero::before {
+    content: ""; position: absolute; inset: 0;
+    background:
+      radial-gradient(700px 420px at 78% 60%, rgba(233,162,59,.22), transparent 70%),
+      radial-gradient(500px 300px at 8% 0%, rgba(233,162,59,.10), transparent 70%);
+  }
+  #hero .copy { position: relative; width: 470px; z-index: 1; }
+  #hero .brand { display: flex; align-items: center; gap: 14px; margin-bottom: 34px; }
+  #hero .brand img { width: 52px; height: 52px; }
+  #hero .brand span { font: 600 30px "Inter Tight"; letter-spacing: -0.01em; }
+  #hero h1 { font: 600 54px/1.04 "Inter Tight"; letter-spacing: -0.025em; }
+  #hero h1 em { font-style: normal; color: var(--amber); }
+  #hero p { margin-top: 20px; font-size: 18px; line-height: 1.5; color: #a1a1aa; }
+  #hero .pills { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 30px; }
+  #hero .pill {
+    display: inline-flex; align-items: center; gap: 7px; padding: 7px 12px; border-radius: 999px;
+    border: 1px solid #2f2f34; background: rgba(255,255,255,.03); font-size: 14px; color: #d4d4d8;
+  }
+  #hero .pill .ic { --sz: 15px; color: var(--amber); }
+  #hero .shot {
+    position: absolute; left: 590px; top: 70px; width: 900px; border-radius: 12px; overflow: hidden;
+    border: 1px solid #333338;
+    box-shadow: 0 40px 100px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.04) inset;
+  }
+  #hero .shot img { display: block; width: 100%; }
+
+  /* ---------- download buttons (opaque pills, one theme) ---------- */
+  .btn {
+    width: 280px; height: 56px; border-radius: 999px; align-items: center; justify-content: center; gap: 10px;
+    font: 600 18px "Inter"; letter-spacing: -0.005em;
+  }
+  .btn .ic { --sz: 20px; }
+  .btn.primary { background: linear-gradient(180deg, var(--amber-hi), var(--amber) 55%, var(--amber-lo)); color: var(--amber-ink); }
+  .btn.ghost { background: #1c1c20; color: #f4f4f2; box-shadow: inset 0 0 0 1px #34343a; }
+
+  /* ---------- section headings (transparent, light + dark) ---------- */
+  .heading { width: 1000px; height: 150px; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+  .heading small {
+    display: inline-flex; align-items: center; gap: 8px; margin-bottom: 14px;
+    font: 500 15px "JetBrains Mono"; letter-spacing: .14em; text-transform: uppercase; color: var(--accent);
+  }
+  .heading small .ic { --sz: 17px; }
+  .heading h2 { font: 600 58px/1 "Inter Tight"; letter-spacing: -0.025em; }
+
+  /* ---------- feature cards (transparent corners, light + dark) ---------- */
+  .card {
+    width: 600px; height: 300px; border-radius: 22px; background: var(--card); border: 1px solid var(--card-line);
+    flex-direction: column; justify-content: flex-end; padding: 40px;
+  }
+  .card::before {
+    content: ""; position: absolute; right: -80px; top: -80px; width: 320px; height: 320px;
+    background: radial-gradient(closest-side, rgba(233,162,59,.28), transparent);
+  }
+  .card .badge {
+    position: absolute; left: 40px; top: 40px; width: 64px; height: 64px; border-radius: 16px;
+    display: grid; place-items: center; color: var(--amber-ink);
+    background: linear-gradient(180deg, var(--amber-hi), var(--amber-lo));
+  }
+  .card .badge .ic { --sz: 32px; }
+  .card h3 { font: 600 40px/1.05 "Inter Tight"; letter-spacing: -0.02em; }
+  .card p { margin-top: 10px; font-size: 20px; line-height: 1.4; color: var(--fg-2); }
+
+  /* ---------- icon tiles for table lead-ins (opaque, one theme) ---------- */
+  #tile {
+    width: 56px; height: 56px; border-radius: 15px; align-items: center; justify-content: center;
+    color: var(--amber-ink); background: linear-gradient(180deg, var(--amber-hi), var(--amber) 55%, var(--amber-lo));
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.35);
+  }
+  #tile .ic { --sz: 28px; }
+
+  /* ---------- files diagram (transparent, light + dark) ---------- */
+  #files { width: 1000px; height: 360px; align-items: center; justify-content: center; }
+  #files .tree {
+    width: 860px; padding: 34px 40px; border-radius: 20px; background: var(--card); border: 1px solid var(--card-line);
+    font: 20px/1 "JetBrains Mono";
+  }
+  #files .row { display: flex; align-items: center; gap: 14px; height: 50px; }
+  #files .row .ic { --sz: 22px; color: var(--fg-2); flex-shrink: 0; }
+  #files .row.in { padding-left: 38px; }
+  #files .row.xmp, #files .row.xmp .ic { color: var(--accent); }
+  #files .note { margin-left: auto; font: 16px "Inter"; color: var(--fg-2); }
+  #files .row.xmp .note { color: var(--accent); }
+</style>
+</head>
+<body>
+
+<section class="asset" id="hero">
+  <div class="copy">
+    <div class="brand"><img src="../../resources/brand/lumina-icon.svg" alt=""><span>Lumina</span></div>
+    <h1>Your photos and videos. <em>Yours alone.</em></h1>
+    <p>A fast, private library for macOS and Linux. No account, no cloud, no telemetry.</p>
+    <div class="pills">
+      <span class="pill"><i class="ic" style="--i:url(../../resources/icons/shield-check.svg)"></i>Private</span>
+      <span class="pill"><i class="ic" style="--i:url(../../resources/icons/film.svg)"></i>Video player</span>
+      <span class="pill"><i class="ic" style="--i:url(../../resources/icons/picture-in-picture-2.svg)"></i>Picture-in-Picture</span>
+      <span class="pill"><i class="ic" style="--i:url(../../resources/icons/download.svg)"></i>Video downloads</span>
+      <span class="pill"><i class="ic" style="--i:url(../../resources/icons/zap.svg)"></i>120 Hz</span>
+    </div>
+  </div>
+  <div class="shot"><img src="../../docs/assets/screenshots/hero.webp" alt=""></div>
+</section>
+
+<section class="asset btn primary" id="btn-mac"><i class="ic" style="--i:url(../../resources/icons/download.svg)"></i>Download for macOS</section>
+<section class="asset btn primary" id="btn-linux"><i class="ic" style="--i:url(../../resources/icons/download.svg)"></i>Download for Linux</section>
+<section class="asset btn ghost" id="btn-site"><i class="ic" style="--i:url(../../resources/icons/external-link.svg)"></i>Visit the website</section>
+
+<section class="asset heading" id="h-private"><small><i class="ic" style="--i:url(../../resources/icons/shield-check.svg)"></i>Private</small><h2>Turn off your Wi-Fi. It still works.</h2></section>
+<section class="asset heading" id="h-video"><small><i class="ic" style="--i:url(../../resources/icons/film.svg)"></i>Video</small><h2>A real player, not an afterthought</h2></section>
+<section class="asset heading" id="h-download"><small><i class="ic" style="--i:url(../../resources/icons/download.svg)"></i>Downloads</small><h2>Paste a link. Keep the video.</h2></section>
+<section class="asset heading" id="h-fast"><small><i class="ic" style="--i:url(../../resources/icons/zap.svg)"></i>Fast</small><h2>120 Hz across thousands of files</h2></section>
+<section class="asset heading" id="h-cull"><small><i class="ic" style="--i:url(../../resources/icons/star.svg)"></i>Culling</small><h2>Cull a shoot without the mouse</h2></section>
+<section class="asset heading" id="h-search"><small><i class="ic" style="--i:url(../../resources/icons/search.svg)"></i>Search</small><h2>Find anything, instantly</h2></section>
+<section class="asset heading" id="h-files"><small><i class="ic" style="--i:url(../../resources/icons/folder-open.svg)"></i>No lock-in</small><h2>Files you own</h2></section>
+
+<section class="asset card" id="card-private">
+  <div class="badge"><i class="ic" style="--i:url(../../resources/icons/shield-check.svg)"></i></div>
+  <h3>Private by design</h3><p>No account, no cloud, no telemetry. Maps work offline.</p>
+</section>
+<section class="asset card" id="card-video">
+  <div class="badge"><i class="ic" style="--i:url(../../resources/icons/picture-in-picture-2.svg)"></i></div>
+  <h3>Videos, done properly</h3><p>Bookmarks, Picture-in-Picture, loops and real-frame scrubbing.</p>
+</section>
+<section class="asset card" id="card-download">
+  <div class="badge"><i class="ic" style="--i:url(../../resources/icons/download.svg)"></i></div>
+  <h3>Built-in downloader</h3><p>YouTube, Vimeo and HLS links, straight into your library.</p>
+</section>
+<section class="asset card" id="card-files">
+  <div class="badge"><i class="ic" style="--i:url(../../resources/icons/folder-open.svg)"></i></div>
+  <h3>Zero lock-in</h3><p>Plain folders and standard XMP sidecars. Originals never touched.</p>
+</section>
+
+<!-- render.sh picks the glyph with &i=<lucide name from resources/icons>. -->
+<section class="asset" id="tile"><i class="ic"></i></section>
+
+<section class="asset" id="files">
+  <div class="tree">
+    <div class="row"><i class="ic" style="--i:url(../../resources/icons/folder-open.svg)"></i>Pictures/2026 Kyoto/</div>
+    <div class="row in"><i class="ic" style="--i:url(../../resources/icons/file-image.svg)"></i>IMG_0412.HEIC<span class="note">your original, never modified</span></div>
+    <div class="row in xmp"><i class="ic" style="--i:url(../../resources/icons/tag.svg)"></i>IMG_0412.xmp<span class="note">rating, keywords, caption</span></div>
+    <div class="row in"><i class="ic" style="--i:url(../../resources/icons/file-image.svg)"></i>IMG_0413.JPG</div>
+    <div class="row in xmp"><i class="ic" style="--i:url(../../resources/icons/tag.svg)"></i>IMG_0413.xmp<span class="note">readable by Lightroom &amp; darktable</span></div>
+  </div>
+</section>
+
+<script>
+  const q = new URLSearchParams(location.search);
+  document.getElementById(q.get("a")).classList.add("on");
+  if (q.get("t") === "dark") document.body.classList.add("dark");
+  if (q.get("i")) document.querySelector("#tile .ic").style.setProperty("--i", `url(../../resources/icons/${q.get("i")}.svg)`);
+</script>
+</body>
+</html>
