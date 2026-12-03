@@ -187,3 +187,30 @@ kbd { font: 13px "JetBrains Mono", ui-monospace, monospace; padding: 2px 7px; bo
 
 /* Files you own: the sidecar diagram */
 .files-art { display: block; width: 880px; margin: 56px auto 0; height: auto; }
+
+/* Download: platform cards, the second split button, build from source */
+#download h2 { font-size: 104px; }
+.platforms { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 64px; }
+.platform { transition: border-color .15s; }
+.platform:hover { border-color: #3a3a40; }
+.platform h3 { margin-top: 0; }
+.platform.muted { opacity: .6; }
+.platform.mine { border-color: rgba(233,162,59,.5); }
+.platform .badge { float: right; font: 12px "JetBrains Mono", monospace; color: var(--amber-ink); background: var(--amber); padding: 4px 8px; border-radius: 6px; }
+#download .fine { margin-top: 20px; }
+#download .cta { justify-content: center; margin-top: 36px; }
+.source { margin: 48px auto 0; max-width: 520px; text-align: left; color: var(--text-2); font-size: 15px; }
+.source pre { margin-top: 10px; padding: 18px 20px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line);
+  font: 14px/1.7 "JetBrains Mono", monospace; color: var(--text); overflow-x: auto; }
+
+/* FAQ */
+.narrow { max-width: 860px; }
+#faq { padding-top: 40px; }
+#faq h2 { font-size: 56px; }
+.faq { margin-top: 36px; border-top: 1px solid var(--line); }
+.faq details { border-bottom: 1px solid var(--line); }
+.faq summary { cursor: pointer; padding: 22px 0; font: 600 20px "Inter Tight", sans-serif; list-style: none; display: flex; justify-content: space-between; gap: 16px; }
+.faq summary::-webkit-details-marker { display: none; }
+.faq summary::after { content: "+"; color: var(--amber); font: 400 24px/1 "Inter", sans-serif; }
+.faq details[open] summary::after { content: "\2212"; }
+.faq details p { padding: 0 0 22px; max-width: 720px; color: var(--text-2); font-size: 17px; line-height: 1.6; }

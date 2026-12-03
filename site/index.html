@@ -178,8 +178,54 @@
     <img class="files-art" src="assets/readme/files-dark.png" alt="A folder of photos with an XMP sidecar next to each original: the original is never modified, and the sidecar holds rating, keywords and caption" loading="lazy">
   </div>
 </section>
-<section class="chapter center" id="download"></section>
-<section class="chapter" id="faq"></section>
+<div class="sep"></div>
+
+<section class="chapter center" id="download">
+  <div class="glow" aria-hidden="true"></div>
+  <div class="wrap">
+    <h2>Take your library <em>back.</em></h2>
+    <p class="lede">Free and open source. Point it at a folder, or try the sample library first.</p>
+    <div class="platforms">
+      <a class="card platform" data-os="mac" href="https://github.com/raysca/lumina/releases/download/v{{VERSION}}/Lumina-v{{VERSION}}.dmg"><div class="body"><h3>macOS 12+</h3><p>Apple silicon and Intel. <code>.dmg</code> preview build, not signed yet.</p></div></a>
+      <a class="card platform" data-os="linux" href="https://github.com/raysca/lumina/releases/download/v{{VERSION}}/Lumina-v{{VERSION}}-linux-amd64.deb"><div class="body"><h3>Linux</h3><p>x86_64, Ubuntu 24.04 or newer. <code>.deb</code> package; Flatpak coming soon.</p></div></a>
+      <a class="card platform muted" href="https://github.com/raysca/lumina/blob/main/ROADMAP.md"><div class="body"><h3>Windows</h3><p>Planned. Follow the roadmap.</p></div></a>
+    </div>
+    <p class="fine">First time on macOS? <a href="#gatekeeper">How to open a preview build</a>.</p>
+    <div class="cta">
+      <div class="split">
+        <a class="split-main" data-download href="https://github.com/raysca/lumina/releases"><i class="ic ic-download"></i><span data-download-label>Download</span></a>
+        <button class="split-more" type="button" aria-expanded="false" aria-controls="platform-menu-2" aria-label="Other downloads" hidden><i class="ic ic-chevron-down"></i></button>
+        <ul class="split-menu" id="platform-menu-2" hidden>
+          <li><a data-os-link="mac" href="https://github.com/raysca/lumina/releases/download/v{{VERSION}}/Lumina-v{{VERSION}}.dmg">macOS (.dmg)</a></li>
+          <li><a data-os-link="linux" href="https://github.com/raysca/lumina/releases/download/v{{VERSION}}/Lumina-v{{VERSION}}-linux-amd64.deb">Linux (.deb)</a></li>
+          <li><a href="https://github.com/raysca/lumina/releases">All releases</a></li>
+        </ul>
+      </div>
+      <a class="ghost" href="https://github.com/raysca/lumina"><i class="ic ic-github"></i>View the source</a>
+    </div>
+    <div class="source">
+      <p>Or build from source with Rust 1.95+:</p>
+<pre>git clone https://github.com/raysca/lumina
+cd lumina
+cargo run -p lumina-ui-gpui</pre>
+    </div>
+  </div>
+</section>
+
+<section class="chapter" id="faq">
+  <div class="wrap narrow">
+    <h2>Questions</h2>
+    <div class="faq">
+      <details id="gatekeeper"><summary>macOS says Lumina can&rsquo;t be opened</summary><p>Preview builds are not signed with an Apple Developer ID yet, so macOS blocks the first launch. Move Lumina to Applications and open it once. Then go to System Settings &rsaquo; Privacy &amp; Security and click Open Anyway (on macOS 12 to 14: Control-click Lumina &rsaquo; Open), and confirm. After that it opens normally.</p></details>
+      <details><summary>Is Lumina really free and open source?</summary><p>Yes. Lumina is open source under the MIT licence, so you can inspect every line of code or build it yourself. There is no paid tier, no account and no storage plan to upsell.</p></details>
+      <details><summary>Does Lumina send any telemetry or upload anything?</summary><p>Never. There is no tracking, telemetry or crash reporting. Lumina only goes online when you choose Check for Updates (or turn on daily checks, which are off by default) or paste a link into Import Video from URL.</p></details>
+      <details><summary>Will it change or move my files?</summary><p>No. Lumina never modifies your originals. Edits are stored in its catalogue and applied on screen, and metadata is written to XMP sidecars next to your files. Importing copies files into dated folders; opening a folder indexes it in place.</p></details>
+      <details><summary>Which photo and video formats does it support?</summary><p>JPEG, PNG, WebP, HEIC, TIFF and common camera RAW files, plus MP4, MOV, M4V, AVI and MKV video. Linux does not preview HEIC or RAW yet. <a href="https://github.com/raysca/lumina/blob/main/docs/features.md#supported-formats">Format details</a></p></details>
+      <details><summary>Can I use it with Lightroom or my favourite editor?</summary><p>Yes. Lumina reads and writes Adobe-compatible XMP sidecars, and Edit in&hellip; (<kbd data-linux-key="Ctrl+E">⌘E</kbd>) opens any photo in the editor you choose. Lumina is a library and culling tool, not a RAW developer.</p></details>
+      <details><summary>What about Windows?</summary><p>Windows is planned. Watch the repository&rsquo;s releases on GitHub to hear when it lands.</p></details>
+    </div>
+  </div>
+</section>
 
 </main>
 
