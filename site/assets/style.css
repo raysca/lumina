@@ -165,3 +165,25 @@ kbd { font: 13px "JetBrains Mono", ui-monospace, monospace; padding: 2px 7px; bo
 .tree b { color: var(--amber-hi); font-weight: 400; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .chips code { font-size: 13px; background: #1d1a14; border: 1px solid #3a2f1d; padding: 5px 9px; border-radius: 8px; }
+
+/* Video: the player beside four features */
+.video-row { display: grid; grid-template-columns: 1.55fr 1fr; gap: 16px; margin-top: 64px; align-items: stretch; }
+.video-row > .window { align-self: start; }
+.feat { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.feat .card .body { padding: 24px; }
+.feat .card h3 { font-size: 20px; }
+.feat .card p { font-size: 15px; }
+
+/* Downloads: the queue behind, the import dialog in front, two notes */
+.dl-stage { position: relative; margin-top: 64px; height: 820px; }
+.dl-stage .back { position: absolute; left: 0; top: 0; width: 80.6%; }
+.dl-stage .front { position: absolute; right: 0; top: 330px; width: 50%; border-radius: 22px; overflow: hidden;
+  box-shadow: 0 50px 120px rgba(0,0,0,.7); border: 1px solid #3a3a40; }
+.dl-stage .front img { display: block; width: 100%; height: auto; }
+.dl-notes { position: absolute; left: 0; top: 650px; width: 45%; display: grid; gap: 22px; }
+.dl-notes div { display: grid; grid-template-columns: 40px 1fr; gap: 16px; }
+.dl-notes p { font-size: 16px; line-height: 1.5; color: var(--text-2); }
+.dl-notes b { display: block; margin-bottom: 2px; color: var(--text); font: 600 19px "Inter Tight", sans-serif; }
+
+/* Files you own: the sidecar diagram */
+.files-art { display: block; width: 880px; margin: 56px auto 0; height: auto; }
