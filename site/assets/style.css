@@ -18,7 +18,7 @@ html { scroll-behavior: smooth; scroll-padding-top: 96px; }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 html, body { background: var(--bg); color: var(--text); font-family: "Inter", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
 body { overflow-x: hidden; }
-img { max-width: 100%; }
+img { max-width: 100%; height: auto; }
 a { color: inherit; text-decoration: none; }
 p a, details a { color: var(--amber-hi); text-decoration: underline; text-underline-offset: 3px; }
 code { font: .9em "JetBrains Mono", ui-monospace, monospace; color: var(--amber-hi); }
@@ -214,3 +214,64 @@ kbd { font: 13px "JetBrains Mono", ui-monospace, monospace; padding: 2px 7px; bo
 .faq summary::after { content: "+"; color: var(--amber); font: 400 24px/1 "Inter", sans-serif; }
 .faq details[open] summary::after { content: "\2212"; }
 .faq details p { padding: 0 0 22px; max-width: 720px; color: var(--text-2); font-size: 17px; line-height: 1.6; }
+
+/* Tablets: the hero stacks (copy, then the app with the Wi-Fi panel over its
+   top edge) and grids drop to two columns. */
+@media (max-width: 1100px) {
+  .hero { min-height: 0; padding: 150px 0 40px; }
+  .hero .copy { width: auto; max-width: 640px; }
+  .hero h1 { font-size: 80px; }
+  .hero .sub { max-width: 560px; }
+  .net { position: relative; left: auto; top: auto; margin: 72px 0 -36px 48px; }
+  .hero .shot { position: relative; left: auto; top: auto; width: auto; margin-inline: 32px; }
+  .chapter { padding: 112px 0; }
+  .chapter h2 { font-size: 64px; }
+  #download h2 { font-size: 80px; }
+  .stats { grid-template-columns: repeat(2, 1fr); }
+  .photos-grid { grid-template-columns: repeat(2, 1fr); }
+  .p-search { grid-column: span 2; } .p-album, .p-third { grid-column: span 1; }
+  .p-search > img, .p-album > img { height: 360px; }
+  .video-row { grid-template-columns: 1fr; }
+  .dl-stage { height: auto; }
+  .dl-stage .back, .dl-stage .front, .dl-notes { position: static; }
+  .dl-stage .back { width: 100%; }
+  .dl-stage .front { position: relative; top: auto; right: auto; width: min(620px, 92%); margin: -80px 0 0 auto; }
+  .dl-notes { width: auto; margin-top: 40px; }
+  .files-art { width: 100%; }
+}
+
+/* Phones: one column; the nav keeps the brand, Download and GitHub. */
+@media (max-width: 720px) {
+  .wrap { width: calc(100% - 40px); }
+  .nav { width: calc(100% - 24px); top: 12px; gap: 12px; padding: 0 10px 0 14px; }
+  .nav ul { display: none; }
+  .nav .nav-dl { display: inline-flex; align-items: center; height: 38px; margin-left: auto; padding: 0 14px; border-radius: 10px;
+    background: var(--amber); color: var(--amber-ink); font: 600 15px "Inter", sans-serif; }
+  .hero { padding-top: 120px; }
+  .hero h1 { font-size: 56px; }
+  .hero h1 .tag { bottom: -40px; font-size: 13px; }
+  .hero .sub { margin-top: 64px; font-size: 18px; }
+  .net { width: 260px; margin: 56px 0 -30px 20px; }
+  .hero .shot { margin-inline: 20px; }
+  .split, .ghost { height: 50px; font-size: 16px; }
+  .chapter { padding: 88px 0; }
+  .chapter h2 { font-size: 44px; }
+  #download h2 { font-size: 52px; }
+  #faq h2 { font-size: 40px; }
+  .chapter .lede { font-size: 18px; }
+  .ledger { margin-top: 40px; }
+  .ledger .row { grid-template-columns: 1fr; gap: 6px; padding: 18px 20px; }
+  .ledger .off { text-align: left; }
+  .ledger-head { padding: 18px 20px; }
+  .promises, .platforms, .feat, .photos-grid { grid-template-columns: 1fr; }
+  .p-search, .p-album, .p-third { grid-column: span 1; }
+  .p-search > img, .p-album > img, .p-third > img { height: 240px; }
+  .stats { gap: 10px; margin-top: 40px; }
+  .stat { padding: 22px 18px; }
+  .stat b { font-size: 44px; }
+  .stat b small { font-size: 22px; }
+  .stat span { font-size: 14px; }
+  .card .body { padding: 22px; }
+  .dl-stage .front { margin-top: -40px; }
+  .faq summary { font-size: 18px; }
+}
