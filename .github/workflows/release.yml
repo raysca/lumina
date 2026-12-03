@@ -567,32 +567,7 @@ jobs:
       - name: Write the release notes
         run: |
           set -euo pipefail
-          VERSION="$(jq -r '.version' release-gates.json)"
-          COMMIT="$(jq -r '.commit' release-gates.json)"
-          TAG="$(jq -r '.tag' release-gates.json)"
-          {
-            echo "Lumina v$VERSION"
-            echo ""
-            echo "Commit: \`$COMMIT\`"
-            echo ""
-            if [[ "$(jq -r '.gates.macos_notarized' release-gates.json)" != "true" ]]; then
-              echo "> **Preview build.** This macOS app is not signed with a Developer ID and notarized,"
-              echo "> so macOS will ask you to approve it. Open **System Settings › Privacy & Security**,"
-              echo "> click **Open Anyway** (macOS 12–14: right-click Lumina › Open), and confirm."
-              echo ">"
-              echo "> **Updates:** this build cannot install a downloaded release automatically; install"
-              echo "> a later version by hand."
-              echo ""
-            fi
-            if [[ "$(jq -r '.gates.linux_signed' release-gates.json)" == "true" ]]; then
-              echo "Linux: the .deb is in development and is not a supported release yet. Linux is"
-              echo "in development as a whole on Linux; see RELEASING.md."
-              echo ""
-            fi
-            echo "## Artifacts"
-            echo ""
-            for f in release/*; do echo "- \`$(basename "$f")\`"; done
-          } > release-notes.md
+          ./scripts/release_notes.sh release-gates.json release > release-notes.md
           cat release-notes.md
 
       - name: Read the tag
