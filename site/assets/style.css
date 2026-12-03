@@ -194,7 +194,8 @@ kbd { font: 13px "JetBrains Mono", ui-monospace, monospace; padding: 2px 7px; bo
 .platform { transition: border-color .15s; }
 .platform:hover { border-color: #3a3a40; }
 .platform h3 { margin-top: 0; }
-.platform.muted { opacity: .6; }
+.platform.muted h3 { color: var(--text-2); }
+.platform.muted p { color: var(--text-3); }
 .platform.mine { border-color: rgba(233,162,59,.5); }
 .platform .badge { float: right; font: 12px "JetBrains Mono", monospace; color: var(--amber-ink); background: var(--amber); padding: 4px 8px; border-radius: 6px; }
 #download .fine { margin-top: 20px; }

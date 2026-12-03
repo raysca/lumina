@@ -29,10 +29,13 @@ for icon in download chevron-down shield-check zap search film folder-open; do
   cp "$root/resources/icons/$icon.svg" "$out/assets/icons/$icon.svg"
 done
 # Download links name the release files directly: GitHub's /releases/latest
-# skips pre-releases, and every release so far is one.
-version=$(bash "$root/scripts/version.sh" current 2>/dev/null || true)
-if [ -z "$version" ]; then
-  echo "build.sh: could not read version from scripts/version.sh" >&2
+# skips pre-releases, and every release so far is one. CI passes the newest
+# published release in LUMINA_SITE_VERSION, so the links never point at a
+# version that is bumped in the sources but not yet released; locally the
+# source version is used.
+version=${LUMINA_SITE_VERSION:-$(bash "$root/scripts/version.sh" current || true)}
+if ! printf '%s\n' "$version" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+  echo "build.sh: no usable version (got '$version'); want MAJOR.MINOR.PATCH" >&2
   exit 1
 fi
 sed "s/{{VERSION}}/$version/g" "$out/index.html" > "$out/index.html.tmp"

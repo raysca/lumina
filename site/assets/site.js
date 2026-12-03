@@ -7,11 +7,12 @@
 
   // Phones and tablets get the releases page, never a desktop installer.
   // iPhone and iPad browsers say "like Mac OS X", Android says "Linux", and
-  // iPadOS Safari can claim to be a Mac outright, so check touch too.
+  // iPadOS Safari can claim to be a Mac outright, so check touch too. The
+  // only Linux package is amd64, so other Linux machines get the list.
   function detectOs(ua, touchPoints) {
     if (/iPhone|iPad|iPod|Android/i.test(ua)) return null;
     if (/Macintosh|Mac OS X/.test(ua)) return touchPoints > 1 ? null : "mac";
-    if (/Linux|X11/.test(ua)) return "linux";
+    if (/Linux|X11/.test(ua)) return /x86_64|amd64/.test(ua) ? "linux" : null;
     return null;
   }
 

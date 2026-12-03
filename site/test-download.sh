@@ -58,6 +58,7 @@ mac="Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15"
 check macOS "$mac" "Download for macOS" "$files/Lumina-v$version.dmg" shown
 check Linux "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36" \
   "Download for Linux" "$files/Lumina-v$version-linux-amd64.deb" shown
+check "Linux on ARM" "Mozilla/5.0 (X11; Linux aarch64) AppleWebKit/537.36" "Download" "$releases" shown
 check iPhone "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15" "Download" "$releases" shown
 check iPad "Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15" "Download" "$releases" shown
 check Android "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36" "Download" "$releases" shown

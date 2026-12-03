@@ -2,8 +2,11 @@ name: Website
 
 # Builds the static site in site/ (plus fonts and brand art copied from
 # resources/) and publishes it to GitHub Pages. The site has no build tools,
-# trackers or third-party requests.
+# trackers or third-party requests. Download links name the newest published
+# release, so publishing one rebuilds the site.
 on:
+  release:
+    types: [published]
   push:
     branches: [main]
     paths:
@@ -14,7 +17,6 @@ on:
       - docs/assets/screenshots/**
       - docs/assets/library/**
       - docs/assets/readme/**
-      - scripts/version.sh
       - scripts/extract-library-photos.sh
       - .github/workflows/pages.yml
   workflow_dispatch:
@@ -37,7 +39,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Assemble site
-        run: ./site/build.sh _site
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          LUMINA_SITE_VERSION=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --limit 1 \
+            --json tagName --jq '.[0].tagName' | sed 's/^v//')
+          test -n "$LUMINA_SITE_VERSION" || { echo "no published release found" >&2; exit 1; }
+          export LUMINA_SITE_VERSION
+          ./site/build.sh _site
+      - name: Check site
+        run: sh site/check.sh _site
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
