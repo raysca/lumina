@@ -8,7 +8,10 @@ if [[ "$(id -u)" -ne 0 ]]; then
     SUDO="sudo"
 fi
 
-$SUDO dnf install -y \
+# Stock Fedora has no H.264 decoder (ffmpeg-free omits it). The video tests
+# and the smoke run decode an H.264 clip, so install Cisco's OpenH264
+# GStreamer plugin from Fedora's own fedora-cisco-openh264 repository.
+$SUDO dnf install -y --enablerepo=fedora-cisco-openh264 \
     gcc gcc-c++ pkgconf-pkg-config rpm-build \
     libxkbcommon-devel libxkbcommon-x11-devel wayland-devel \
     libX11-devel libxcb-devel xcb-util-devel xcb-util-image-devel \
@@ -19,7 +22,7 @@ $SUDO dnf install -y \
     fontconfig-devel freetype-devel gtk3-devel glib2-devel \
     cairo-devel pango-devel gdk-pixbuf2-devel \
     gstreamer1-devel gstreamer1-plugins-base-devel \
-    gstreamer1-plugins-base gstreamer1-plugins-good ffmpeg-free \
+    gstreamer1-plugins-base gstreamer1-plugins-good gstreamer1-plugin-openh264 ffmpeg-free \
     desktop-file-utils appstream \
     xorg-x11-server-Xvfb xorg-x11-xauth xwininfo xdpyinfo xdotool weston \
     python3 gnupg2 curl

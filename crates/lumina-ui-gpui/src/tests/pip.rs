@@ -1194,15 +1194,16 @@ fn switching_pip_video_clears_previous_pip_frame() {
     let (view, vcx) = app_with_library(&mut cx, lib.engine.clone());
     open_pip_for(&view, vcx, &lib.video_a);
     view.update(vcx, |app, cx| {
-        app.video.pip_frame = Some(crate::app::types::generate_gradient_image(
-            (40, 60, 90),
-            (10, 15, 30),
-            64,
-            64,
-        ));
+        let old = crate::app::types::generate_gradient_image((40, 60, 90), (10, 15, 30), 64, 64);
+        app.video.pip_frame = Some(old.clone());
         app.play_in_pip(lib.video_b.clone(), cx);
+        // The new video's first frame may already stand in (Linux decodes
+        // one during the load; macOS does not), but never the old frame.
         assert!(
-            app.video.pip_frame.is_none(),
+            !app.video
+                .pip_frame
+                .as_ref()
+                .is_some_and(|frame| std::sync::Arc::ptr_eq(frame, &old)),
             "switching PiP to another video must clear the previous video's frame"
         );
     });

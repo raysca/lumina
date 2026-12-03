@@ -95,7 +95,9 @@ runs container-based build, test, X11 smoke, and packaging checks on:
   and verifies install, launch, and clean removal via
   [`scripts/check_rpm_package.sh`](../scripts/check_rpm_package.sh). Stock
   Fedora ships `ffmpeg-free`, which omits patented codecs such as H.264;
-  enabling RPM Fusion `ffmpeg` adds them at runtime.
+  enabling RPM Fusion `ffmpeg` adds them at runtime. CI installs Cisco's
+  OpenH264 GStreamer plugin (`gstreamer1-plugin-openh264`, from Fedora's
+  `fedora-cisco-openh264` repository) so the video tests can decode H.264.
 - **Arch Linux**: installs dependencies with
   [`scripts/install_arch_deps.sh`](../scripts/install_arch_deps.sh), runs tests
   and X11 smoke checks, and verifies building/installing
