@@ -4,13 +4,18 @@
 # Reads release-gates.json (written by release_gates.sh and completed by
 # record_gate.sh) and prints one word to stdout:
 #
-#   publish            every gate holds; create a normal release
-#   draft              degraded; leave a draft for a human to review
-#   draft-prerelease   degraded because macOS is ad-hoc or signed-only; leave a
-#                      pre-release draft (RELEASING.md's preview rules)
+#   publish   every core gate holds; create a normal release, marked latest
+#   draft     a core gate failed or is missing, or this is a dry run; leave a
+#             draft for a human to review
 #
-# Exit code is 0 for publish, 1 for either draft kind, so a workflow step can
-# branch on it with `if` as well as reading the word.
+# A pushed tag is the maintainer saying the build is ready, so macOS signing
+# and notarization do not decide this: they only shape the release notes (an
+# un-notarized build's notes carry the Gatekeeper steps). What does decide it
+# is whether any installed copy could take the update (a signed manifest) and
+# the core release gates.
+#
+# Exit code is 0 for publish, 1 for draft, so a workflow step can branch on it
+# with `if` as well as reading the word.
 #
 # Usage: publish_policy.sh <release-gates.json>
 set -euo pipefail
@@ -19,18 +24,13 @@ GATES_JSON="${1:?usage: publish_policy.sh <release-gates.json>}"
 [[ -f "$GATES_JSON" ]] || { echo "publish_policy: no file at $GATES_JSON" >&2; exit 2; }
 command -v jq >/dev/null || { echo "publish_policy: jq is required" >&2; exit 2; }
 
-# A valid gates file with every relevant boolean true is publishable. The
-# macos_signed/macos_notarized pair decides whether an otherwise-valid release
-# may go out normally or must stay a preview.
+# Every core gate must be present and true; a missing key reads as null, which
+# fails `all`.
 verdict="$(jq -r '
     .gates as $g
-    | ([ $g.version_match, $g.tag_plain_semver, $g.on_main, $g.ci_green,
-         $g.tag_is_new, $g.linux_signed, $g.manifest_signed ] | all)
-    | . as $core
-    | if $core and $g.macos_signed and $g.macos_notarized then "publish"
-      elif $core and ($g.macos_signed and $g.macos_notarized | not) then "draft-prerelease"
-      else "draft"
-      end
+    | if ([ $g.version_match, $g.tag_plain_semver, $g.on_main, $g.ci_green,
+            $g.tag_is_new, $g.linux_signed, $g.manifest_signed ] | all)
+      then "publish" else "draft" end
 ' "$GATES_JSON")"
 
 # A dry run never publishes.

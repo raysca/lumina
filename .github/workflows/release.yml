@@ -9,10 +9,6 @@ on:
         description: "Build and run the gates, but create no tag or release"
         type: boolean
         default: false
-      publish_unsupported_preview:
-        description: "Override: publish this draft as a PRE-RELEASE (never stable). Needs the release-override environment approval"
-        type: boolean
-        default: false
       ref:
         description: "Branch or SHA to build with dry_run (default: the checked-out ref)"
         type: string
@@ -457,10 +453,11 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   # The only job that creates or publishes a release. It reads the final gates
-  # and applies the policy: a fully signed release publishes itself; anything
-  # degraded stays a draft (a pre-release when the macOS app is not notarized),
-  # for a human to review. A macOS failure fails this job before it runs, so no
-  # partial release can appear.
+  # and applies the policy: a tag that passes the core gates publishes a normal
+  # release, marked latest (a pushed tag means "ready"); a failed core gate
+  # leaves a draft for a human to review. macOS signing only shapes the notes.
+  # A macOS failure fails this job before it runs, so no partial release can
+  # appear.
   publish:
     name: publish release
     needs: [preflight, macos, linux, manifest]
@@ -468,11 +465,6 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: write
-      # The manual override publishes a draft the policy would keep draft; it
-      # needs a human approver. Configure `release-override` under Settings >
-      # Environments with required reviewers. The dry-run and normal publish
-      # paths do not need it.
-    environment: ${{ inputs.publish_unsupported_preview && 'release-override' || '' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -522,21 +514,6 @@ jobs:
             echo "policy verdict: draft (dry run)"
             exit 0
           fi
-          # The manual override may only ever publish a preview: it can lift a
-          # draft, never make a non-notarized build a normal stable release, and
-          # never bypass the core blocking gates.
-          if [[ "${{ inputs.publish_unsupported_preview }}" == "true" ]]; then
-            if [[ "$(jq -r '.gates.macos_notarized' release-gates.json)" == "true" ]]; then
-              echo "error: publish_unsupported_preview is for a non-notarized preview; a notarized build publishes itself" >&2
-              exit 1
-            fi
-            if [[ "$(jq -r '[.gates.version_match, .gates.tag_plain_semver, .gates.on_main, .gates.ci_green, .gates.tag_is_new] | all' release-gates.json)" != "true" ]]; then
-              echo "error: publish_unsupported_preview refused because blocking release gates did not pass" >&2
-              exit 1
-            fi
-            echo "verdict=publish-prerelease" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
           rc=0
           verdict="$(./scripts/publish_policy.sh release-gates.json)" || rc=$?
           if [[ $rc -ne 0 && $rc -ne 1 ]]; then
@@ -544,7 +521,7 @@ jobs:
             exit "$rc"
           fi
           case "$verdict" in
-            publish|draft|draft-prerelease) ;;
+            publish|draft) ;;
             *)
               echo "error: unexpected publish_policy verdict '$verdict'" >&2
               exit 1
@@ -627,11 +604,11 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.tag.outputs.name }}
-          # Only `publish` is a normal, stable release. A degraded build stays a
-          # draft; the manual override publishes a draft as a pre-release, never
-          # as stable.
-          draft: ${{ steps.verdict.outputs.verdict == 'draft' || steps.verdict.outputs.verdict == 'draft-prerelease' }}
-          prerelease: ${{ steps.verdict.outputs.verdict == 'draft-prerelease' || steps.verdict.outputs.verdict == 'publish-prerelease' }}
+          # `publish` is a normal release marked latest, so GitHub's "latest
+          # release" (what the update checker and the site read) points at it.
+          draft: ${{ steps.verdict.outputs.verdict == 'draft' }}
+          prerelease: false
+          make_latest: ${{ steps.verdict.outputs.verdict == 'publish' }}
           body_path: release-notes.md
           files: release/*
         env:

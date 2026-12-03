@@ -7,9 +7,8 @@
 # file that still carries the macOS values (previously only the Linux copy was
 # used, so they were lost).
 #
-# The flag test pins the rule the reviewer raised: only the `publish` verdict
-# yields a normal, stable release; `publish-prerelease` (the manual override)
-# must be a pre-release, never stable.
+# The flag test pins the publish job's rule: `publish` is a normal release
+# (never a draft or pre-release) and `draft` is a draft.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -77,14 +76,16 @@ if [[ "$signed_verdict" == "publish" ]]; then
 else
     fail "the merged gates let a fully signed release publish" "got '$signed_verdict'"
 fi
-# Without the macOS copy the same base would be draft-prerelease.
+# Without the macOS copy the release still publishes (macOS signing no longer
+# decides that), but it must never be recorded as notarized: the notes would
+# then drop the first-launch steps.
 "$MERGE" "$WORK/lost.json" "$base" "$linux" >/dev/null
 jq '.gates.manifest_signed = true' "$WORK/lost.json" > "$WORK/lost_final.json"
 lost_verdict="$( "$ROOT_DIR/scripts/publish_policy.sh" "$WORK/lost_final.json" 2>/dev/null || true )"
-if [[ "$lost_verdict" == "draft-prerelease" ]]; then
-    pass "dropping the macOS copy degrades to a pre-release draft (regression guard)"
+if [[ "$lost_verdict" == "publish" && "$(jq -r '.gates.macos_notarized' "$WORK/lost_final.json")" != "true" ]]; then
+    pass "dropping the macOS copy never records it as notarized (regression guard)"
 else
-    fail "dropping the macOS copy degrades to a pre-release draft (regression guard)" "got '$lost_verdict'"
+    fail "dropping the macOS copy never records it as notarized (regression guard)" "got '$lost_verdict', notarized=$(jq -r '.gates.macos_notarized' "$WORK/lost_final.json")"
 fi
 
 # === merge input errors ===
@@ -104,16 +105,12 @@ fi
 # Mirrors the publish job's action-gh-release expression. Kept here so the rule
 # is proven without a GitHub run.
 flags() {
-    local verdict="$1" draft prerelease
+    local verdict="$1" draft
     case "$verdict" in
-        draft|draft-prerelease) draft=true ;;
+        draft) draft=true ;;
         *) draft=false ;;
     esac
-    case "$verdict" in
-        draft-prerelease|publish-prerelease) prerelease=true ;;
-        *) prerelease=false ;;
-    esac
-    echo "draft=$draft prerelease=$prerelease"
+    echo "draft=$draft prerelease=false"
 }
 
 check_flags() {
@@ -122,20 +119,20 @@ check_flags() {
     if [[ "$got" == "$want" ]]; then pass "verdict $verdict -> $want"; else fail "verdict $verdict" "got '$got', want '$want'"; fi
 }
 
-check_flags publish              "draft=false prerelease=false"
-check_flags publish-prerelease   "draft=false prerelease=true"
-check_flags draft                "draft=true prerelease=false"
-check_flags draft-prerelease     "draft=true prerelease=true"
+check_flags publish "draft=false prerelease=false"
+check_flags draft   "draft=true prerelease=false"
 
-# The rule the review asked for: no verdict other than `publish` may produce a
-# normal stable release.
-for v in publish-prerelease draft draft-prerelease; do
-    if [[ "$(flags "$v")" == *"draft=false prerelease=false"* ]]; then
-        fail "verdict $v must not be a stable release"
-    else
-        pass "verdict $v is not a stable release"
-    fi
-done
+# The publish job accepts only these two verdicts.
+if grep -q 'publish|draft) ;;' "$ROOT_DIR/.github/workflows/release.yml"; then
+    pass "the publish job accepts exactly the publish and draft verdicts"
+else
+    fail "the publish job accepts exactly the publish and draft verdicts"
+fi
+if grep -qE 'prerelease: false' "$ROOT_DIR/.github/workflows/release.yml"; then
+    pass "the publish job never marks a release as a pre-release"
+else
+    fail "the publish job never marks a release as a pre-release"
+fi
 
 if [[ $FAILS -ne 0 ]]; then
     echo "$FAILS merge/verdict test(s) failed" >&2
