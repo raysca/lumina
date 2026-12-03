@@ -240,6 +240,19 @@ impl LuminaApp {
         cx.notify();
     }
 
+    pub fn set_ui_text_scale(&mut self, scale: f32, cx: &mut Context<Self>) {
+        let clamped = scale.clamp(1.0, 1.5);
+        let previous = self.config.ui_text_scale;
+        if (previous - clamped).abs() < 0.001 {
+            return;
+        }
+        self.config.ui_text_scale = clamped;
+        if !self.save_config() {
+            self.config.ui_text_scale = previous;
+        }
+        cx.notify();
+    }
+
     /// Settings › Downloads › Simultaneous downloads. Raising it starts
     /// waiting rows at once; lowering it lets running jobs finish. A failed
     /// save puts the old number back and shows the error banner.
@@ -388,6 +401,10 @@ impl LuminaApp {
             self.refresh_library_storage(cx);
             self.check_recent_availability(cx);
         }
+        #[cfg(not(test))]
+        let _ = self
+            .ui_tx
+            .send_blocking(crate::app::types::UiMessage::OpenPreferencesWindow);
         cx.notify();
     }
 

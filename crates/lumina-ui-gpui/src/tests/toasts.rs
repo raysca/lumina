@@ -519,3 +519,24 @@ fn refusals_show_warning_toast_not_success() {
         );
     }
 }
+
+#[core::prelude::v1::test]
+fn actionable_toast_does_not_auto_dismiss() {
+    let (_temp_dir, engine) = seed_library("actionable_toast", 1);
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, engine);
+
+    view.update(vcx, |app, cx| {
+        app.show_undo_toast("Rotated 1 item", cx);
+    });
+    render_ui(vcx);
+    vcx.executor()
+        .advance_clock(crate::views::toast::TOAST_DURATION * 2);
+    render_ui(vcx);
+    view.update(vcx, |app, _| {
+        assert!(
+            app.toast.current().is_some(),
+            "actionable toasts must stay until acted on or dismissed"
+        );
+    });
+}

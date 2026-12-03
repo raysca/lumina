@@ -6,7 +6,9 @@ use std::time::Duration;
 
 use crate::app::history::{NavigationHistory, NavigationSnapshot};
 use crate::app::types::{BatchSelectionSummary, DeleteConfirmState, TagSortOrder, UiMessage};
-use crate::app::windows::{open_floating_inspector_window, open_floating_pip_window};
+use crate::app::windows::{
+    open_floating_inspector_window, open_floating_pip_window, open_preferences_window,
+};
 #[cfg(not(test))]
 use crate::config::LastView;
 use crate::config::{AppConfig, RestoredSession};
@@ -533,6 +535,7 @@ pub struct LuminaApp {
     pub inspector_tab: crate::views::inspector::InspectorTab,
     pub floating_inspector_window: Option<AnyWindowHandle>,
     pub floating_pip_window: Option<AnyWindowHandle>,
+    pub preferences_window: Option<AnyWindowHandle>,
     pub selection: AlbumSelection,
     pub search_query: String,
     pub search_focused: bool,
@@ -614,6 +617,7 @@ pub struct LuminaApp {
     /// Current grid ordering (persisted in config).
     pub sort: SortSpec,
     pub sort_menu_open: bool,
+    pub toolbar_overflow_open: bool,
     /// The viewer's star popover (1–5 rate, 0 clears), while open.
     pub rate_popover_open: bool,
     /// The Add filter menu, while open.
@@ -792,6 +796,13 @@ impl LuminaApp {
                             open_floating_pip_window(weak_app, tx, cx);
                         });
                     }
+                    UiMessage::OpenPreferencesWindow => {
+                        let weak_app = weak_self.clone();
+                        let tx = spawn_tx.clone();
+                        async_cx.update(|cx: &mut App| {
+                            open_preferences_window(weak_app, tx, cx);
+                        });
+                    }
                     other => {
                         let _ = weak_self.update(async_cx, |this, cx| {
                             this.handle_ui_message(other, cx);
@@ -846,6 +857,7 @@ impl LuminaApp {
             inspector_tab: config.restored_inspector_tab(),
             floating_inspector_window: None,
             floating_pip_window: None,
+            preferences_window: None,
             selection: AlbumSelection::AllLibrary,
             search_query: String::new(),
             search_focused: false,
@@ -890,6 +902,7 @@ impl LuminaApp {
             grid_columns: crate::views::search_bar::ladder_columns(config.grid_columns),
             sort: config.restored_sort(),
             sort_menu_open: false,
+            toolbar_overflow_open: false,
             rate_popover_open: false,
             filter_menu: None,
             preferences_open: false,

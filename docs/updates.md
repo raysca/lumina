@@ -32,11 +32,11 @@ platform.
 - **While the update downloads**, About shows how far it has got (the
   percentage and the sizes) with a bar, and a **Cancel** button stops it.
   Cancelling installs nothing; the next check starts from scratch.
-- **No published release yet** is not an error. While every release is a
-  pre-release or a draft, GitHub's "latest release" has nothing to return;
-  About says so and offers **Release Page** for a manual download. A
-  failed check offers **Release Page** beside **Check for Updates**, so a
-  retry and the manual way out are both one click away.
+- **No release to update to yet** is not an error. While every release is a
+  pre-release or a draft, the stable channel has nothing to return; About
+  says so and offers **Release Page** for a manual download. A failed check
+  offers **Release Page** beside **Check for Updates**, so a retry and the
+  manual way out are both one click away.
 
 Nothing goes online unless you choose Check for Updates or turned on Check
 Daily.

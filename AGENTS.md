@@ -438,11 +438,11 @@ A change is done only when all applicable items are true:
 - Semantic/AI search is not implemented in this tree; do not describe it as
   complete.
 - The updater has nothing to offer yet: the only published release is a
-  pre-release, and the "latest release" endpoint skips pre-releases, so
-  Check for Updates reports "no published release" and points at the release
-  page. Do not describe the update path as exercised end to end until a full
-  release exists (and one needs Developer ID signing, which the project does
-  not have).
+  pre-release, so a signed build (or Linux, which follows the stable
+  channel) finds no full release. A preview build reads the whole release
+  list and does find it, so the preview channel is exercisable; the stable
+  channel's notarization half is not, and needs Developer ID signing, which
+  the project does not have.
 - OS-level UI interaction tests require Accessibility permission; skip explicitly.
 - AccessKit roles cover the text fields and many controls but not all, and
   the element tree has not been checked with VoiceOver; native menus and the

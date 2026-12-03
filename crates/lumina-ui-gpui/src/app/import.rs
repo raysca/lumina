@@ -251,6 +251,7 @@ impl LuminaApp {
     /// Plain field resets, no notify: called from render.
     pub(crate) fn close_header_popovers(&mut self) {
         self.sort_menu_open = false;
+        self.toolbar_overflow_open = false;
         self.filter_menu = None;
         self.albums.overview.sort_menu = None;
         self.albums.overview.card_menu = None;
@@ -271,6 +272,7 @@ impl LuminaApp {
         self.dialog_open()
             || self.slideshow.is_some()
             || self.sort_menu_open
+            || self.toolbar_overflow_open
             || self.filter_menu.is_some()
             || self.downloads.open
             || self.rate_popover_shown()

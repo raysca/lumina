@@ -11,19 +11,37 @@ rm -rf "$out"
 mkdir -p "$out/assets/fonts" "$out/assets/brand" "$out/assets/screenshots" \
          "$out/assets/icons" "$out/assets/library"
 cp -R "$root/site/." "$out/"
-rm -f "$out/build.sh"
+rm -f "$out/build.sh" "$out/check.sh" "$out/test-download.sh"
 cp "$root/resources/fonts/Inter-Regular.otf" "$root/resources/fonts/Inter-Medium.otf" \
    "$root/resources/fonts/Inter-SemiBold.otf" "$root/resources/fonts/Inter-LICENSE.txt" \
    "$root/resources/fonts/InterTight-SemiBold.ttf" "$root/resources/fonts/InterTight-OFL.txt" \
    "$root/resources/fonts/JetBrainsMono-Regular.ttf" "$root/resources/fonts/JetBrainsMono-OFL.txt" \
    "$out/assets/fonts/"
 cp "$root/resources/brand/lumina-icon.svg" "$root/resources/brand/lumina-mark.svg" "$out/assets/brand/"
-cp "$root"/docs/assets/screenshots/*.webp "$out/assets/screenshots/"
+cp "$root"/docs/assets/screenshots/*.webp "$root"/docs/assets/screenshots/*.jpg "$out/assets/screenshots/"
+# Icon tiles and the sidecar diagram are shared with the README.
+mkdir -p "$out/assets/readme"
+cp "$root"/docs/assets/readme/icon-*.png "$root/docs/assets/readme/files-dark.png" "$out/assets/readme/"
 cp "$root"/docs/assets/library/*.jpg "$out/assets/library/"
 # The page draws its Lucide glyphs as masks, so only the ones it uses are
 # copied. Keep this list in step with the icon classes in assets/style.css.
-for icon in check download unplug shield-check database hard-drive image \
-             git-compare-arrows search video layers sparkles link info; do
+for icon in download chevron-down shield-check zap search film folder-open; do
   cp "$root/resources/icons/$icon.svg" "$out/assets/icons/$icon.svg"
 done
-echo "Site written to $out"
+# Download links name the release files directly: GitHub's /releases/latest
+# skips pre-releases, and every release so far is one. CI passes the newest
+# published release in LUMINA_SITE_VERSION, so the links never point at a
+# version that is bumped in the sources but not yet released; locally the
+# source version is used.
+version=${LUMINA_SITE_VERSION:-$(bash "$root/scripts/version.sh" current || true)}
+if ! printf '%s\n' "$version" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+  echo "build.sh: no usable version (got '$version'); want MAJOR.MINOR.PATCH" >&2
+  exit 1
+fi
+sed "s/{{VERSION}}/$version/g" "$out/index.html" > "$out/index.html.tmp"
+mv "$out/index.html.tmp" "$out/index.html"
+if grep -q '{{VERSION}}' "$out/index.html"; then
+  echo "build.sh: {{VERSION}} left in index.html" >&2
+  exit 1
+fi
+echo "Site written to $out (version $version)"

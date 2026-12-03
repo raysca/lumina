@@ -33,23 +33,24 @@ you find something you are not fixing now. Planned features live in
 
 ### Testing
 
-- `tests::ui_thread::switching_library_never_waits_for_the_old_engine` is a
-  wall-clock assertion (`started.elapsed() < HOLD`, 5 s) and fails when the
-  machine is busy: a concurrent `cargo test --workspace` elsewhere on the
-  tree starves it, and the same run took 1494 s against 322 s
-  uncontended. It passes in isolation. The budget wants to be more generous
-  in debug builds, or the assertion wants a condition rather than a clock.
+Two tests measure the wall clock instead of a condition, so they fail when
+the machine is busy — a concurrent `cargo test --workspace` elsewhere on the
+tree starves them (the same run took 1494 s against 322 s uncontended).
+Both pass in isolation.
+
+- `tests::ui_thread.rs` `switching_library_never_waits_for_the_old_engine`
+  asserts `started.elapsed() < HOLD` (5 s). A generous debug budget, or a
+  condition rather than a clock, would make it stable under load.
+- `tests::motion.rs` `closed_overlays_and_toasts_fade_out_and_take_no_clicks`
+  asserts that a dismissed toast is still fading out. A dismissed toast
+  stays in the tree only while `at.elapsed() < EXIT`
+  (`views/toast.rs`, `leaving()`), which is checked when the tree renders:
+  if the render after the dismissal takes longer than the exit animation,
+  the toast is already gone and the assertion fails. It wants the
+  animation's own state, not the clock.
 
 ### Updates
 
-- `tests/ui_thread.rs` `switching_library_never_waits_for_the_old_engine` is
-  a wall-clock assertion (`HOLD = 5 s`) and fails when the machine is busy:
-  it was seen failing under three concurrent `cargo test --workspace` runs
-  and passing in isolation. The budget is the issue, not the code it
-  measures; a generous debug budget would make it stable under load.
-- The update download holds a shared executor worker for its whole length (up
-  to 30 minutes), which can starve thumbnail work. Flagged in a `ponytail:`
-  comment in `app/updates.rs`; the fix is a dedicated thread.
 - A staging folder left in `/Applications` by an interrupted update is only
   cleaned up at the next staging attempt, and `remove_stale` runs on macOS
   only.

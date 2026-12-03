@@ -1,98 +1,66 @@
-// Lumina product page: OS adaptation and a solid nav after scrolling.
-// Runs locally with zero network requests.
+// Lumina product page. Without this script the page is complete: every
+// download button links to the releases page. With it, the main button
+// offers the file for the visitor's OS, the ▾ menu lists every platform,
+// shortcuts show Linux keys on Linux, and the nav turns solid on scroll.
 (function () {
   "use strict";
 
-  // Solid nav after scrolling past the top.
-  var nav = document.querySelector(".nav");
-  var ticking = false;
-  function onScroll() {
-    if (nav) nav.classList.toggle("solid", window.scrollY > 24);
-    ticking = false;
+  // Phones and tablets get the releases page, never a desktop installer.
+  // iPhone and iPad browsers say "like Mac OS X", Android says "Linux", and
+  // iPadOS Safari can claim to be a Mac outright, so check touch too. The
+  // only Linux package is amd64, so other Linux machines get the list.
+  function detectOs(ua, touchPoints) {
+    if (/iPhone|iPad|iPod|Android/i.test(ua)) return null;
+    if (/Macintosh|Mac OS X/.test(ua)) return touchPoints > 1 ? null : "mac";
+    if (/Linux|X11/.test(ua)) return /x86_64|amd64/.test(ua) ? "linux" : null;
+    return null;
   }
-  window.addEventListener("scroll", function () {
-    if (!ticking) {
-      ticking = true;
-      requestAnimationFrame(onScroll);
+
+  var os = detectOs(navigator.userAgent, navigator.maxTouchPoints || 0);
+  var labels = { mac: "Download for macOS", linux: "Download for Linux" };
+
+  function setupSplit(split) {
+    var main = split.querySelector("[data-download]");
+    var more = split.querySelector(".split-more");
+    var menu = split.querySelector(".split-menu");
+    var file = os && menu.querySelector('[data-os-link="' + os + '"]');
+    if (file) {
+      main.href = file.href;
+      main.querySelector("[data-download-label]").textContent = labels[os];
     }
-  }, { passive: true });
-  onScroll();
+    more.hidden = false;
 
-  // The download button names the visitor's platform, and the matching
-  // platform card is marked as the current one.
-  var ua = navigator.userAgent;
-  var os = /Mac/.test(ua) ? "mac" : (/Linux|X11/.test(ua) && !/Android/.test(ua)) ? "linux" : null;
-  var label =
-    os === "mac" ? "Download for macOS" : os === "linux" ? "Download for Linux" : "Download";
-
-  document.querySelectorAll("[data-download]").forEach(function (button) {
-    button.setAttribute("data-os", os || "other");
-    var text = button.querySelector("[data-download-label]");
-    if (text) text.textContent = label;
-  });
-
-  document.querySelectorAll(".platform[data-os]").forEach(function (card) {
-    if (card.getAttribute("data-os") === os) card.classList.add("mine");
-  });
-
-  var heroDownload = document.getElementById("hero-download");
-  if (heroDownload && (os === "mac" || os === "linux")) {
-    heroDownload.textContent = label;
+    function setOpen(open) {
+      menu.hidden = !open;
+      more.setAttribute("aria-expanded", String(open));
+    }
+    more.addEventListener("click", function () { setOpen(menu.hidden); });
+    split.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && !menu.hidden) { setOpen(false); more.focus(); }
+    });
+    document.addEventListener("click", function (e) {
+      if (!menu.hidden && !split.contains(e.target)) setOpen(false);
+    });
   }
+  Array.prototype.forEach.call(document.querySelectorAll(".split"), setupSplit);
+
+  var card = os && document.querySelector('.platform[data-os="' + os + '"]');
+  if (card) {
+    card.classList.add("mine");
+    var badge = document.createElement("span");
+    badge.className = "badge";
+    badge.textContent = "Your platform";
+    card.querySelector(".body").insertBefore(badge, card.querySelector("h3"));
+  }
+
   if (os === "linux") {
-    document.querySelectorAll("[data-linux-key]").forEach(function (el) {
+    Array.prototype.forEach.call(document.querySelectorAll("[data-linux-key]"), function (el) {
       el.textContent = el.getAttribute("data-linux-key");
     });
   }
 
-  var reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  var map = document.querySelector(".map");
-  if (map) {
-    if ("IntersectionObserver" in window && !reduce) {
-      var io = new IntersectionObserver(function (entries) {
-        entries.forEach(function (e) {
-          if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); }
-        });
-      }, { rootMargin: "0px 0px -12% 0px", threshold: 0.15 });
-      io.observe(map);
-    } else {
-      map.classList.add("in");
-    }
-  }
-
-  var keys = document.querySelectorAll(".keys kbd");
-  if (keys.length && !reduce) {
-    var i = 0;
-    setInterval(function () {
-      keys.forEach(function (k) { k.classList.remove("lit"); });
-      keys[i % keys.length].classList.add("lit");
-      i++;
-    }, 1100);
-  }
-
-  var tablist = document.querySelector('[role="tablist"]');
-  if (tablist) {
-    var tabs = Array.prototype.slice.call(tablist.querySelectorAll('[role="tab"]'));
-    function activateTab(tab, moveFocus) {
-      tabs.forEach(function (t) {
-        var selected = t === tab;
-        t.setAttribute("aria-selected", selected ? "true" : "false");
-        t.setAttribute("tabindex", selected ? "0" : "-1");
-        var panel = document.getElementById(t.getAttribute("aria-controls"));
-        if (panel) panel.hidden = !selected;
-      });
-      if (moveFocus) tab.focus();
-    }
-    tabs.forEach(function (tab, idx) {
-      tab.addEventListener("click", function () { activateTab(tab, false); });
-      tab.addEventListener("keydown", function (e) {
-        var next = null;
-        if (e.key === "ArrowRight") next = tabs[(idx + 1) % tabs.length];
-        else if (e.key === "ArrowLeft") next = tabs[(idx - 1 + tabs.length) % tabs.length];
-        else if (e.key === "Home") next = tabs[0];
-        else if (e.key === "End") next = tabs[tabs.length - 1];
-        if (next) { e.preventDefault(); activateTab(next, true); }
-      });
-    });
-  }
+  var nav = document.querySelector(".nav");
+  function onScroll() { nav.classList.toggle("solid", window.scrollY > 24); }
+  window.addEventListener("scroll", onScroll, { passive: true });
+  onScroll();
 })();

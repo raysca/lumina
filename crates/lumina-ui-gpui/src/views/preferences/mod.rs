@@ -65,11 +65,18 @@ fn category(tab: PreferencesTab) -> Category {
 }
 
 /// The settings page. It covers the whole window (library or welcome
-/// screen) and takes every click, so nothing behind it reacts.
+/// screen) and takes every click, so nothing behind it reacts, unless a
+/// dedicated Settings window is open.
 pub fn render_preferences_modal(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> AnyElement {
-    if !app.preferences_open {
+    if !app.preferences_open || app.preferences_window.is_some() {
         return Empty.into_any_element();
     }
+    render_preferences_page(app, cx)
+}
+
+/// Renders the Settings page body for either the dedicated Settings window or
+/// the single-window test fallback.
+pub fn render_preferences_page(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> AnyElement {
     let tab = app.preferences_tab;
     let content = match tab {
         PreferencesTab::General => general::render_general(app, cx),
@@ -146,6 +153,79 @@ pub fn render_preferences_modal(app: &LuminaApp, cx: &mut Context<LuminaApp>) ->
         )
         .child(confirm)
         .into_any_element()
+}
+
+/// Dedicated Settings window view, updating its title to match the active pane.
+pub struct PreferencesWindowView {
+    pub app: WeakEntity<LuminaApp>,
+    pub focus_handle: FocusHandle,
+    pub ui_tx: async_channel::Sender<crate::app::UiMessage>,
+    pub _subscription: Option<Subscription>,
+}
+
+impl PreferencesWindowView {
+    pub fn new(
+        app: WeakEntity<LuminaApp>,
+        ui_tx: async_channel::Sender<crate::app::UiMessage>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let focus_handle = cx.focus_handle();
+        window.focus(&focus_handle, cx);
+        let _subscription = app.upgrade().map(|app_entity| {
+            cx.observe(&app_entity, |_this, _entity, cx| {
+                cx.notify();
+            })
+        });
+        Self {
+            app,
+            focus_handle,
+            ui_tx,
+            _subscription,
+        }
+    }
+}
+
+impl Drop for PreferencesWindowView {
+    fn drop(&mut self) {
+        let _ = self
+            .ui_tx
+            .send_blocking(crate::app::UiMessage::PreferencesWindowClosed);
+    }
+}
+
+impl Render for PreferencesWindowView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let Some(app) = self.app.upgrade() else {
+            return div().size_full().bg(theme::bg_0()).into_any_element();
+        };
+        let (open, tab, scale) = {
+            let state = app.read(cx);
+            (
+                state.preferences_open,
+                state.preferences_tab,
+                state.config.ui_text_scale,
+            )
+        };
+        if !open {
+            window.remove_window();
+            return div().size_full().bg(theme::bg_0()).into_any_element();
+        }
+        window.set_rem_size(px(16.0 * scale));
+        window.set_window_title(category(tab).label);
+
+        let page = app.update(cx, |this, cx| render_preferences_page(this, cx));
+        let app_for_keys = app.clone();
+        div()
+            .size_full()
+            .font_family(theme::FONT_SANS)
+            .track_focus(&self.focus_handle)
+            .on_key_down(cx.listener(move |_this, event: &KeyDownEvent, _w, cx| {
+                app_for_keys.update(cx, |app, cx| app.handle_preferences_key_event(event, cx));
+            }))
+            .child(page)
+            .into_any_element()
+    }
 }
 
 /// The General TopBar's "Reset to defaults" (h 32, r 8, `bg_2`, line

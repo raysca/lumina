@@ -201,6 +201,14 @@ impl LuminaApp {
         .detach();
     }
 
+    /// Notes that the check happened, so the daily check runs at most once
+    /// a day even when the attempt that followed it failed or was
+    /// interrupted. A failed save is in the banner.
+    fn note_check(&mut self) {
+        self.config.last_update_check_secs = Some(now_secs());
+        self.save_config();
+    }
+
     /// Applies what the worker reported.
     fn apply_update_event(&mut self, event: UpdateEvent, manual: bool, cx: &mut Context<Self>) {
         match event {
@@ -208,6 +216,9 @@ impl LuminaApp {
                 self.updates.progress = Some(progress);
             }
             UpdateEvent::Downloading { version } => {
+                // The check is done, so it counts: an interrupted download
+                // must not start the whole attempt again at the next launch.
+                self.note_check();
                 self.set_update_phase(UpdatePhase::Downloading { version }, cx);
             }
             UpdateEvent::Outcome(outcome) => self.apply_update_outcome(outcome, manual, cx),
@@ -222,10 +233,7 @@ impl LuminaApp {
         manual: bool,
         cx: &mut Context<Self>,
     ) {
-        // Every attempt counts, so offline launches don't retry each time:
-        // the daily check runs at most once a day. A failed save is in the banner.
-        self.config.last_update_check_secs = Some(now_secs());
-        self.save_config();
+        self.note_check();
         match outcome {
             UpdateOutcome::NoRelease => self.set_update_phase(
                 UpdatePhase::NoRelease {

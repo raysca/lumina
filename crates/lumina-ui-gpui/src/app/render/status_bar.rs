@@ -46,7 +46,7 @@ pub(crate) fn format_status_right_with_totals(
     if let Some(action) = last_action {
         return action.to_string();
     }
-    "Right-click any item for actions".to_string()
+    String::new()
 }
 
 impl LuminaApp {
@@ -234,10 +234,7 @@ mod tests {
     }
 
     #[core::prelude::v1::test]
-    fn falls_back_to_shortcut_hint() {
-        assert_eq!(
-            format_status_right(false, 0, None),
-            "Right-click any item for actions"
-        );
+    fn falls_back_to_empty_when_idle() {
+        assert_eq!(format_status_right(false, 0, None), "");
     }
 }

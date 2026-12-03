@@ -98,7 +98,7 @@ pub struct ToastState {
     current: Option<Toast>,
     next_id: u64,
     /// The toast just dismissed, fading out, and when it went.
-    leaving: Option<(Toast, std::time::Instant)>,
+    leaving: Option<Toast>,
 }
 
 impl ToastState {
@@ -143,17 +143,19 @@ impl ToastState {
             return false;
         };
         if crate::motion::exits_on() {
-            self.leaving = Some((toast, std::time::Instant::now()));
+            self.leaving = Some(toast);
         }
         true
     }
 
     /// The dismissed toast still fading out, if any.
     fn leaving(&self) -> Option<&Toast> {
-        self.leaving
-            .as_ref()
-            .filter(|(_, at)| at.elapsed() < crate::motion::EXIT)
-            .map(|(toast, _)| toast)
+        self.leaving.as_ref()
+    }
+
+    /// Forgets the dismissed toast, once its fade is over.
+    fn clear_leaving(&mut self) {
+        self.leaving = None;
     }
 
     /// Marks the visible toast hovered or not.
@@ -163,10 +165,11 @@ impl ToastState {
         }
     }
 
-    /// Timer tick for toast `id`: clears it unless it was replaced (Done) or
-    /// is hovered (Wait, so the timer runs another round).
+    /// Timer tick for toast `id`: clears it unless it was replaced (Done),
+    /// carries an action (stays until acted on or dismissed), or is hovered.
     fn tick(&mut self, id: u64) -> Tick {
         match self.current.as_ref() {
+            Some(toast) if toast.id == id && toast.action.is_some() => Tick::Done,
             Some(toast) if toast.id == id && toast.hovered => Tick::Wait,
             Some(toast) if toast.id == id => {
                 self.dismiss();
@@ -216,7 +219,11 @@ impl LuminaApp {
         }
     }
 
-    /// Repaints once the dismissed toast's fade is over, dropping it.
+    /// Drops the dismissed toast once its fade is over.
+    ///
+    /// The timer does the dropping, not the clock: a render that took longer
+    /// than the fade used to find the toast already gone, so a slow frame
+    /// could swallow it before it had faded at all.
     fn drop_toast_after_fade(&self, cx: &mut Context<Self>) {
         if !crate::motion::exits_on() {
             return;
@@ -225,7 +232,11 @@ impl LuminaApp {
             cx.background_executor()
                 .timer(crate::motion::EXIT + Duration::from_millis(16))
                 .await;
-            this.update(cx, |_, cx| cx.notify()).ok();
+            this.update(cx, |app, cx| {
+                app.toast.clear_leaving();
+                cx.notify();
+            })
+            .ok();
         })
         .detach();
     }
@@ -249,24 +260,28 @@ impl LuminaApp {
         let id = self
             .toast
             .show(kind, message.into(), subtitle.map(str::to_owned), action);
-        // Auto-dismiss on the foreground task so no work blocks the UI thread.
-        // The timer only clears the toast it was armed for: replacing a toast
-        // leaves a stale task that becomes a no-op when it fires.
-        cx.spawn(async move |this, async_cx| loop {
-            async_cx.background_executor().timer(TOAST_DURATION).await;
-            let tick = this.update(async_cx, |this, cx| {
-                let tick = this.toast.tick(id);
-                if matches!(tick, Tick::Dismissed) {
-                    this.drop_toast_after_fade(cx);
-                    cx.notify();
+        // Actionable toasts (Undo, Restart to Update) stay until the user acts
+        // or explicitly dismisses them.
+        if action.is_none() {
+            // Auto-dismiss on the foreground task so no work blocks the UI thread.
+            // The timer only clears the toast it was armed for: replacing a toast
+            // leaves a stale task that becomes a no-op when it fires.
+            cx.spawn(async move |this, async_cx| loop {
+                async_cx.background_executor().timer(TOAST_DURATION).await;
+                let tick = this.update(async_cx, |this, cx| {
+                    let tick = this.toast.tick(id);
+                    if matches!(tick, Tick::Dismissed) {
+                        this.drop_toast_after_fade(cx);
+                        cx.notify();
+                    }
+                    tick
+                });
+                if !matches!(tick, Ok(Tick::Wait)) {
+                    break;
                 }
-                tick
-            });
-            if !matches!(tick, Ok(Tick::Wait)) {
-                break;
-            }
-        })
-        .detach();
+            })
+            .detach();
+        }
         cx.notify();
     }
 

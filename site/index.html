@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Lumina: a private photo and video library for macOS and Linux</title>
-  <meta name="description" content="Lumina is a private, source-available photo and video library for macOS and Linux. 120 Hz scrolling across thousands of files, integrated YouTube, Vimeo &amp; HLS downloads, zero telemetry, no account and no cloud.">
+  <meta name="description" content="Lumina is a free, open source photo and video library for macOS and Linux. Your files stay on your computer: no account, no cloud, zero telemetry. Fast search, smart albums, a real video player and video downloads from YouTube and Vimeo.">
   <meta name="theme-color" content="#0A0A0C">
-  <meta property="og:title" content="Lumina: your photos and videos, on your computer, and nowhere else">
-  <meta property="og:description" content="A private, native media library with 120 Hz scrolling, integrated YouTube, Vimeo &amp; HLS downloads, no account, no cloud and zero telemetry. Source-available under the MIT licence.">
+  <meta property="og:title" content="Lumina: turn off your Wi-Fi. It still works.">
+  <meta property="og:description" content="A private, native photo and video library. No account, no cloud, zero telemetry. Free and open source under the MIT licence.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://raysca.github.io/lumina/">
   <link rel="icon" href="assets/brand/lumina-icon.svg" type="image/svg+xml">
@@ -19,249 +19,226 @@
 <a class="skip" href="#main">Skip to content</a>
 
 <nav class="nav" aria-label="Main">
-  <div class="wrap">
-    <a class="brand" href="#top"><img src="assets/brand/lumina-icon.svg" alt="" width="26" height="26">Lumina</a>
-    <ul>
-      <li><a href="#privacy">Privacy</a></li>
-      <li><a href="#features">Features</a></li>
-      <li><a href="#web-import">URL Import</a></li>
-      <li class="keep"><a href="https://github.com/raysca/lumina">Source</a></li>
-      <li class="keep"><a class="btn btn-primary btn-sm" href="#download">Download</a></li>
-    </ul>
-  </div>
+  <a class="brand" href="#top"><img src="assets/brand/lumina-icon.svg" alt="" width="30" height="30">Lumina</a>
+  <ul>
+    <li><a href="#privacy">Privacy</a></li>
+    <li><a href="#speed">Speed</a></li>
+    <li><a href="#photos">Photos</a></li>
+    <li><a href="#video">Video</a></li>
+    <li><a href="#download">Download</a></li>
+  </ul>
+  <a class="nav-dl" href="#download">Download</a>
+  <a class="gh" href="https://github.com/raysca/lumina" aria-label="Lumina on GitHub"><i class="ic ic-github"></i></a>
 </nav>
 
 <main id="main">
 
-<!-- HERO -->
 <header class="hero" id="top">
-  <div class="hero-glow" aria-hidden="true"></div>
-  <div class="wrap" style="position:relative">
-    <p class="hero-meta">Free and source-available (MIT) for macOS and Linux (Windows planned)</p>
-    <h1>
-      <span class="hero-line" style="--d:.08s">Your photos.</span>
-      <span class="hero-line" style="--d:.22s">Your videos.</span>
-      <span class="hero-line" style="--d:.36s">Nowhere else.</span>
-    </h1>
-    <p class="lede">A private, native photo and video library built in Rust. Scroll through thousands of files at 120&nbsp;Hz, with zero telemetry, no account and no cloud lock-in.</p>
-    <div class="cta">
-      <a class="btn btn-primary" href="#download" id="hero-download">Download Lumina</a>
-      <a class="btn btn-ghost" href="https://github.com/raysca/lumina">Inspect source</a>
+  <div class="dots" aria-hidden="true"></div>
+  <div class="wrap">
+    <div class="copy">
+      <h1>Turn off your Wi-Fi. <span class="sel"><em>It still works.</em><span class="tag">private by design</span></span></h1>
+      <p class="sub">Your photos and videos stay in your own folders. Lumina browses, plays, maps and searches them on your computer, and never phones home.</p>
+      <div class="cta">
+        <div class="split">
+          <a class="split-main" data-download href="https://github.com/raysca/lumina/releases"><i class="ic ic-download"></i><span data-download-label>Download</span></a>
+          <button class="split-more" type="button" aria-expanded="false" aria-controls="platform-menu" aria-label="Other downloads" hidden><i class="ic ic-chevron-down"></i></button>
+          <ul class="split-menu" id="platform-menu" hidden>
+            <li><a data-os-link="mac" href="https://github.com/raysca/lumina/releases/download/v{{VERSION}}/Lumina-v{{VERSION}}.dmg">macOS (.dmg)</a></li>
+            <li><a data-os-link="linux" href="https://github.com/raysca/lumina/releases/download/v{{VERSION}}/Lumina-v{{VERSION}}-linux-amd64.deb">Linux (.deb)</a></li>
+            <li><a href="https://github.com/raysca/lumina/releases">All releases</a></li>
+          </ul>
+        </div>
+        <a class="ghost" href="https://github.com/raysca/lumina"><i class="ic ic-github"></i>Source</a>
+      </div>
+      <p class="fine">Free and open source (MIT). macOS 12+ and Linux.</p>
     </div>
-    <p class="fine">Nothing to sign up for. Runs offline on your own folders.</p>
-
-    <figure class="hero-shot">
-      <img class="shot" src="assets/screenshots/hero.webp" width="2880" height="1800" alt="The Lumina library window: a mosaic of photos sorted by rating, with the inspector open on a five-star photo of the Château Frontenac at dusk" decoding="async">
-    </figure>
   </div>
+  <div class="net" aria-hidden="true">
+    <div class="row">Wi-Fi <span class="switch"></span></div>
+    <small>Not connected · Lumina keeps playing</small>
+  </div>
+  <div class="shot window"><img src="assets/screenshots/pip.jpg" alt="Picture-in-Picture playing a clip over the photo grid" width="2400" height="1430"></div>
 </header>
 
-<div class="wrap">
-
-  <!-- PRIVACY -->
-  <section class="chapter" id="privacy">
-    <h2>Turn off your Wi-Fi.<br>Lumina won't notice.</h2>
-    <p class="sub">Search, maps and places all work offline. The world map ships inside the app and the place-name lookup is built in, so no server ever learns where your photos were taken, and zero telemetry ever leaves your machine.</p>
-    <figure class="map card" aria-label="Offline map with clusters of photos across North America, Europe and Asia">
-      <img src="assets/world.svg" alt="" style="position:absolute;inset:0;width:100%;height:100%">
-      <span class="offline">Offline</span>
-      <span class="pin" style="left:56.7%;top:30.7%;--d:.1s">20</span>
-      <span class="pin" style="left:77.8%;top:23.6%;--d:.2s">10</span>
-      <span class="pin" style="left:86.2%;top:31.8%;--d:.3s">11</span>
-      <span class="pin" style="left:30.3%;top:23.7%;--d:.4s">6</span>
-      <span class="pin" style="left:48.9%;top:30.7%;--d:.5s">5</span>
-      <span class="pin" style="left:53.3%;top:15.4%;--d:.55s">4</span>
-      <span class="pin" style="left:43.9%;top:11.4%;--d:.6s">2</span>
-      <span class="pin" style="left:32.2%;top:26.4%;--d:.65s">2</span>
-      <span class="pin" style="left:32.2%;top:49.3%;--d:.7s">2</span>
-      <span class="pin" style="left:38.0%;top:73.6%;--d:.75s">1</span>
-      <span class="pin" style="left:81.7%;top:41.2%;--d:.8s">1</span>
-    </figure>
-    <ul class="ticks ticks-row">
-      <li>No account, cloud library or sync</li>
-      <li>No analytics, telemetry or crash uploads</li>
-      <li>Inspectable, source-available Rust code</li>
-    </ul>
-  </section>
-
-  <!-- FEATURES (3 TABS: GENERAL / PHOTOS / VIDEOS) -->
-  <section class="chapter" id="features">
-    <h2>Built for your whole library</h2>
-    <p class="sub">One fast, local-first workspace for everything you shoot and save. Switch tabs to explore what Lumina does across your entire library, for photos, and for videos.</p>
-
-    <div class="tabs-bar" role="tablist" aria-label="Feature categories">
-      <button class="tab-btn" type="button" role="tab" id="tab-general" aria-selected="true" aria-controls="panel-general" tabindex="0">General</button>
-      <button class="tab-btn" type="button" role="tab" id="tab-photos" aria-selected="false" aria-controls="panel-photos" tabindex="-1">Photos</button>
-      <button class="tab-btn" type="button" role="tab" id="tab-videos" aria-selected="false" aria-controls="panel-videos" tabindex="-1">Videos</button>
+<section class="chapter center" id="privacy">
+  <div class="glow" aria-hidden="true"></div>
+  <div class="wrap">
+    <span class="eyebrow"><i class="ic ic-shield-check"></i>Private by design</span>
+    <h2>Nothing leaves your computer.<br><em>Unless you ask.</em></h2>
+    <p class="lede">This is the complete list of times Lumina goes online. There is no third row.</p>
+    <div class="ledger">
+      <div class="ledger-head"><h3>What Lumina sends over the network</h3><span>the whole list</span></div>
+      <div class="row"><span class="when">You choose Check for Updates, or turn on Check Daily</span><span class="what">Fetches the release manifest and the update you approve, which is signature-checked.</span><span class="off">off by default</span></div>
+      <div class="row"><span class="when">You use Import Video from URL</span><span class="what">Downloads only the link you pasted.</span><span class="off">only when you use it</span></div>
+      <div class="row never"><span class="when">Everything else</span><span class="what">Browsing, playback, maps, places, search, thumbnails. All on your computer.</span><span class="off">never</span></div>
     </div>
+    <div class="promises">
+      <div class="card"><div class="body"><img class="tile" src="assets/readme/icon-unplug.png" alt="" width="40" height="40"><h3>No account. No cloud.</h3><p>Your files stay in ordinary folders on your own drive.</p></div></div>
+      <div class="card"><div class="body"><img class="tile" src="assets/readme/icon-shield-check.png" alt="" width="40" height="40"><h3>Zero telemetry</h3><p>No tracking and no crash uploads. Check it yourself with Little Snitch, LuLu or OpenSnitch.</p></div></div>
+      <div class="card"><div class="body"><img class="tile" src="assets/readme/icon-folder-sync.png" alt="" width="40" height="40"><h3>Maps that work offline</h3><p>The world map and place names are built in. No server learns where you were.</p></div></div>
+    </div>
+    <div class="map window"><img src="assets/screenshots/map.webp" alt="The Places map showing where photos were taken, drawn without an internet connection" loading="lazy" width="2880" height="1800"></div>
+  </div>
+</section>
 
-    <!-- TAB 1: GENERAL (PHOTOS & VIDEOS) -->
-    <div class="tab-panel" id="panel-general" role="tabpanel" aria-labelledby="tab-general">
-      <p class="no-js-label">General (photos &amp; videos)</p>
-      <div class="feature-grid">
-        <div class="feature-card span-2">
-          <h3>120&nbsp;Hz scrolling across thousands of files</h3>
-          <p>Built in Rust on GPUI (the GPU-accelerated engine behind the Zed editor, with no web-wrapper bloat). Decoding and local database search run in the background, so browsing thousands of photos and videos never waits on your disk.</p>
-          <figure class="frame" style="margin-top:8px"><img class="shot" src="assets/screenshots/grid.webp" width="2880" height="1800" alt="Browsing the Lumina library grid by month, with a timeline scrubber on the right" loading="lazy" decoding="async"></figure>
-        </div>
-        <div class="feature-card">
-          <h3>Instant local search</h3>
-          <p>Type what you recall, such as <code>camera:Sony iso:&gt;800 city:Kyoto rating:&gt;=4 is:pick</code>, or combine places, lenses, tags and captions. <a href="https://github.com/raysca/lumina/blob/main/docs/search.md">See every filter</a>.</p>
-          <figure class="frame" style="margin-top:auto"><img class="shot" src="assets/screenshots/search.webp" width="2400" height="1800" alt="Searching for tag places/europe with a rating of 4 or more: two filter chips and 21 matching photos" loading="lazy" decoding="async"></figure>
-        </div>
-        <div class="feature-card">
-          <h3>Smart albums that fill themselves</h3>
-          <p>Match on camera, lens, date, rating, flag, place or nested keyword tags, with a live count and preview as you build. Twelve come built in, and you can add your own.</p>
-          <figure class="frame" style="margin-top:auto"><img class="shot" src="assets/screenshots/smart-album.webp" width="1810" height="1100" alt="The smart album editor: rating at least 4 stars and keywords contain europe, with a live preview and 21 items matching" loading="lazy" decoding="async"></figure>
-        </div>
-        <div class="feature-card">
-          <h3>Standard XMP sidecars, zero lock-in</h3>
-          <p>Lumina indexes your folders in place and never alters originals. Ratings, colour labels, keywords, captions and copyright metadata stay in Adobe-compatible XMP sidecars beside your files.</p>
-        </div>
-        <div class="feature-card">
-          <h3>Full undo, templates &amp; file recovery</h3>
-          <p>Undo edits with <code data-linux-key="Ctrl+Z">⌘Z</code>, stamp copyright templates across a whole shoot, jump anywhere from the <code data-linux-key="Ctrl+K">⌘K</code> command palette, and reconnect moved files automatically.</p>
-        </div>
+<div class="sep"></div>
+
+<section class="chapter center" id="speed">
+  <div class="glow" aria-hidden="true"></div>
+  <div class="wrap">
+    <span class="eyebrow"><i class="ic ic-zap"></i>Native speed</span>
+    <h2>Thousands of photos.<br><em>Not a moment&rsquo;s wait.</em></h2>
+    <p class="lede">Written in Rust and drawn on the GPU by the engine behind the Zed editor. Not a web page in a wrapper. Thumbnails and search run in the background, so scrolling never waits on your disk.</p>
+    <div class="stats">
+      <div class="stat"><b>120<small>Hz</small></b><span>Scrolling through the whole library, on 120 Hz displays.</span></div>
+      <div class="stat"><b>&lt;1<small>ms</small></b><span>To jump anywhere on the timeline, from 2010 to today.</span></div>
+      <div class="stat"><b>&lt;5<small>ms</small></b><span>For a search like <code>camera:Sony iso:&gt;800 is:favorite</code>.</span></div>
+      <div class="stat"><b>&lt;8<small>ms</small></b><span>To fill a smart album from its rules.</span></div>
+    </div>
+    <p class="bench">Measured on every release against a 25,000-item library. The release fails if it&rsquo;s slower.</p>
+    <div class="speed-shot window"><img src="assets/screenshots/grid.webp" alt="Browsing the library by month with the timeline scrubber" loading="lazy" width="2880" height="1800"></div>
+  </div>
+</section>
+
+<div class="sep"></div>
+
+<section class="chapter" id="photos">
+  <div class="wrap">
+    <span class="eyebrow"><i class="ic ic-search"></i>Photos</span>
+    <h2>Every photo,<br><em>a keystroke away.</em></h2>
+    <p class="lede">Search everything Lumina knows about a photo: camera, lens, ISO, place, rating, tags and captions. Then save the search as an album that keeps itself up to date.</p>
+    <div class="photos-grid">
+      <div class="card p-search"><img src="assets/screenshots/search.webp" alt="A search shown as filter chips above the matching photos" loading="lazy" width="2400" height="1800"><div class="body">
+        <img class="tile" src="assets/readme/icon-search.png" alt="" width="40" height="40"><h3>Search that speaks photographer</h3>
+        <div class="chips"><code>camera:Sony</code><code>iso:&gt;800</code><code>city:Kyoto</code><code>rating:&gt;=4</code><code>is:pick</code><code>is:video</code></div>
+        <p><a href="https://github.com/raysca/lumina/blob/main/docs/search.md">See every filter</a></p></div></div>
+      <div class="card p-album"><img src="assets/screenshots/smart-album.webp" alt="The smart album builder with rules and a live count" loading="lazy" width="1810" height="1100"><div class="body">
+        <img class="tile" src="assets/readme/icon-sparkles.png" alt="" width="40" height="40"><h3>Smart albums that fill themselves</h3><p>Rules for camera, lens, date, rating or place, with a live count as you build.</p></div></div>
+      <div class="card p-third"><img src="assets/screenshots/compare.webp" alt="Two shots compared side by side, one picked and one rejected" loading="lazy" width="2880" height="1380"><div class="body">
+        <img class="tile" src="assets/readme/icon-git-compare-arrows.png" alt="" width="40" height="40"><h3>Cull a shoot without the mouse</h3><p><kbd>P</kbd> pick, <kbd>X</kbd> reject, <kbd>0</kbd>&ndash;<kbd>5</kbd> rate. Compare 2 to 9 shots with one shared zoom.</p></div></div>
+      <div class="card p-third"><pre class="tree" aria-label="A keyword tree: places, asia, japan, kyoto">places/
+  asia/
+    japan/
+      <b>kyoto</b>  · 214
+      tokyo  · 98
+  europe/
+    greece/  · 61</pre><div class="body">
+        <img class="tile" src="assets/readme/icon-layers.png" alt="" width="40" height="40"><h3>Keywords that nest</h3><p>Hierarchies like <code>places/japan/kyoto</code>, with aliases.</p></div></div>
+      <div class="card p-third"><img src="assets/screenshots/palette.webp" alt="The command palette listing actions" loading="lazy" width="2880" height="1800"><div class="body">
+        <img class="tile" src="assets/readme/icon-sliders-horizontal.png" alt="" width="40" height="40"><h3>Every action in <kbd data-linux-key="Ctrl+K">⌘K</kbd></h3><p>Rate, tag, move, export. Almost everything can be undone.</p></div></div>
+    </div>
+  </div>
+</section>
+<div class="sep"></div>
+
+<section class="chapter" id="video">
+  <div class="wrap">
+    <span class="eyebrow"><i class="ic ic-film"></i>Video</span>
+    <h2>A real player,<br><em>not an afterthought.</em></h2>
+    <p class="lede">Videos share the timeline, albums and searches with your photos, and play natively.</p>
+    <div class="video-row">
+      <div class="window"><img src="assets/screenshots/video.webp" alt="The video player with bookmarks on the scrub bar" loading="lazy" width="2880" height="1800"></div>
+      <div class="feat">
+        <div class="card"><div class="body"><img class="tile" src="assets/readme/icon-bookmark.png" alt="" width="40" height="40"><h3>Bookmarks</h3><p><kbd>B</kbd> saves a moment. <kbd>[</kbd> <kbd>]</kbd> jump between them.</p></div></div>
+        <div class="card"><div class="body"><img class="tile" src="assets/readme/icon-picture-in-picture-2.png" alt="" width="40" height="40"><h3>Picture-in-Picture</h3><p><kbd data-linux-key="Alt+P">⌥P</kbd> keeps it playing while you browse.</p></div></div>
+        <div class="card"><div class="body"><img class="tile" src="assets/readme/icon-film.png" alt="" width="40" height="40"><h3>Real-frame scrubbing</h3><p>See actual frames as you drag. Step frame by frame.</p></div></div>
+        <div class="card"><div class="body"><img class="tile" src="assets/readme/icon-repeat.png" alt="" width="40" height="40"><h3>Loops &amp; speed</h3><p>Loop a range, play 0.25&times; to 4&times;, switch audio tracks.</p></div></div>
       </div>
     </div>
+  </div>
+</section>
 
-    <!-- TAB 2: PHOTOS -->
-    <div class="tab-panel" id="panel-photos" role="tabpanel" aria-labelledby="tab-photos" hidden>
-      <p class="no-js-label">Photos</p>
-      <div class="feature-grid">
-        <div class="feature-card span-2">
-          <h3>Cull a shoot without touching the mouse</h3>
-          <p>Pick, reject and rate as fast as you can press a key. Compare up to nine shots side by side with one shared zoom, then send rejects to the Trash in one step.</p>
-          <figure class="keys" style="margin-top:8px">
-            <kbd>P</kbd><kbd>X</kbd><kbd>0–5</kbd><kbd>C</kbd><kbd data-linux-key="Ctrl+K">⌘K</kbd><kbd data-linux-key="Ctrl+Z">⌘Z</kbd>
-            <figcaption>Pick, Reject, Rate, Compare, Command palette, Undo</figcaption>
-          </figure>
-          <figure class="frame" style="margin-top:12px"><img class="shot" src="assets/screenshots/compare.webp" width="2880" height="1380" alt="Comparing two shots of camels in the Gobi Desert side by side: one marked Pick with five stars, the other Reject" loading="lazy" decoding="async"></figure>
-        </div>
-        <div class="feature-card">
-          <h3>RAW + JPEG pairs &amp; burst stacks</h3>
-          <p>Review similar shots and camera bursts grouped as stacks, keep your picks with one keystroke, and review duplicates before clearing space.</p>
-        </div>
-        <div class="feature-card">
-          <h3>Non-destructive edits &amp; crop</h3>
-          <p>Rotate, crop to preset or free aspect ratios, and adjust exposure in the viewer without ever touching your original file. Open any shot in your external editor with <code data-linux-key="Ctrl+E">⌘E</code>.</p>
-        </div>
-        <div class="feature-card">
-          <h3>Privacy-safe JPEG export</h3>
-          <p>Export edited JPEGs capped for sharing with all EXIF and GPS location metadata stripped automatically, or export originals with their XMP sidecars.</p>
-        </div>
-        <div class="feature-card">
-          <h3>1:1 pixel inspection &amp; slideshow</h3>
-          <p>Pinch or jump to 100%, 200% or 400% zoom to check focus, or play a full-screen slideshow from any album or selection.</p>
-        </div>
+<div class="sep"></div>
+
+<section class="chapter" id="downloads">
+  <div class="wrap">
+    <span class="eyebrow"><i class="ic ic-download"></i>Downloads</span>
+    <h2>Paste a link.<br><em>Keep the video.</em></h2>
+    <p class="lede">YouTube, Vimeo, other video sites, streaming links or a direct file, saved straight into your library. Nothing runs in the background.</p>
+    <div class="dl-stage">
+      <div class="back window"><img src="assets/screenshots/downloads.jpg" alt="The Downloads screen with a queue of videos in progress" loading="lazy" width="2400" height="1500"></div>
+      <div class="front"><img src="assets/screenshots/import-url.jpg" alt="The Import Video from URL dialog previewing a video's title, size and format" loading="lazy" width="1365" height="786"></div>
+      <div class="dl-notes">
+        <div><img class="tile" src="assets/readme/icon-search.png" alt="" width="40" height="40"><p><b>See it before you download</b>Title, site, format and size, and a heads-up if it&rsquo;s already in your library.</p></div>
+        <div><img class="tile" src="assets/readme/icon-layers.png" alt="" width="40" height="40"><p><b>A real queue</b>Three at a time, pause and resume, retry, then find it in your library.</p></div>
       </div>
     </div>
+    <p class="fine"><a href="https://github.com/raysca/lumina/blob/main/docs/network-import.md">How URL import works</a></p>
+  </div>
+</section>
 
-    <!-- TAB 3: VIDEOS -->
-    <div class="tab-panel" id="panel-videos" role="tabpanel" aria-labelledby="tab-videos" hidden>
-      <p class="no-js-label">Videos</p>
-      <div class="feature-grid">
-        <div class="feature-card span-2">
-          <h3>Native playback, built right into your library</h3>
-          <p>Your videos live in the same timeline, albums and searches as your photos. Scrub with real-frame previews, step frame by frame, jump between chapters, set loop ranges and switch audio tracks on native AVFoundation (macOS) and GStreamer (Linux) playback.</p>
-          <figure class="frame" style="margin-top:8px"><img class="shot" src="assets/screenshots/video.webp" width="2880" height="1800" alt="The built-in video player with a scrub bar, playback speed, volume, loop and full-screen controls" loading="lazy" decoding="async"></figure>
-        </div>
-        <div class="feature-card">
-          <h3>Video bookmarks</h3>
-          <p>Press <kbd style="min-width:28px;height:26px;padding:0 6px;font-size:12px;border-radius:6px;border-bottom-width:2px">B</kbd> to mark key moments in long clips, name them, and jump straight to any bookmark with <code>[</code> and <code>]</code> from the player or inspector.</p>
-        </div>
-        <div class="feature-card">
-          <h3>Picture in Picture</h3>
-          <p>Pop any video out with <code data-linux-key="Alt+P">⌥P</code> and keep watching in a floating window while you browse, cull or inspect photos across the rest of your library.</p>
-        </div>
-        <div class="feature-card">
-          <h3>Playback speed (0.25× to 4×)</h3>
-          <p>Speed through long recordings or slow down fast action from quarter speed to four times, remembered automatically between launches.</p>
-          <div class="speeds" aria-label="Supported playback speeds: 0.25x, 0.5x, 1x, 1.5x, 2x and 4x">
-            <span>0.25×</span><span>0.5×</span><span>1×</span><span class="on">1.5×</span><span>2×</span><span>4×</span>
-          </div>
-        </div>
-        <div class="feature-card">
-          <h3>Chapters, loop ranges &amp; resume</h3>
-          <p>Set in and out points to loop a section, switch between embedded audio tracks, and pick up right where you left off when you return to a clip.</p>
-        </div>
-      </div>
-    </div>
-    <p class="count" style="margin-top:24px"><a href="https://github.com/raysca/lumina/blob/main/docs/features.md">Read the full feature reference</a></p>
-  </section>
+<div class="sep"></div>
 
-  <!-- INTEGRATED INTERNET VIDEO DOWNLOADS -->
-  <section class="chapter" id="web-import">
-    <div class="split">
-      <div>
-        <h2>Save videos from YouTube, Vimeo and HLS links</h2>
-        <p class="sub">Paste a link from YouTube, Vimeo or an HTTP Live Streaming (HLS / <code>.m3u8</code>) feed and Lumina downloads it straight into your offline library. Nothing runs in the background, and only the URL you paste is contacted.</p>
-        <div class="source-badges" aria-label="Supported web video sources">
-          <span class="source-badge">YouTube</span>
-          <span class="source-badge">Vimeo</span>
-          <span class="source-badge">HLS (.m3u8) streams</span>
-          <span class="source-badge">Direct MP4 / MOV links</span>
-        </div>
-        <p class="count" style="margin-top:20px"><a href="https://github.com/raysca/lumina/blob/main/docs/network-import.md">How URL import works</a></p>
-      </div>
-      <ul class="ticks" style="margin-top:0">
-        <li>Built-in download queue with pause, resume and live progress tracking</li>
-        <li>Automatic duplicate checks before importing into your dated library folders</li>
-        <li>Zero browser extensions, zero tracking cookies and zero background network calls</li>
-        <li>Downloaded clips get full scrub previews, bookmarks, Picture-in-Picture and XMP tags</li>
-      </ul>
-    </div>
-  </section>
+<section class="chapter center" id="files">
+  <div class="wrap">
+    <span class="eyebrow"><i class="ic ic-folder-open"></i>No lock-in</span>
+    <h2>Files you <em>own.</em></h2>
+    <p class="lede">Originals are never modified. Ratings, keywords and captions live in standard XMP sidecars that Lightroom and darktable read too.</p>
+    <img class="files-art" src="assets/readme/files-dark.png" alt="A folder of photos with an XMP sidecar next to each original: the original is never modified, and the sidecar holds rating, keywords and caption" loading="lazy" width="2000" height="720">
+  </div>
+</section>
+<div class="sep"></div>
 
-  <!-- DOWNLOAD -->
-  <section class="download" id="download">
-    <h2>Download Lumina</h2>
-    <p class="sub">Current release: <code>v0.2.0</code>. Free, source-available, nothing to sign up for. Verify downloads with <code>SHA256SUMS.txt</code> on the release page.</p>
+<section class="chapter center" id="download">
+  <div class="glow" aria-hidden="true"></div>
+  <div class="wrap">
+    <h2>Take your library <em>back.</em></h2>
+    <p class="lede">Free and open source. Point it at a folder, or try the sample library first.</p>
     <div class="platforms">
-      <div class="platform" data-os="mac">
-        <h3>macOS</h3>
-        <p>macOS 12 or newer (Apple silicon and Intel). Signed and notarised <code>.dmg</code>.</p>
-        <a class="btn btn-primary btn-sm" href="https://github.com/raysca/lumina/releases/latest">Download .dmg</a>
+      <a class="card platform" data-os="mac" href="https://github.com/raysca/lumina/releases/download/v{{VERSION}}/Lumina-v{{VERSION}}.dmg"><div class="body"><h3>macOS 12+</h3><p>Apple silicon and Intel. <code>.dmg</code> preview build, not signed yet.</p></div></a>
+      <a class="card platform" data-os="linux" href="https://github.com/raysca/lumina/releases/download/v{{VERSION}}/Lumina-v{{VERSION}}-linux-amd64.deb"><div class="body"><h3>Linux</h3><p>x86_64, Ubuntu 24.04 or newer. <code>.deb</code> package; Flatpak coming soon.</p></div></a>
+      <a class="card platform muted" href="https://github.com/raysca/lumina/blob/main/ROADMAP.md"><div class="body"><h3>Windows</h3><p>Planned. Follow the roadmap.</p></div></a>
+    </div>
+    <p class="fine">First time on macOS? <a href="#gatekeeper">How to open a preview build</a>.</p>
+    <div class="cta">
+      <div class="split">
+        <a class="split-main" data-download href="https://github.com/raysca/lumina/releases"><i class="ic ic-download"></i><span data-download-label>Download</span></a>
+        <button class="split-more" type="button" aria-expanded="false" aria-controls="platform-menu-2" aria-label="Other downloads" hidden><i class="ic ic-chevron-down"></i></button>
+        <ul class="split-menu" id="platform-menu-2" hidden>
+          <li><a data-os-link="mac" href="https://github.com/raysca/lumina/releases/download/v{{VERSION}}/Lumina-v{{VERSION}}.dmg">macOS (.dmg)</a></li>
+          <li><a data-os-link="linux" href="https://github.com/raysca/lumina/releases/download/v{{VERSION}}/Lumina-v{{VERSION}}-linux-amd64.deb">Linux (.deb)</a></li>
+          <li><a href="https://github.com/raysca/lumina/releases">All releases</a></li>
+        </ul>
       </div>
-      <div class="platform" data-os="linux">
-        <h3>Linux</h3>
-        <p>x86_64, Ubuntu 24.04 or newer (<code>.deb</code> or Flatpak). HEIC and RAW previews are macOS-only for now.</p>
-        <a class="btn btn-primary btn-sm" href="https://github.com/raysca/lumina/releases/latest">Download .deb / Flatpak</a>
-      </div>
-      <div class="platform" data-os="windows">
-        <h3>Windows</h3>
-        <p>On the roadmap.</p>
-        <a href="https://github.com/raysca/lumina/blob/main/ROADMAP.md">Follow progress</a>
-      </div>
+      <a class="ghost" href="https://github.com/raysca/lumina"><i class="ic ic-github"></i>View the source</a>
     </div>
     <div class="source">
-      <p class="count">Or build from source with Rust 1.95+:</p>
+      <p>Or build from source with Rust 1.95+:</p>
 <pre>git clone https://github.com/raysca/lumina
 cd lumina
 cargo run -p lumina-ui-gpui</pre>
     </div>
-  </section>
+  </div>
+</section>
 
-  <!-- FAQ -->
-  <section class="chapter" id="faq">
-    <h2>Frequently asked questions</h2>
+<section class="chapter" id="faq">
+  <div class="wrap narrow">
+    <h2>Questions</h2>
     <div class="faq">
-      <details><summary>Is Lumina really free and source-available?</summary><p>Yes. Lumina is open source under the MIT licence, so you can inspect every line of code or build it yourself. There is no paid tier, no account and no storage plan to upsell.</p></details>
-      <details><summary>Does Lumina send any telemetry or upload anything?</summary><p>Never. There is zero analytics, telemetry or crash reporting. Lumina only goes online when you explicitly choose Check for Updates (or turn on daily checks, which are off by default) or paste a link into Import Video from URL.</p></details>
+      <details id="gatekeeper"><summary>macOS says Lumina can&rsquo;t be opened</summary><p>Preview builds are not signed with an Apple Developer ID yet, so macOS blocks the first launch. Move Lumina to Applications and open it once. Then go to System Settings &rsaquo; Privacy &amp; Security and click Open Anyway (on macOS 12 to 14: Control-click Lumina &rsaquo; Open), and confirm. After that it opens normally.</p></details>
+      <details><summary>Is Lumina really free and open source?</summary><p>Yes. Lumina is open source under the MIT licence, so you can inspect every line of code or build it yourself. There is no paid tier, no account and no storage plan to upsell.</p></details>
+      <details><summary>Does Lumina send any telemetry or upload anything?</summary><p>Never. There is no tracking, telemetry or crash reporting. Lumina only goes online when you choose Check for Updates (or turn on daily checks, which are off by default) or paste a link into Import Video from URL.</p></details>
       <details><summary>Will it change or move my files?</summary><p>No. Lumina never modifies your originals. Edits are stored in its catalogue and applied on screen, and metadata is written to XMP sidecars next to your files. Importing copies files into dated folders; opening a folder indexes it in place.</p></details>
       <details><summary>Which photo and video formats does it support?</summary><p>JPEG, PNG, WebP, HEIC, TIFF and common camera RAW files, plus MP4, MOV, M4V, AVI and MKV video. Linux does not preview HEIC or RAW yet. <a href="https://github.com/raysca/lumina/blob/main/docs/features.md#supported-formats">Format details</a></p></details>
-      <details><summary>Can I use it with Lightroom or my favourite editor?</summary><p>Yes. Lumina reads and writes Adobe-compatible XMP sidecars, and Edit in… (<code data-linux-key="Ctrl+E">⌘E</code>) opens any photo in the editor you choose. Lumina is a library and culling tool, not a RAW developer.</p></details>
-      <details><summary>What about Windows?</summary><p>Windows is planned. Watch the repository's releases on GitHub to hear when it lands.</p></details>
+      <details><summary>Can I use it with Lightroom or my favourite editor?</summary><p>Yes. Lumina reads and writes Adobe-compatible XMP sidecars, and Edit in&hellip; (<kbd data-linux-key="Ctrl+E">⌘E</kbd>) opens any photo in the editor you choose. Lumina is a library and culling tool, not a RAW developer.</p></details>
+      <details><summary>What about Windows?</summary><p>Windows is planned. Watch the repository&rsquo;s releases on GitHub to hear when it lands.</p></details>
     </div>
-  </section>
-</div>
+  </div>
+</section>
+
 </main>
 
-<footer>
+<footer class="footer">
   <div class="wrap">
-    <a class="brand" href="#top"><img src="assets/brand/lumina-icon.svg" alt="" width="24" height="24">Lumina</a>
-    <span class="no-track">This site has no analytics, cookies or third-party requests.</span>
-    <span><a href="https://github.com/raysca/lumina">GitHub</a> · <a href="https://github.com/raysca/lumina/blob/main/LICENSE">MIT licence</a> · <a href="https://github.com/raysca/lumina/blob/main/THIRD_PARTY_NOTICES.md">Credits</a></span>
+    <span class="brand"><img src="assets/brand/lumina-icon.svg" alt="" width="24" height="24">Lumina</span>
+    <span>MIT licensed · Free and open source</span>
+    <ul>
+      <li><a href="https://github.com/raysca/lumina">GitHub</a></li>
+      <li><a href="https://github.com/raysca/lumina/blob/main/LICENSE">MIT licence</a></li>
+      <li><a href="https://github.com/raysca/lumina/blob/main/THIRD_PARTY_NOTICES.md">Credits</a></li>
+      <li><a href="https://github.com/raysca/lumina/blob/main/ROADMAP.md">Roadmap</a></li>
+    </ul>
   </div>
 </footer>
 </body>

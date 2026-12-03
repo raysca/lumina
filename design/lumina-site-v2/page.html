@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Lumina — full page</title>
+<link rel="stylesheet" href="assets/v2.css">
+<style>
+  body { width: 1440px; }
+  .ic-tile { width: 40px; height: 40px; display: block; }
+
+  /* 1 Privacy */
+  #privacy { padding-top: 120px; }
+  .ledger { margin: 64px auto 0; max-width: 920px; border-radius: 22px; border: 1px solid var(--line); background: var(--panel); overflow: hidden; }
+  .ledger header { display: flex; align-items: center; justify-content: space-between; padding: 22px 28px; border-bottom: 1px solid var(--line); }
+  .ledger header b { font: 600 18px "Inter Tight"; }
+  .ledger header span { font: 13px "JetBrains Mono"; color: var(--text-3); }
+  .ledger .row { display: grid; grid-template-columns: 1fr 1.3fr 160px; gap: 24px; padding: 20px 28px; border-bottom: 1px solid var(--line); font-size: 16px; line-height: 1.45; }
+  .ledger .row:last-child { border-bottom: 0; }
+  .ledger .row .when { font-weight: 600; }
+  .ledger .row .what { color: var(--text-2); }
+  .ledger .row .off { font: 13px "JetBrains Mono"; color: var(--amber); text-align: right; }
+  .ledger .row.never { background: rgba(233,162,59,.05); }
+  .ledger .row.never .what { color: var(--text); }
+  .promises { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 16px; }
+  .map { margin-top: 16px; }
+
+  /* 2 Video */
+  .split-row { display: grid; grid-template-columns: 1.55fr 1fr; gap: 16px; margin-top: 64px; align-items: stretch; }
+  .feat { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .feat .card .body { padding: 24px; }
+  .feat .card h3 { font-size: 20px; }
+  .feat .card p { font-size: 15px; }
+
+  /* 3 Downloads */
+  .dl-stage { position: relative; margin-top: 64px; height: 820px; }
+  .dl-stage .back { position: absolute; left: 0; top: 0; width: 1000px; }
+  .dl-stage .front { position: absolute; right: 0; top: 330px; width: 620px; border-radius: 22px; overflow: hidden;
+    box-shadow: 0 50px 120px rgba(0,0,0,.7); border: 1px solid #3a3a40; }
+  .dl-stage .front img { display: block; width: 100%; }
+  .dl-notes { position: absolute; left: 0; top: 650px; width: 560px; display: grid; gap: 22px; }
+  .dl-notes div { display: grid; grid-template-columns: 40px 1fr; gap: 16px; font-size: 16px; line-height: 1.5; color: var(--text-2); }
+  .dl-notes b { color: var(--text); display: block; font: 600 19px "Inter Tight"; margin-bottom: 2px; }
+
+  /* 4 Bento */
+  .bento { display: grid; grid-template-columns: repeat(6, 1fr); gap: 16px; margin-top: 64px; }
+  .bento .card img { display: block; width: 100%; border-bottom: 1px solid var(--line); }
+  .b-wide { grid-column: span 4; } .b-narrow { grid-column: span 2; } .b-half { grid-column: span 3; }
+  .b-narrow img { height: 330px; object-fit: cover; object-position: left top; }
+  .b-wide img { height: 330px; object-fit: cover; object-position: center top; }
+  .b-half img { height: 300px; object-fit: cover; object-position: left top; }
+  code.q { display: inline-block; margin-top: 12px; font: 14px "JetBrains Mono"; color: var(--amber-hi); background: #1d1a14; border: 1px solid #3a2f1d; padding: 6px 10px; border-radius: 8px; }
+
+  /* 5 Files */
+  .files img { display: block; width: 880px; margin: 56px auto 0; }
+
+  /* 6 Download */
+  #download { padding-bottom: 120px; }
+  #download h2 { font-size: 104px; }
+  .platforms { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 64px; text-align: left; }
+  .platforms .card .body { padding: 28px; }
+  .platforms .badge { float: right; font: 12px "JetBrains Mono"; color: var(--amber-ink); background: var(--amber); padding: 4px 8px; border-radius: 6px; }
+  .platforms .muted { opacity: .55; }
+  #download .cta { justify-content: center; margin-top: 44px; }
+  footer { border-top: 1px solid var(--line); padding: 34px 0 48px; color: var(--text-3); font-size: 14px; }
+  footer .wrap { display: flex; justify-content: space-between; align-items: center; }
+  footer .brand { display: flex; align-items: center; gap: 10px; color: var(--text); font: 600 16px "Inter Tight"; }
+  footer .brand img { width: 24px; }
+  .glow { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(700px 360px at 50% 0%, rgba(233,162,59,.12), transparent 70%); }
+  .sep { height: 1px; background: linear-gradient(90deg, transparent, var(--line) 20%, var(--line) 80%, transparent); }
+
+  /* Speed */
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-top: 64px; text-align: left; }
+  .stat { padding: 30px 28px 28px; border-radius: var(--radius); background: var(--panel); border: 1px solid var(--line); position: relative; overflow: hidden; }
+  .stat::after { content: ""; position: absolute; right: -60px; top: -60px; width: 200px; height: 200px; background: radial-gradient(closest-side, rgba(233,162,59,.18), transparent); }
+  .stat b { display: block; font: 600 64px/1 "Inter Tight"; letter-spacing: -0.04em; color: var(--text); }
+  .stat b small { font-size: 30px; color: var(--amber); letter-spacing: -0.02em; margin-left: 4px; }
+  .stat span { display: block; margin-top: 14px; color: var(--text-2); font-size: 16px; line-height: 1.45; }
+  .bench { margin-top: 18px; font: 13px "JetBrains Mono"; color: var(--text-3); }
+  .speed-shot { margin-top: 40px; }
+  .native { display: flex; justify-content: center; gap: 28px; margin-top: 28px; color: var(--text-2); font-size: 16px; }
+  .native span { display: inline-flex; gap: 8px; align-items: center; } .native .ic { color: var(--amber); --sz: 16px; }
+
+  /* Photos */
+  .photos-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 16px; margin-top: 64px; }
+  .photos-grid .card img { display: block; width: 100%; border-bottom: 1px solid var(--line); }
+  .p-search { grid-column: span 4; } .p-album { grid-column: span 2; }
+  .p-search img { height: 420px; object-fit: cover; object-position: left top; }
+  .p-album img { height: 420px; object-fit: cover; object-position: left top; }
+  .p-third { grid-column: span 2; }
+  .p-third img { height: 240px; object-fit: cover; object-position: left top; }
+  .tree { margin: 0; padding: 26px 28px; height: 240px; border-bottom: 1px solid var(--line); font: 15px/2 "JetBrains Mono"; color: var(--text-2); background: #0f0f12; }
+  .tree b { color: var(--amber-hi); font-weight: 400; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  .chips code { font: 13px "JetBrains Mono"; color: var(--amber-hi); background: #1d1a14; border: 1px solid #3a2f1d; padding: 5px 9px; border-radius: 8px; }
+</style>
+<link rel="stylesheet" href="tweaks.css">
+</head>
+<body>
+
+<!-- Hero is the chosen home variant; this artboard starts below it. -->
+
+<section class="chapter center" id="privacy" data-dc-id="privacy">
+  <div class="glow"></div>
+  <div class="wrap">
+    <span class="eyebrow"><i class="ic" style="--i:url(icons/shield-check.svg)"></i>Private by design</span>
+    <h2 data-dc-id="privacy-h">Nothing leaves your computer.<br><em>Unless you ask.</em></h2>
+    <p class="lede">This is the complete list of times Lumina goes online. There is no third row.</p>
+    <div class="ledger" data-dc-id="ledger">
+      <header><b>What Lumina sends over the network</b><span>the whole list</span></header>
+      <div class="row"><span class="when">You choose Check for Updates…</span><span class="what">Fetches the signed release manifest and the update you approve.</span><span class="off">off by default</span></div>
+      <div class="row"><span class="when">You paste a link into Import Video from URL…</span><span class="what">Contacts only the site in that link.</span><span class="off">only when you use it</span></div>
+      <div class="row never"><span class="when">Everything else</span><span class="what">Browsing, playback, maps, places, search, thumbnails. All on your computer.</span><span class="off">never</span></div>
+    </div>
+    <div class="promises" style="text-align:left">
+      <div class="card"><div class="body"><img class="ic-tile" src="assets/icons/icon-unplug.png" alt=""><h3>No account. No cloud.</h3><p>Your files stay in ordinary folders on your own drive.</p></div></div>
+      <div class="card"><div class="body"><img class="ic-tile" src="assets/icons/icon-shield-check.png" alt=""><h3>Zero telemetry</h3><p>No analytics, no crash uploads. Check it with Little Snitch or OpenSnitch.</p></div></div>
+      <div class="card"><div class="body"><img class="ic-tile" src="assets/icons/icon-folder-sync.png" alt=""><h3>Maps that work offline</h3><p>The world map and place names are built in. No server learns where you were.</p></div></div>
+    </div>
+    <div class="map window" data-dc-id="map"><img src="assets/shots/map.webp" alt="The offline Places map"></div>
+  </div>
+</section>
+
+<div class="sep"></div>
+
+<section class="chapter center" id="speed" data-dc-id="speed">
+  <div class="glow"></div>
+  <div class="wrap">
+    <span class="eyebrow"><i class="ic" style="--i:url(icons/zap.svg)"></i>Native speed</span>
+    <h2 data-dc-id="speed-h">Thousands of photos.<br><em>Not a moment's wait.</em></h2>
+    <p class="lede">Written in Rust and drawn on the GPU by the engine behind the Zed editor. Not a web page in a wrapper. Thumbnails and search run in the background, so scrolling never waits on your disk.</p>
+    <div class="stats" data-dc-id="stats">
+      <div class="stat"><b>120<small>Hz</small></b><span>Scrolling through the whole library, on 120 Hz displays.</span></div>
+      <div class="stat"><b>&lt;1<small>ms</small></b><span>To jump anywhere on the timeline, from 2010 to today.</span></div>
+      <div class="stat"><b>&lt;5<small>ms</small></b><span>For a search like <code>camera:Sony iso:&gt;800 is:favorite</code>.</span></div>
+      <div class="stat"><b>&lt;8<small>ms</small></b><span>To fill a smart album from its rules.</span></div>
+    </div>
+    <p class="bench" data-dc-id="bench">Measured on every release against a 25,000-item library. The release fails if it's slower.</p>
+    <div class="speed-shot window" data-dc-id="speed-shot"><img src="assets/shots/grid.webp" alt="Browsing the library by month with the timeline scrubber"></div>
+  </div>
+</section>
+
+<div class="sep"></div>
+
+<section class="chapter" id="photos" data-dc-id="photos">
+  <div class="wrap">
+    <span class="eyebrow"><i class="ic" style="--i:url(icons/search.svg)"></i>Photos</span>
+    <h2 data-dc-id="photos-h">Every photo,<br><em>a keystroke away.</em></h2>
+    <p class="lede">Search everything Lumina knows about a photo: camera, lens, ISO, place, rating, tags and captions. Then save the search as an album that keeps itself up to date.</p>
+    <div class="photos-grid" data-dc-id="photos-grid">
+      <div class="card p-search"><img src="assets/shots/search.webp" alt="Search shown as filter chips"><div class="body">
+        <img class="ic-tile" src="assets/icons/icon-search.png" alt=""><h3>Search that speaks photographer</h3>
+        <div class="chips"><code>camera:Sony</code><code>iso:&gt;800</code><code>city:Kyoto</code><code>rating:&gt;=4</code><code>is:pick</code><code>is:video</code></div></div></div>
+      <div class="card p-album"><img src="assets/shots/smart-album.webp" alt="Smart album builder"><div class="body">
+        <img class="ic-tile" src="assets/icons/icon-sparkles.png" alt=""><h3>Smart albums that fill themselves</h3><p>Rules for camera, lens, date, rating or place, with a live count as you build.</p></div></div>
+      <div class="card p-third"><img src="assets/shots/compare.webp" alt="Compare two shots"><div class="body">
+        <img class="ic-tile" src="assets/icons/icon-git-compare-arrows.png" alt=""><h3>Cull a shoot without the mouse</h3><p><kbd>P</kbd> pick, <kbd>X</kbd> reject, <kbd>0</kbd>–<kbd>5</kbd> rate. Compare up to 9 with one zoom.</p></div></div>
+      <div class="card p-third"><pre class="tree">places/
+  asia/
+    japan/
+      <b>kyoto</b>  · 214
+      tokyo  · 98
+  europe/
+    greece/  · 61</pre><div class="body">
+        <img class="ic-tile" src="assets/icons/icon-layers.png" alt=""><h3>Keywords that nest</h3><p>Hierarchies like <code>places/japan/kyoto</code>, with aliases.</p></div></div>
+      <div class="card p-third"><img src="assets/shots/palette.webp" alt="Command palette"><div class="body">
+        <img class="ic-tile" src="assets/icons/icon-sliders-horizontal.png" alt=""><h3>Every action in <kbd>⌘K</kbd></h3><p>Rate, tag, move, export. Almost everything can be undone.</p></div></div>
+    </div>
+  </div>
+</section>
+
+<div class="sep"></div>
+
+<section class="chapter" id="video" data-dc-id="video">
+  <div class="wrap">
+    <span class="eyebrow"><i class="ic" style="--i:url(icons/film.svg)"></i>Video</span>
+    <h2 data-dc-id="video-h">A real player,<br><em>not an afterthought.</em></h2>
+    <p class="lede">Videos share the timeline, albums and searches with your photos, and play natively.</p>
+    <div class="split-row">
+      <div class="window" data-dc-id="video-shot"><img src="assets/shots/video.webp" alt="The video player"></div>
+      <div class="feat">
+        <div class="card"><div class="body"><img class="ic-tile" src="assets/icons/icon-bookmark.png" alt=""><h3>Bookmarks</h3><p><kbd>B</kbd> saves a moment. <kbd>[</kbd> <kbd>]</kbd> jump back.</p></div></div>
+        <div class="card"><div class="body"><img class="ic-tile" src="assets/icons/icon-picture-in-picture-2.png" alt=""><h3>Picture-in-Picture</h3><p><kbd>⌥P</kbd> keeps it playing while you browse.</p></div></div>
+        <div class="card"><div class="body"><img class="ic-tile" src="assets/icons/icon-film.png" alt=""><h3>Real-frame scrubbing</h3><p>See actual frames as you drag. Step frame by frame.</p></div></div>
+        <div class="card"><div class="body"><img class="ic-tile" src="assets/icons/icon-repeat.png" alt=""><h3>Loops &amp; speed</h3><p>Loop a range, play 0.25× to 4×, switch audio tracks.</p></div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div class="sep"></div>
+
+<section class="chapter" id="downloads" data-dc-id="downloads">
+  <div class="wrap">
+    <span class="eyebrow"><i class="ic" style="--i:url(icons/download.svg)"></i>Downloads</span>
+    <h2 data-dc-id="downloads-h">Paste a link.<br><em>Keep the video.</em></h2>
+    <p class="lede">YouTube, Vimeo, HLS streams or a direct file, saved straight into your library. Nothing runs in the background.</p>
+    <div class="dl-stage">
+      <div class="back window" data-dc-id="downloads-shot"><img src="assets/shots/downloads.jpg" alt="The Downloads screen"></div>
+      <div class="front" data-dc-id="import-shot"><img src="assets/shots/import-url.jpg" alt="Import Video from URL dialog"></div>
+      <div class="dl-notes">
+        <div><img class="ic-tile" src="assets/icons/icon-search.png" alt=""><span><b>See it before you download</b>Title, site, format and size, and a heads-up if it's already in your library.</span></div>
+        <div><img class="ic-tile" src="assets/icons/icon-layers.png" alt=""><span><b>A real queue</b>Three at a time, pause and resume, retry, then find it in your library.</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div class="sep"></div>
+
+
+<section class="chapter center files" id="files" data-dc-id="files">
+  <div class="wrap">
+    <span class="eyebrow"><i class="ic" style="--i:url(icons/folder-open.svg)"></i>No lock-in</span>
+    <h2 data-dc-id="files-h">Files you <em>own.</em></h2>
+    <p class="lede">Originals are never modified. Ratings, keywords and captions live in standard XMP sidecars that Lightroom and darktable read too.</p>
+    <img src="assets/icons/files-dark.png" alt="A folder with an XMP sidecar next to each original">
+  </div>
+</section>
+
+<section class="chapter center" id="download" data-dc-id="download-section">
+  <div class="glow"></div>
+  <div class="wrap">
+    <h2 data-dc-id="download-h">Take your library <em>back.</em></h2>
+    <p class="lede">Free and open source. Point it at a folder, or try the sample library first.</p>
+    <div class="platforms" data-dc-id="platforms">
+      <div class="card"><div class="body"><span class="badge">Your platform</span><h3>macOS 12+</h3><p>Apple silicon and Intel. <code>.dmg</code> or <code>.zip</code>. Preview build: unsigned for now.</p></div></div>
+      <div class="card"><div class="body"><h3>Linux</h3><p>x86_64, Ubuntu 24.04+. Flatpak or <code>.deb</code>.</p></div></div>
+      <div class="card muted"><div class="body"><h3>Windows</h3><p>Planned. Follow the roadmap.</p></div></div>
+    </div>
+    <div class="cta">
+      <a class="split"><span><i class="ic" style="--i:url(icons/download.svg)"></i>Download for macOS</span><span><i class="ic" style="--i:url(icons/chevron-down.svg)"></i></span></a>
+      <a class="ghost"><i class="ic" style="--i:url(icons/github.svg)"></i>View the source</a>
+    </div>
+  </div>
+</section>
+
+<footer data-dc-id="footer"><div class="wrap">
+  <span class="brand"><img src="assets/brand/lumina-icon.svg" alt="">Lumina</span>
+  <span>MIT licensed · Free and open source</span>
+  <span>Docs · Roadmap · GitHub</span>
+</div></footer>
+</body>
+</html>

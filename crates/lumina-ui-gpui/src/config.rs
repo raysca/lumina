@@ -478,6 +478,30 @@ pub struct AppConfig {
     /// When the last update check ran (failed attempts count), in Unix seconds.
     #[serde(default)]
     pub last_update_check_secs: Option<u64>,
+    /// Settings › General › Text size: UI text scale factor (1.0..=1.5).
+    #[serde(
+        default = "default_ui_text_scale",
+        deserialize_with = "lenient_ui_text_scale"
+    )]
+    pub ui_text_scale: f32,
+}
+
+/// Supported UI text scale factors (100%, 115%, 125%, 150%).
+pub const UI_TEXT_SCALE_CHOICES: [f32; 4] = [1.0, 1.15, 1.25, 1.5];
+
+fn default_ui_text_scale() -> f32 {
+    1.0
+}
+
+fn lenient_ui_text_scale<'de, D>(deserializer: D) -> std::result::Result<f32, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let raw = f32::deserialize(deserializer).unwrap_or(1.0);
+    if !raw.is_finite() {
+        return Ok(1.0);
+    }
+    Ok(raw.clamp(1.0, 1.5))
 }
 
 /// The Simultaneous downloads choices.
@@ -670,6 +694,7 @@ impl Default for AppConfig {
             download_concurrency: DEFAULT_DOWNLOAD_CONCURRENCY,
             auto_update_check: false,
             last_update_check_secs: None,
+            ui_text_scale: default_ui_text_scale(),
         }
     }
 }
@@ -709,6 +734,7 @@ impl AppConfig {
         self.album_sort = d.album_sort;
         self.album_panel_hidden = d.album_panel_hidden;
         self.launch_view = d.launch_view;
+        self.ui_text_scale = d.ui_text_scale;
     }
 
     /// Loads the config once for startup and caches the result, including a

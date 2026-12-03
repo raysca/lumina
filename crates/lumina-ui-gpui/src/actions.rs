@@ -42,6 +42,13 @@ actions!(
         EditPhoto,
         RevertToOriginal,
         EditInExternalEditor,
-        EditCopyInExternalEditor
+        EditCopyInExternalEditor,
+        UndoAction,
+        RedoAction,
+        SelectAllAction,
+        FindInLibrary,
+        MinimizeWindow,
+        ZoomWindow,
+        BringAllToFront
     ]
 );

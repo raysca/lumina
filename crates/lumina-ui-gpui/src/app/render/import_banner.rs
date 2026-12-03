@@ -55,7 +55,7 @@ impl LuminaApp {
             .flex_row()
             .items_center()
             .gap_3()
-            .child(render_icon(Icon::Import, theme::TEXT_BODY, theme::accent()))
+            .child(render_icon(Icon::Import, theme::ICON_SM, theme::accent()))
             .child(
                 div()
                     .flex_1()

@@ -37,10 +37,13 @@ pub const CHECK_FAILED: &str =
 /// Shown when a release has no download this platform can install.
 pub const NO_DOWNLOAD: &str =
     "This update can't be installed automatically. Download it from the release page.";
-/// Shown when the project has published no full release yet. GitHub's
-/// "latest release" skips pre-releases and drafts, so this is what a
-/// project whose only release is a preview reports.
-pub const NO_RELEASE: &str = "There's no published Lumina release to update to yet.";
+/// Shown when this build has no release to be updated to.
+///
+/// The stable channel looks for full releases and the preview channel for
+/// any, so the wording has to fit both: a signed build has nothing to take
+/// while only pre-releases are published, and a preview build has nothing
+/// to take while nothing at all is published.
+pub const NO_RELEASE: &str = "There's no Lumina release to update to yet.";
 /// Shown when the user stopped the download.
 pub const CANCELLED: &str = "The update was cancelled.";
 /// The project's releases page, offered when there is nothing to install.

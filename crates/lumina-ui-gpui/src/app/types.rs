@@ -99,6 +99,7 @@ pub struct DeleteConfirmState {
     pub videos: usize,
     pub total_bytes: u64,
     pub preview_ids: Vec<MediaId>,
+    pub show_more_options: bool,
 }
 
 // Decoded frames ride this channel on the UI path; boxing them would add an
@@ -171,7 +172,10 @@ pub enum UiMessage {
     },
     OpenFloatingInspector,
     OpenFloatingPip,
+    #[cfg_attr(test, allow(dead_code))]
+    OpenPreferencesWindow,
     FloatingInspectorClosed,
+    PreferencesWindowClosed,
     /// A PiP window went away; carries its id so a late message from an old
     /// window cannot end a newer session.
     FloatingPipClosed(gpui::WindowId),

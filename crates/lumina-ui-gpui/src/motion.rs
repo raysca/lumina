@@ -95,7 +95,17 @@ fn system_reduce_motion() -> bool {
 
 #[cfg(all(not(test), not(target_os = "macos")))]
 fn system_reduce_motion() -> bool {
-    false
+    if std::env::var("GTK_ENABLE_ANIMATIONS")
+        .is_ok_and(|v| v == "0" || v.eq_ignore_ascii_case("false"))
+    {
+        return true;
+    }
+    std::process::Command::new("gsettings")
+        .args(["get", "org.gnome.desktop.interface", "enable-animations"])
+        .output()
+        .ok()
+        .filter(|out| out.status.success())
+        .is_some_and(|out| String::from_utf8_lossy(&out.stdout).trim() == "false")
 }
 
 #[cfg(test)]
