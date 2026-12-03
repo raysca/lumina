@@ -84,6 +84,23 @@ configured, CI also publishes it on the draft GitHub release as
 signature over those checksums and the public key. Without the key it stays an
 internal workflow artifact. See [Release signing](#release-signing).
 
+## Fedora / RPM and Arch Linux (internal verification)
+
+[`.github/workflows/linux-distros.yml`](../.github/workflows/linux-distros.yml)
+runs container-based build, test, X11 smoke, and packaging checks on:
+
+- **Fedora 41**: installs dependencies with
+  [`scripts/install_fedora_deps.sh`](../scripts/install_fedora_deps.sh), builds
+  an unsigned RPM via [`scripts/package_rpm.sh`](../scripts/package_rpm.sh),
+  and verifies install, launch, and clean removal via
+  [`scripts/check_rpm_package.sh`](../scripts/check_rpm_package.sh). Stock
+  Fedora ships `ffmpeg-free`, which omits patented codecs such as H.264;
+  enabling RPM Fusion `ffmpeg` adds them at runtime.
+- **Arch Linux**: installs dependencies with
+  [`scripts/install_arch_deps.sh`](../scripts/install_arch_deps.sh), runs tests
+  and X11 smoke checks, and verifies building/installing
+  [`packaging/arch/PKGBUILD`](../packaging/arch/PKGBUILD).
+
 ## Release signing
 
 The `.deb` is not signed in-band: `debsigs` 0.01.19 (Ubuntu 24.04) implements

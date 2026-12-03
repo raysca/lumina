@@ -6,7 +6,7 @@
 
 ## 1. Project overview
 
-Lumina is a local-first macOS photo and video manager:
+Lumina is a local-first macOS and Linux photo and video manager:
 
 - `lumina-core` is UI-free: SQLite catalog, scanner, decoder, search, smart
   albums, geocoding, caching, XMP sidecars, filesystem watcher.
@@ -14,9 +14,10 @@ Lumina is a local-first macOS photo and video manager:
   `gpui-pre` 0.3.11; imported as `gpui`): state, views, player bridge,
   icons, theme, and UI automation tests.
 - Rust stable (1.95 or newer), edition 2021, workspace resolver 2.
-- macOS is the only supported platform. A Linux port is in development
-  (GStreamer player, system ffmpeg previews, internal `.deb`); it is not
-  supported or released. See `RELEASING.md` and `docs/linux.md`.
+- macOS and Linux (x86_64) are supported platforms (Linux uses GStreamer for
+  video playback and system ffmpeg for previews, and packages as Flatpak /
+  `.deb`). Windows is a planned release target. See `RELEASING.md` and
+  `docs/linux.md`.
 - Version is synchronized across `crates/*/Cargo.toml`, `resources/Info.plist`,
   and the `Makefile`; release builds fail on mismatch.
 
@@ -142,17 +143,14 @@ docs/             accessibility, search, network import, updates, Linux
   concrete need, license review, and CI/platform compatibility.
 - macOS-only code stays in clearly marked modules (`build.rs`, player bridge,
   release scripts). Headless core stays cross-platform where practical.
-- Windows is a planned release target; Linux is in development, not supported.
-  Do not add platform claims, CI release jobs, or "portable" abstractions until
-  the porting and acceptance criteria in `RELEASING.md` are met. CI builds
-  Lumina for macOS and Linux: it has a Linux build/test job; its
-  `package-linux` job builds, checks and uploads an unsigned `.deb`, and its
-  `bundle-macos` job uploads an ad-hoc signed `Lumina.app` zip, both as
-  14-day workflow artifacts on pushes to main and on pull requests. The
-  release workflow also builds and checks the unsigned `.deb` as a workflow
-  artifact. These are internal, short-lived build artifacts: never attached to
-  a GitHub release and never presented as a supported or distributable
-  release (Linux not until `RELEASING.md`'s acceptance checks pass).
+- macOS and Linux are supported platforms; Windows is a planned release target.
+  Do not add Windows platform claims or release jobs until the porting and
+  acceptance criteria in `RELEASING.md` are met. CI builds Lumina for macOS
+  and Linux: it has a Linux build/test job; its `package-linux` job builds,
+  checks and uploads a `.deb`, and its `bundle-macos` job uploads an ad-hoc
+  signed `Lumina.app` zip, both as 14-day workflow artifacts on pushes to main
+  and on pull requests. The release workflow builds and checks both macOS and
+  Linux packages.
 - Linux plays video through GStreamer (`player/linux.rs`). On Linux only,
   local previews (large photos, TIFF, video posters and scrub frames) may run
   the system ffmpeg (a `.deb` runtime dependency) as a separate process
@@ -453,10 +451,8 @@ A change is done only when all applicable items are true:
   drafts until verified and published.
 - DMG creation may be blocked in sandboxed sessions; use `LUMINA_SKIP_DMG=1`
   only for local verification, not as a release substitute.
-- Windows is a planned release target; Linux is in development (GStreamer
-  player, ffmpeg previews, no HEIC or RAW previews); its CI job and internal
-  `.deb` are not a release. Keep releases macOS-only until the acceptance
-  criteria in `RELEASING.md` are met.
+- Windows is a planned release target. On Linux, HEIC and RAW preview decoding
+  are not yet supported (see `docs/linux.md` and `docs/features.md`).
 - S3-compatible backup is planned for the mid-roadmap (0.5) and is not
   implemented. Cloud photo-library accounts (Google/iCloud) and two-way sync are
   out of scope; do not describe them as supported.

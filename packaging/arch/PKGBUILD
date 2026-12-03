@@ -1,0 +1,79 @@
+# Maintainer: Lumina maintainers
+pkgname=lumina
+pkgver=0.2.0
+pkgrel=1
+pkgdesc="Local-first photo and video manager"
+arch=('x86_64' 'aarch64')
+url="https://github.com/raysca/lumina"
+license=('MIT')
+depends=(
+  'alsa-lib'
+  'cairo'
+  'curl'
+  'ffmpeg'
+  'fontconfig'
+  'freetype2'
+  'gdk-pixbuf2'
+  'glib2'
+  'gst-libav'
+  'gst-plugins-base'
+  'gst-plugins-good'
+  'gstreamer'
+  'gtk3'
+  'libx11'
+  'libxcb'
+  'libxcursor'
+  'libxext'
+  'libxi'
+  'libxinerama'
+  'libxkbcommon'
+  'libxkbcommon-x11'
+  'libxrandr'
+  'libxrender'
+  'pango'
+  'systemd-libs'
+  'vulkan-icd-loader'
+  'wayland'
+  'xcb-util'
+  'xcb-util-cursor'
+  'xcb-util-image'
+  'xcb-util-keysyms'
+  'xcb-util-renderutil'
+  'xcb-util-wm'
+)
+optdepends=(
+  'yt-dlp: import videos from supported site URLs and HLS playlists'
+)
+makedepends=(
+  'cargo'
+  'desktop-file-utils'
+  'appstream'
+  'pkgconf'
+  'vulkan-headers'
+)
+_app_id="io.github.raysca.Lumina"
+
+build() {
+  cd "${startdir}/../.."
+  desktop-file-validate "resources/linux/${_app_id}.desktop"
+  appstreamcli validate --no-net "resources/linux/${_app_id}.metainfo.xml"
+  cargo build --release --locked -p lumina-ui-gpui --bin Lumina
+}
+
+package() {
+  cd "${startdir}/../.."
+  install -Dm755 target/release/Lumina "$pkgdir/usr/bin/lumina"
+  install -Dm644 resources/app_icon.png \
+    "$pkgdir/usr/share/icons/hicolor/512x512/apps/${_app_id}.png"
+  install -Dm644 "resources/linux/${_app_id}.desktop" \
+    "$pkgdir/usr/share/applications/${_app_id}.desktop"
+  install -Dm644 "resources/linux/${_app_id}.metainfo.xml" \
+    "$pkgdir/usr/share/metainfo/${_app_id}.metainfo.xml"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/${pkgname}/LICENSE"
+  for _lic in resources/fonts/Inter-LICENSE.txt \
+      resources/fonts/InterTight-OFL.txt resources/fonts/JetBrainsMono-OFL.txt \
+      resources/icons/LICENSE; do
+    install -Dm644 "$_lic" \
+      "$pkgdir/usr/share/licenses/${pkgname}/$(basename "$_lic")"
+  done
+}

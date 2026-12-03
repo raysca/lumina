@@ -1,0 +1,109 @@
+name: Linux Distros
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - crates/**
+      - Cargo.toml
+      - Cargo.lock
+      - resources/linux/**
+      - packaging/arch/**
+      - scripts/*linux*
+      - scripts/*fedora*
+      - scripts/*arch*
+      - scripts/*rpm*
+      - .github/workflows/linux-distros.yml
+  pull_request:
+    paths:
+      - crates/**
+      - Cargo.toml
+      - Cargo.lock
+      - resources/linux/**
+      - packaging/arch/**
+      - scripts/*linux*
+      - scripts/*fedora*
+      - scripts/*arch*
+      - scripts/*rpm*
+      - .github/workflows/linux-distros.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-distros-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fedora:
+    name: Fedora 41 (test, smoke, RPM)
+    runs-on: ubuntu-24.04
+    container:
+      image: fedora:41
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Fedora build and media dependencies
+        run: ./scripts/install_fedora_deps.sh
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: fedora-41
+
+      - name: Tests
+        run: cargo test --workspace
+
+      - name: Live UI smoke (X11)
+        run: xvfb-run -a ./scripts/live_ui_smoke.sh
+
+      - name: Build RPM package
+        run: ./scripts/package_rpm.sh
+
+      - name: Install, launch and remove RPM package
+        run: ./scripts/check_rpm_package.sh
+
+      - name: Upload RPM package (internal verification)
+        uses: actions/upload-artifact@v4
+        with:
+          name: lumina-linux-rpm-unsigned
+          path: target/release/bundle/linux/*.rpm
+          retention-days: 14
+
+  arch:
+    name: Arch Linux (test, smoke, PKGBUILD)
+    runs-on: ubuntu-24.04
+    container:
+      image: archlinux:latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Arch build and media dependencies
+        run: ./scripts/install_arch_deps.sh
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: archlinux
+
+      - name: Tests
+        run: cargo test --workspace
+
+      - name: Live UI smoke (X11)
+        run: xvfb-run -a ./scripts/live_ui_smoke.sh
+
+      - name: Build and verify Arch package
+        run: |
+          useradd -m builder
+          chown -R builder:builder "$GITHUB_WORKSPACE"
+          su - builder -c "cd '$GITHUB_WORKSPACE/packaging/arch' && makepkg -s --noconfirm"
+          pacman -U --noconfirm packaging/arch/lumina-*.pkg.tar.zst
+          command -v lumina >/dev/null
+          pacman -R --noconfirm lumina
