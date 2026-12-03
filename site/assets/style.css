@@ -129,3 +129,39 @@ kbd { font: 13px "JetBrains Mono", ui-monospace, monospace; padding: 2px 7px; bo
 .footer .brand { display: flex; align-items: center; gap: 10px; color: var(--text); font: 600 16px "Inter Tight", sans-serif; }
 .footer ul { display: flex; flex-wrap: wrap; gap: 20px; margin: 0; padding: 0; list-style: none; }
 .footer ul a:hover { color: var(--text); }
+
+/* Privacy: the network ledger, three promises, the offline map */
+.ledger { margin: 64px auto 0; max-width: 920px; border-radius: 22px; border: 1px solid var(--line); background: var(--panel); overflow: hidden; text-align: left; }
+.ledger-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 22px 28px; border-bottom: 1px solid var(--line); }
+.ledger-head h3 { font: 600 18px "Inter Tight", sans-serif; }
+.ledger-head span { font: 13px "JetBrains Mono", monospace; color: var(--text-3); }
+.ledger .row { display: grid; grid-template-columns: 1fr 1.3fr 160px; gap: 24px; padding: 20px 28px; border-bottom: 1px solid var(--line); font-size: 16px; line-height: 1.45; }
+.ledger .row:last-child { border-bottom: 0; }
+.ledger .when { font-weight: 600; }
+.ledger .what { color: var(--text-2); }
+.ledger .off { font: 13px "JetBrains Mono", monospace; color: var(--amber); text-align: right; }
+.ledger .never { background: rgba(233,162,59,.05); }
+.ledger .never .what { color: var(--text); }
+.promises { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 16px; }
+.map { margin-top: 16px; }
+
+/* Speed: benchmarked numbers */
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-top: 64px; text-align: left; }
+.stat { padding: 30px 28px 28px; border-radius: var(--radius); background: var(--panel); border: 1px solid var(--line); position: relative; overflow: hidden; }
+.stat::after { content: ""; position: absolute; right: -60px; top: -60px; width: 200px; height: 200px; background: radial-gradient(closest-side, rgba(233,162,59,.18), transparent); }
+.stat b { display: block; font: 600 64px/1 "Inter Tight", sans-serif; letter-spacing: -0.04em; }
+.stat b small { font-size: 30px; color: var(--amber); letter-spacing: -0.02em; margin-left: 4px; }
+.stat span { display: block; margin-top: 14px; color: var(--text-2); font-size: 16px; line-height: 1.45; }
+.bench { margin-top: 18px; font: 13px "JetBrains Mono", monospace; color: var(--text-3); }
+.speed-shot { margin-top: 40px; }
+
+/* Photos: search, smart albums, culling, keywords, palette */
+.photos-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 16px; margin-top: 64px; }
+.photos-grid .card > img { display: block; width: 100%; object-fit: cover; object-position: left top; border-bottom: 1px solid var(--line); }
+.p-search { grid-column: span 4; } .p-album { grid-column: span 2; } .p-third { grid-column: span 2; }
+.p-search > img, .p-album > img { height: 420px; }
+.p-third > img { height: 240px; }
+.tree { margin: 0; padding: 26px 28px; height: 240px; border-bottom: 1px solid var(--line); font: 15px/2 "JetBrains Mono", monospace; color: var(--text-2); background: #0f0f12; overflow: hidden; }
+.tree b { color: var(--amber-hi); font-weight: 400; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.chips code { font-size: 13px; background: #1d1a14; border: 1px solid #3a2f1d; padding: 5px 9px; border-radius: 8px; }
