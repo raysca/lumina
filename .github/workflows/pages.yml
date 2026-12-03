@@ -13,6 +13,8 @@ on:
       - resources/icons/**
       - docs/assets/screenshots/**
       - docs/assets/library/**
+      - docs/assets/readme/**
+      - scripts/version.sh
       - scripts/extract-library-photos.sh
       - .github/workflows/pages.yml
   workflow_dispatch:
