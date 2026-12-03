@@ -418,6 +418,12 @@ impl LuminaApp {
             UiMessage::FloatingPipClosed(window) => {
                 self.floating_pip_closed(window, cx);
             }
+            UiMessage::PreferencesWindowClosed => {
+                self.preferences_window = None;
+                self.preferences_open = false;
+                self.settings_focus = None;
+                cx.notify();
+            }
             UiMessage::DuplicatesLoaded {
                 generation,
                 groups,
@@ -435,7 +441,9 @@ impl LuminaApp {
                     self.start_duplicate_scan();
                 }
             }
-            UiMessage::OpenFloatingInspector | UiMessage::OpenFloatingPip => {}
+            UiMessage::OpenFloatingInspector
+            | UiMessage::OpenFloatingPip
+            | UiMessage::OpenPreferencesWindow => {}
         }
     }
 }

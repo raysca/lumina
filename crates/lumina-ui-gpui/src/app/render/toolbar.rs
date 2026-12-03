@@ -51,6 +51,8 @@ fn draws_own_window_controls(window: &Window) -> bool {
 fn window_button(id: &'static str, icon: crate::icons::Icon, label: &'static str) -> Stateful<Div> {
     icon_button(id, false)
         .debug_selector(move || id.to_string())
+        .role(Role::Button)
+        .aria_label(label)
         .tooltip(theme::tooltip_label(label))
         .child(toolbar_icon(icon, false))
 }
@@ -108,17 +110,41 @@ impl LuminaApp {
             return None;
         }
         let count = self.displayed_count();
+        let selected_count = if !self.selected_indices.is_empty() {
+            self.selected_indices.len()
+        } else if self.selected_item.is_some() {
+            1
+        } else {
+            0
+        };
+        let selected_suffix = if selected_count > 1 {
+            format!(" · {} selected", crate::i18n::count(selected_count))
+        } else {
+            String::new()
+        };
         if !self.videos_view() {
-            return Some(crate::i18n::items_in_span(count, self.displayed_span()));
+            return Some(format!(
+                "{}{}",
+                crate::i18n::items_in_span(count, self.displayed_span()),
+                selected_suffix
+            ));
         }
         Some(match self.displayed_totals() {
-            Some(totals) => crate::i18n::clips_meta(
-                count,
-                totals.duration_ms,
-                totals.unknown_durations,
-                &crate::app::types::format_bytes(totals.bytes),
+            Some(totals) => format!(
+                "{}{}",
+                crate::i18n::clips_meta(
+                    count,
+                    totals.duration_ms,
+                    totals.unknown_durations,
+                    &crate::app::types::format_bytes(totals.bytes),
+                ),
+                selected_suffix
             ),
-            None => crate::i18n::plural("header.clips", count),
+            None => format!(
+                "{}{}",
+                crate::i18n::plural("header.clips", count),
+                selected_suffix
+            ),
         })
     }
 
@@ -209,6 +235,10 @@ impl LuminaApp {
         }
         // Back/Forward are ⌘[ / ⌘], the Go menu and ⌘K; the design has no
         // header buttons for them.
+        let (sidebar_w, right_w) = self.panel_widths();
+        let win_w: f32 = window.viewport_size().width.into();
+        let compact_toolbar = (win_w - sidebar_w - right_w) < 680.0;
+
         let actions = div()
             .flex()
             .flex_row()
@@ -241,69 +271,124 @@ impl LuminaApp {
             }))
             .children(self.render_view_mode(cx))
             .children(self.render_downloads_button(window, cx))
-            .child(
-                header_icon_button(
-                    "tags-toolbar-btn",
-                    Icon::Tag,
-                    crate::i18n::t("header.tags"),
-                    None,
-                    false,
+            .when(!compact_toolbar, |bar| {
+                bar.child(
+                    header_icon_button(
+                        "tags-toolbar-btn",
+                        Icon::Tag,
+                        crate::i18n::t("header.tags"),
+                        None,
+                        false,
+                    )
+                    .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
+                        this.open_tag_manager(cx);
+                    })),
                 )
-                .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
-                    this.open_tag_manager(cx);
-                })),
-            )
-            .child(
-                header_icon_button(
-                    "inspector-toggle",
-                    Icon::Info,
-                    crate::i18n::t("header.info"),
-                    Some("I"),
-                    self.inspector_open,
+                .child(
+                    header_icon_button(
+                        "inspector-toggle",
+                        Icon::Info,
+                        crate::i18n::t("header.info"),
+                        Some("I"),
+                        self.inspector_open,
+                    )
+                    .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
+                        this.toggle_inspector(cx);
+                    })),
                 )
-                .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
-                    this.toggle_inspector(cx);
-                })),
-            )
-            // Opens the Add filter menu, as the chip row's Add filter does.
-            .child(
-                header_icon_button(
-                    "header-filter",
-                    Icon::SlidersHorizontal,
-                    crate::i18n::t("header.filter"),
-                    None,
-                    self.filter_menu_under_header(),
+                .child(
+                    header_icon_button(
+                        "header-filter",
+                        Icon::SlidersHorizontal,
+                        crate::i18n::t("header.filter"),
+                        None,
+                        self.filter_menu_under_header(),
+                    )
+                    .relative()
+                    .when(self.filter_menu_under_header(), |button| {
+                        button.child(popover_under(
+                            Anchor::TopRight,
+                            crate::views::filter_bar::filter_menu_card(self, cx),
+                        ))
+                    })
+                    .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
+                        this.toggle_filter_menu(false, cx);
+                    })),
                 )
-                .relative()
-                .when(self.filter_menu_under_header(), |button| {
-                    button.child(popover_under(
-                        Anchor::TopRight,
-                        crate::views::filter_bar::filter_menu_card(self, cx),
-                    ))
-                })
-                .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
-                    this.toggle_filter_menu(false, cx);
-                })),
-            )
-            .child(
-                header_icon_button(
-                    "sort-menu-button",
-                    Icon::ArrowUpNarrowWide,
-                    crate::i18n::t_with("header.sort", &[&self.sort_label()]),
-                    None,
-                    self.sort_menu_open,
+                .child(
+                    header_icon_button(
+                        "sort-menu-button",
+                        Icon::ArrowUpNarrowWide,
+                        crate::i18n::t_with("header.sort", &[&self.sort_label()]),
+                        None,
+                        self.sort_menu_open,
+                    )
+                    .relative()
+                    .when(self.sort_menu_open, |button| {
+                        button.child(popover_under(
+                            Anchor::TopRight,
+                            crate::views::sort_menu::sort_menu_card(self, cx),
+                        ))
+                    })
+                    .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
+                        this.toggle_sort_menu(cx);
+                    })),
                 )
-                .relative()
-                .when(self.sort_menu_open, |button| {
-                    button.child(popover_under(
-                        Anchor::TopRight,
-                        crate::views::sort_menu::sort_menu_card(self, cx),
-                    ))
-                })
-                .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
-                    this.toggle_sort_menu(cx);
-                })),
-            )
+            })
+            .when(compact_toolbar, |bar| {
+                let overflow_on = self.toolbar_overflow_open
+                    || self.filter_menu_under_header()
+                    || self.sort_menu_open;
+                bar.child(
+                    header_icon_button(
+                        "inspector-toggle",
+                        Icon::Info,
+                        crate::i18n::t("header.info"),
+                        Some("I"),
+                        self.inspector_open,
+                    )
+                    .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
+                        this.toggle_inspector(cx);
+                    })),
+                )
+                .child(
+                    header_icon_button(
+                        "header-more-btn",
+                        Icon::Ellipsis,
+                        "More actions",
+                        None,
+                        overflow_on,
+                    )
+                    .relative()
+                    .when(self.toolbar_overflow_open, |button| {
+                        button.child(popover_under(
+                            Anchor::TopRight,
+                            self.render_toolbar_overflow_menu(cx),
+                        ))
+                    })
+                    .when(
+                        !self.toolbar_overflow_open && self.filter_menu_under_header(),
+                        |button| {
+                            button.child(popover_under(
+                                Anchor::TopRight,
+                                crate::views::filter_bar::filter_menu_card(self, cx),
+                            ))
+                        },
+                    )
+                    .when(
+                        !self.toolbar_overflow_open && self.sort_menu_open,
+                        |button| {
+                            button.child(popover_under(
+                                Anchor::TopRight,
+                                crate::views::sort_menu::sort_menu_card(self, cx),
+                            ))
+                        },
+                    )
+                    .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
+                        this.toggle_toolbar_overflow(cx);
+                    })),
+                )
+            })
             .child(
                 header_primary_button(
                     "header-import",
@@ -332,6 +417,89 @@ impl LuminaApp {
             cfg!(target_os = "macos") && self.sidebar_collapsed,
             |header| header.pl(theme::collapsed_header_inset()),
         )
+    }
+
+    fn toggle_toolbar_overflow(&mut self, cx: &mut Context<Self>) {
+        let opening = !self.toolbar_overflow_open;
+        self.close_header_popovers();
+        self.toolbar_overflow_open = opening;
+        cx.notify();
+    }
+
+    fn render_toolbar_overflow_menu(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        theme::menu("toolbar-overflow-menu")
+            .debug_selector(|| "toolbar-overflow-menu".to_string())
+            .occlude()
+            .w(px(200.0))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                cx.stop_propagation();
+            })
+            .child(
+                theme::menu_item("overflow-tags-item", false)
+                    .role(Role::Button)
+                    .aria_label(crate::i18n::t("header.tags"))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .child(crate::icons::render_icon(
+                                Icon::Tag,
+                                theme::ICON_SM,
+                                theme::t2(),
+                            ))
+                            .child(crate::i18n::t("header.tags")),
+                    )
+                    .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
+                        this.toolbar_overflow_open = false;
+                        this.open_tag_manager(cx);
+                    })),
+            )
+            .child(
+                theme::menu_item("overflow-filter-item", false)
+                    .role(Role::Button)
+                    .aria_label(crate::i18n::t("header.filter"))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .child(crate::icons::render_icon(
+                                Icon::SlidersHorizontal,
+                                theme::ICON_SM,
+                                theme::t2(),
+                            ))
+                            .child(crate::i18n::t("header.filter")),
+                    )
+                    .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
+                        this.toolbar_overflow_open = false;
+                        this.toggle_filter_menu(false, cx);
+                    })),
+            )
+            .child(
+                theme::menu_item("overflow-sort-item", false)
+                    .role(Role::Button)
+                    .aria_label(crate::i18n::t_with("header.sort", &[&self.sort_label()]))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .child(crate::icons::render_icon(
+                                Icon::ArrowUpNarrowWide,
+                                theme::ICON_SM,
+                                theme::t2(),
+                            ))
+                            .child(crate::i18n::t_with("header.sort", &[&self.sort_label()])),
+                    )
+                    .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
+                        this.toolbar_overflow_open = false;
+                        this.toggle_sort_menu(cx);
+                    })),
+            )
     }
 }
 

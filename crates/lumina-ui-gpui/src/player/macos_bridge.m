@@ -786,6 +786,28 @@ int lumina_reduce_motion(void) {
     }
 }
 
+// Read once at startup by theme::increased_contrast().
+int lumina_increase_contrast(void) {
+    @autoreleasepool {
+        return [[NSWorkspace sharedWorkspace] accessibilityDisplayShouldIncreaseContrast] ? 1 : 0;
+    }
+}
+
+// Read once at startup by theme::appearance().
+int lumina_system_is_dark(void) {
+    @autoreleasepool {
+        if (NSApp == nil) {
+            return 1;
+        }
+        NSAppearance *appearance = [NSApp effectiveAppearance];
+        NSAppearanceName match = [appearance bestMatchFromAppearancesWithNames:@[
+            NSAppearanceNameDarkAqua,
+            NSAppearanceNameAqua
+        ]];
+        return [match isEqualToString:NSAppearanceNameDarkAqua] ? 1 : 0;
+    }
+}
+
 /// GPUI opens floating windows as NSPanels, which AppKit hides whenever the
 /// app is inactive. A PiP must stay up while the user works in another app,
 /// so turn that off, and show the panel if it opened while Lumina was

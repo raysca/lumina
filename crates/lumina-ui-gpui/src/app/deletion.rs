@@ -137,6 +137,7 @@ impl LuminaApp {
             videos: 0,
             total_bytes: 0,
             preview_ids: Vec::new(),
+            show_more_options: false,
         });
         cx.notify();
     }
@@ -170,6 +171,7 @@ impl LuminaApp {
             photos: items.len() - videos,
             videos,
             total_bytes: items.iter().map(|i| i.file_size).sum(),
+            show_more_options: false,
         });
         cx.notify();
     }
@@ -194,8 +196,18 @@ impl LuminaApp {
         cx.notify();
     }
 
+    pub fn toggle_delete_more_options(&mut self, cx: &mut Context<Self>) {
+        if let Some(ref mut st) = self.delete_confirm_state {
+            st.show_more_options = !st.show_more_options;
+            cx.notify();
+        }
+    }
+
     pub fn set_delete_target(&mut self, target: DeletionTarget, cx: &mut Context<Self>) {
         if let Some(ref mut st) = self.delete_confirm_state {
+            if target != DeletionTarget::SystemTrash {
+                st.show_more_options = true;
+            }
             st.target = target;
             st.permanent_acknowledged = false;
             cx.notify();

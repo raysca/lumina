@@ -119,6 +119,8 @@ fn closed_overlays_and_toasts_fade_out_and_take_no_clicks() {
     );
 
     std::thread::sleep(crate::motion::EXIT + std::time::Duration::from_millis(30));
+    vcx.executor()
+        .advance_clock(crate::motion::EXIT + std::time::Duration::from_millis(30));
     view.update(vcx, |_, cx| cx.notify());
     render_ui(vcx);
     assert!(

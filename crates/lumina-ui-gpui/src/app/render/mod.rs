@@ -82,6 +82,7 @@ fn app_actions(div: Div, cx: &mut Context<LuminaApp>) -> Div {
 
 impl Render for LuminaApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        window.set_rem_size(px(16.0 * self.config.ui_text_scale));
         let root = self.focus_handle.clone();
         self.sync_field_input(window, &root, false, cx);
         // Outside PiP, this window's display frames drive the video ticks.

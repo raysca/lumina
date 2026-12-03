@@ -169,5 +169,28 @@ impl LuminaApp {
                     this.revert_selection_to_original(cx);
                 }))
             })
+            .when(open_ok, |root| {
+                root.on_action(cx.listener(|this, _: &UndoAction, _w, cx| {
+                    this.undo_last(cx);
+                }))
+                .on_action(cx.listener(|this, _: &RedoAction, _w, cx| {
+                    this.redo_last(cx);
+                }))
+                .on_action(cx.listener(|this, _: &SelectAllAction, _w, cx| {
+                    this.select_all(cx);
+                }))
+                .on_action(cx.listener(|this, _: &FindInLibrary, _w, cx| {
+                    this.focus_search_field(cx);
+                }))
+            })
+            .on_action(cx.listener(|_this, _: &MinimizeWindow, window, _cx| {
+                window.minimize_window();
+            }))
+            .on_action(cx.listener(|_this, _: &ZoomWindow, window, _cx| {
+                window.zoom_window();
+            }))
+            .on_action(cx.listener(|_this, _: &BringAllToFront, _window, cx| {
+                cx.activate(true);
+            }))
     }
 }

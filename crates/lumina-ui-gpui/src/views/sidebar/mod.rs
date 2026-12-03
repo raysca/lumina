@@ -93,9 +93,10 @@ impl SidebarView {
             .pb(px(16.0))
             .px(px(SIDEBAR_PADDING_X))
             .text_color(theme::t1())
-            .child(render_brand(
+            .child(render_brand_for_width(
                 "sidebar-brand",
                 Some(this.render_sidebar_toggle(cx).into_any_element()),
+                this.sidebar_width >= 210.0,
             ))
             .child(crate::views::search_bar::SearchBarView::render_field(
                 this, cx,
@@ -139,6 +140,14 @@ pub(crate) fn render_brand(
     selector: &'static str,
     trailing: Option<AnyElement>,
 ) -> impl IntoElement {
+    render_brand_for_width(selector, trailing, true)
+}
+
+pub(crate) fn render_brand_for_width(
+    selector: &'static str,
+    trailing: Option<AnyElement>,
+    show_wordmark_text: bool,
+) -> impl IntoElement {
     // TRAFFIC_LIGHTS_INSET from the window edge, less the sidebar's 12px padding.
     let inset = if cfg!(target_os = "macos") {
         theme::TRAFFIC_LIGHTS_INSET - SIDEBAR_PADDING_X
@@ -165,17 +174,19 @@ pub(crate) fn render_brand(
                     .flex_none()
                     .child(img(crate::assets::BRAND_MARK).size(px(19.0))),
             )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .font_family(theme::FONT_DISPLAY)
-                    .text_size(theme::TEXT_TITLE)
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(theme::t1())
-                    .child("Lumina"),
-            )
+            .when(show_wordmark_text, |row| {
+                row.child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .font_family(theme::FONT_DISPLAY)
+                        .text_size(theme::TEXT_TITLE)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme::t1())
+                        .child("Lumina"),
+                )
+            })
         })
         .children(trailing)
 }

@@ -10,6 +10,18 @@ const SHEET_LINE: f32 = 32.0;
 const SHEET_PAGE: f32 = 480.0;
 
 impl LuminaApp {
+    /// Dispatches a key event inside the dedicated Settings window.
+    pub(crate) fn handle_preferences_key_event(
+        &mut self,
+        event: &KeyDownEvent,
+        cx: &mut Context<Self>,
+    ) {
+        let keystroke = &event.keystroke;
+        let key = keystroke.key.as_str();
+        let cmd_or_ctrl = keystroke.modifiers.platform || keystroke.modifiers.control;
+        self.settings_key(key, cmd_or_ctrl, keystroke, cx);
+    }
+
     /// Handles keystrokes when any modal dialog or inline text field is active.
     /// Absorbs keystrokes so background shortcuts don't mutate or delete files.
     /// Returns `true` if a modal consumed the event, `false` otherwise.
@@ -143,6 +155,13 @@ impl LuminaApp {
         if self.sort_menu_open {
             if key == "escape" {
                 self.close_sort_menu(cx);
+            }
+            return true;
+        }
+        if self.toolbar_overflow_open {
+            if key == "escape" {
+                self.toolbar_overflow_open = false;
+                cx.notify();
             }
             return true;
         }

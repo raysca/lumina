@@ -265,6 +265,7 @@ impl LuminaApp {
                             photos: found.photos,
                             videos: found.videos,
                             total_bytes: found.total_bytes,
+                            show_more_options: false,
                         });
                         cx.notify();
                     }

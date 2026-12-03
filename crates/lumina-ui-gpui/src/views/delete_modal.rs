@@ -2,6 +2,7 @@ use crate::app::types::format_bytes;
 use crate::icons::{render_icon, Icon};
 use crate::theme;
 use crate::{DeleteIntent, LuminaApp};
+use gpui::prelude::FluentBuilder;
 use gpui::*;
 use lumina_core::DeletionTarget;
 use std::sync::Arc;
@@ -130,6 +131,11 @@ impl DeleteConfirmModal {
             div()
                 .id("delete-permanent-ack-row")
                 .debug_selector(|| "delete-permanent-ack-row".to_string())
+                .role(Role::CheckBox)
+                .aria_label(format!(
+                    "I understand {} will be deleted from disk and can't be recovered",
+                    items
+                ))
                 .cursor_pointer()
                 .flex()
                 .flex_row()
@@ -174,6 +180,8 @@ impl DeleteConfirmModal {
                 div()
                     .id("cancel-delete-btn")
                     .debug_selector(|| "cancel-delete-btn".to_string())
+                    .role(Role::Button)
+                    .aria_label("Cancel")
                     .h(px(30.0))
                     .px_3()
                     .rounded(theme::RADIUS_MD)
@@ -196,6 +204,8 @@ impl DeleteConfirmModal {
                 div()
                     .id("confirm-permanent-delete-btn")
                     .debug_selector(|| "confirm-delete-btn".to_string())
+                    .role(Role::Button)
+                    .aria_label(confirm_label)
                     .h(px(30.0))
                     .px_4()
                     .rounded(theme::RADIUS_MD)
@@ -279,28 +289,59 @@ impl DeleteConfirmModal {
                                     this.set_delete_target(DeletionTarget::SystemTrash, cx);
                                 }),
                             ))
-                            .child(render_option_card(
-                                "opt-catalog-only",
-                                "Remove from Lumina only",
-                                "Takes them out of your library. The files stay on disk.",
-                                false,
-                                target == DeletionTarget::CatalogOnly,
-                                false,
-                                cx.listener(|this, _e: &ClickEvent, _w, cx| {
-                                    this.set_delete_target(DeletionTarget::CatalogOnly, cx);
-                                }),
-                            ))
-                            .child(render_option_card(
-                                "opt-disk-permanent",
-                                "Delete permanently",
-                                "Erases the files from disk right away. This can't be undone.",
-                                false,
-                                target == DeletionTarget::PermanentDisk,
-                                true,
-                                cx.listener(|this, _e: &ClickEvent, _w, cx| {
-                                    this.set_delete_target(DeletionTarget::PermanentDisk, cx);
-                                }),
-                            )),
+                            .when(!state.show_more_options, |col| {
+                                col.child(
+                                    div()
+                                        .id("delete-more-options-btn")
+                                        .debug_selector(|| "delete-more-options-btn".to_string())
+                                        .role(Role::Button)
+                                        .aria_label("Other removal options")
+                                        .px_2()
+                                        .py_1()
+                                        .rounded(theme::RADIUS_MD)
+                                        .cursor_pointer()
+                                        .hover(|s| s.bg(theme::bg_2()))
+                                        .flex()
+                                        .flex_row()
+                                        .items_center()
+                                        .gap_1p5()
+                                        .text_size(theme::TEXT_SMALL)
+                                        .text_color(theme::t2())
+                                        .child(render_icon(
+                                            Icon::ChevronDown,
+                                            theme::ICON_XS,
+                                            theme::t2(),
+                                        ))
+                                        .child("Other removal options…")
+                                        .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
+                                            this.toggle_delete_more_options(cx);
+                                        })),
+                                )
+                            })
+                            .when(state.show_more_options, |col| {
+                                col.child(render_option_card(
+                                    "opt-catalog-only",
+                                    "Remove from Library",
+                                    "Takes them out of your library. The files stay on disk.",
+                                    false,
+                                    target == DeletionTarget::CatalogOnly,
+                                    false,
+                                    cx.listener(|this, _e: &ClickEvent, _w, cx| {
+                                        this.set_delete_target(DeletionTarget::CatalogOnly, cx);
+                                    }),
+                                ))
+                                .child(render_option_card(
+                                    "opt-disk-permanent",
+                                    "Delete permanently",
+                                    "Erases the files from disk right away. This can't be undone.",
+                                    false,
+                                    target == DeletionTarget::PermanentDisk,
+                                    true,
+                                    cx.listener(|this, _e: &ClickEvent, _w, cx| {
+                                        this.set_delete_target(DeletionTarget::PermanentDisk, cx);
+                                    }),
+                                ))
+                            }),
                     )
                     .children(ack)
                     .child(footer),

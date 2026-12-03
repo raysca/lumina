@@ -29,6 +29,8 @@ pub(super) fn render_library_section(
                     div()
                         .id("change-folder-btn")
                         .debug_selector(|| "switch-library".to_string())
+                        .role(Role::Button)
+                        .aria_label("Open Library")
                         .w(px(20.0))
                         .h(px(20.0))
                         .rounded(theme::RADIUS_SM)
@@ -99,8 +101,10 @@ pub(super) fn render_user_smart_album_row(
         div()
             .id(("smart-album-edit", album_id as u64))
             .debug_selector(move || format!("smart-album-edit-{album_id}"))
-            // Row actions appear on hover only (v3 sidebar).
-            .opacity(0.0)
+            .role(Role::Button)
+            .aria_label(format!("Edit rules for {}", album.title))
+            // Visible when the row is active (keyboard-accessible) or hovered.
+            .opacity(if is_active { 1.0 } else { 0.0 })
             .group_hover("smart-album-row", |s| s.opacity(1.0))
             .px_1()
             .rounded(theme::RADIUS_SM)
@@ -120,8 +124,10 @@ pub(super) fn render_user_smart_album_row(
         div()
             .id(("smart-album-delete", album_id as u64))
             .debug_selector(move || format!("smart-album-delete-{album_id}"))
-            // Row actions appear on hover only (v3 sidebar).
-            .opacity(0.0)
+            .role(Role::Button)
+            .aria_label(format!("Delete smart album {}", album.title))
+            // Visible when the row is active (keyboard-accessible) or hovered.
+            .opacity(if is_active { 1.0 } else { 0.0 })
             .group_hover("smart-album-row", |s| s.opacity(1.0))
             .px_1()
             .rounded(theme::RADIUS_SM)

@@ -1,6 +1,7 @@
 use crate::app::{LuminaApp, UiMessage};
 use crate::views::floating_inspector::FloatingInspectorView;
 use crate::views::floating_pip::FloatingPipPlayerView;
+use crate::views::preferences::PreferencesWindowView;
 use gpui::*;
 
 pub fn open_floating_inspector_window(
@@ -140,6 +141,52 @@ pub fn open_floating_pip_window(
                     this.set_error(format!("Could not open Picture-in-Picture: {e:#}"), cx);
                 });
             }
+        }
+    }
+}
+
+/// Opens or focuses the dedicated Settings window.
+pub fn open_preferences_window(
+    weak_app: WeakEntity<LuminaApp>,
+    ui_tx: async_channel::Sender<UiMessage>,
+    cx: &mut App,
+) {
+    let Some(app) = weak_app.upgrade() else {
+        return;
+    };
+    if let Some(handle) = app.read(cx).preferences_window {
+        let _ = handle.update(cx, |_, window, _| window.activate_window());
+        return;
+    }
+    let bounds = Bounds::centered(None, size(px(860.0), px(620.0)), cx);
+    let weak_app_clone = weak_app.clone();
+    let tx_clone = ui_tx.clone();
+    match cx.open_window(
+        WindowOptions {
+            kind: WindowKind::Normal,
+            focus: true,
+            is_movable: true,
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            window_min_size: Some(size(px(720.0), px(520.0))),
+            titlebar: Some(TitlebarOptions {
+                title: Some("General".into()),
+                appears_transparent: false,
+                traffic_light_position: None,
+            }),
+            ..Default::default()
+        },
+        |window, cx| cx.new(|cx| PreferencesWindowView::new(weak_app_clone, tx_clone, window, cx)),
+    ) {
+        Ok(handle) => {
+            if let Some(app) = weak_app.upgrade() {
+                app.update(cx, |this, cx| {
+                    this.preferences_window = Some(handle.into());
+                    cx.notify();
+                });
+            }
+        }
+        Err(e) => {
+            log::error!("failed to open settings window: {e:?}");
         }
     }
 }

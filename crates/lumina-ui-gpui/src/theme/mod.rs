@@ -6,7 +6,7 @@
 //! opaque), shadows only on floating panels. Amber is the single accent and
 //! means selection or the primary action; keyboard focus is the neutral
 //! `focus_ring`.
-use gpui::{div, prelude::*, px, rgb, rgba, Div, Pixels, Rgba, SharedString};
+use gpui::{div, prelude::*, px, rgb, rgba, Div, Pixels, Rems, Rgba, SharedString};
 
 mod controls;
 mod widgets;
@@ -29,22 +29,22 @@ pub fn collapsed_header_inset() -> Pixels {
     px(TRAFFIC_LIGHTS_INSET - crate::views::grid::SIDEBAR_COLLAPSED_WIDTH)
 }
 
-// Type scale: seven sizes in whole pixels, plus MICRO for 14px badges.
-// Every text size in the app is one of these.
+// Type scale: seven sizes in rems (at the default 16px rem size, these equal
+// 28, 20, 15, 13, 12, 11, and 10 px), scaling with `ui_text_scale`.
 /// Hero headings: onboarding and the album page cover.
-pub const TEXT_DISPLAY: Pixels = px(28.0);
+pub const TEXT_DISPLAY: Rems = Rems(28.0 / 16.0);
 /// Page titles, the wordmark and section heads in dialogs.
-pub const TEXT_TITLE: Pixels = px(20.0);
+pub const TEXT_TITLE: Rems = Rems(20.0 / 16.0);
 /// Dialog titles, empty state headings and the viewer's title.
-pub const TEXT_LARGE: Pixels = px(15.0);
+pub const TEXT_LARGE: Rems = Rems(15.0 / 16.0);
 /// Body text: sidebar rows, fields and menus.
-pub const TEXT_BODY: Pixels = px(13.0);
+pub const TEXT_BODY: Rems = Rems(13.0 / 16.0);
 /// Secondary text: buttons, hints, tooltips and list details.
-pub const TEXT_SMALL: Pixels = px(12.0);
+pub const TEXT_SMALL: Rems = Rems(12.0 / 16.0);
 /// Counts, dates, sizes and section labels.
-pub const TEXT_CAPTION: Pixels = px(11.0);
-/// Badge digits inside 14px pills and the narrow timeline rail.
-pub const TEXT_MICRO: Pixels = px(9.0);
+pub const TEXT_CAPTION: Rems = Rems(11.0 / 16.0);
+/// Badge digits inside 14px pills and the narrow timeline rail (10pt minimum).
+pub const TEXT_MICRO: Rems = Rems(10.0 / 16.0);
 
 // Icon sizes: Lucide at stroke 1.5 (see `assets.rs`), in five steps.
 /// Inline glyphs in chips and pills: a chip's ×, a checkmark, a badge.
@@ -80,9 +80,96 @@ pub const RADIUS_XL: Pixels = px(12.0);
 /// Large sheets and dialogs.
 pub const RADIUS_2XL: Pixels = px(16.0);
 
+/// System appearance (Dark or Light). Media stage surfaces stay dark in both.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Appearance {
+    #[default]
+    Dark,
+    Light,
+}
+
+#[cfg(test)]
+thread_local! {
+    static TEST_APPEARANCE: std::cell::Cell<Appearance> = const { std::cell::Cell::new(Appearance::Dark) };
+    static TEST_INCREASED_CONTRAST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(all(not(test), target_os = "macos"))]
+fn system_appearance() -> Appearance {
+    extern "C" {
+        fn lumina_system_is_dark() -> std::os::raw::c_int;
+    }
+    // SAFETY: takes no arguments and only reads NSApp effectiveAppearance.
+    if unsafe { lumina_system_is_dark() != 0 } {
+        Appearance::Dark
+    } else {
+        Appearance::Light
+    }
+}
+
+#[cfg(all(not(test), not(target_os = "macos")))]
+fn system_appearance() -> Appearance {
+    if let Ok(theme) = std::env::var("GTK_THEME") {
+        let lower = theme.to_ascii_lowercase();
+        if !lower.contains("dark") && !lower.is_empty() {
+            return Appearance::Light;
+        }
+    }
+    Appearance::Dark
+}
+
+#[cfg(all(not(test), target_os = "macos"))]
+fn system_increased_contrast() -> bool {
+    extern "C" {
+        fn lumina_increase_contrast() -> std::os::raw::c_int;
+    }
+    // SAFETY: takes no arguments and only reads an NSWorkspace property.
+    unsafe { lumina_increase_contrast() != 0 }
+}
+
+#[cfg(all(not(test), not(target_os = "macos")))]
+fn system_increased_contrast() -> bool {
+    false
+}
+
+/// Active appearance, read from the OS once at startup.
+pub fn appearance() -> Appearance {
+    #[cfg(test)]
+    {
+        TEST_APPEARANCE.with(|a| a.get())
+    }
+    #[cfg(not(test))]
+    {
+        static APPEARANCE: std::sync::OnceLock<Appearance> = std::sync::OnceLock::new();
+        *APPEARANCE.get_or_init(system_appearance)
+    }
+}
+
+/// Whether the OS Increase Contrast accessibility setting is active.
+pub fn increased_contrast() -> bool {
+    #[cfg(test)]
+    {
+        TEST_INCREASED_CONTRAST.with(|c| c.get())
+    }
+    #[cfg(not(test))]
+    {
+        static CONTRAST: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *CONTRAST.get_or_init(system_increased_contrast)
+    }
+}
+
+/// Resolves a semantic color across `(Appearance, increased_contrast)`.
 macro_rules! tokens {
-    ($($(#[$m:meta])* $name:ident = $hex:literal;)*) => {
-        $($(#[$m])* #[inline] pub fn $name() -> Rgba { rgb($hex) })*
+    ($($(#[$m:meta])* $name:ident = ($dark:literal, $dark_hc:literal, $light:literal, $light_hc:literal);)*) => {
+        $($(#[$m])* #[inline] pub fn $name() -> Rgba {
+            let hex = match (appearance(), increased_contrast()) {
+                (Appearance::Dark, false) => $dark,
+                (Appearance::Dark, true) => $dark_hc,
+                (Appearance::Light, false) => $light,
+                (Appearance::Light, true) => $light_hc,
+            };
+            rgb(hex)
+        })*
     };
 }
 
@@ -93,32 +180,32 @@ macro_rules! tokens_alpha {
     };
 }
 
-// The `lumina.pen` variables.
+// The `lumina.pen` variables: (dark, dark+high-contrast, light, light+high-contrast).
 tokens! {
     /// Main canvas and inset fields.
-    bg_0 = 0x0E0E0F;
+    bg_0 = (0x0E0E0F, 0x080809, 0xF5F5F4, 0xFFFFFF);
     /// Sidebar, cards, panels and dialogs.
-    bg_1 = 0x151516;
+    bg_1 = (0x151516, 0x111112, 0xEBEBEA, 0xF2F2F0);
     /// Buttons, fields, chips, badges and hover.
-    bg_2 = 0x1C1C1E;
+    bg_2 = (0x1C1C1E, 0x1A1A1C, 0xE1E1E0, 0xE6E6E4);
     /// Selected row or segment, control hover, tracks.
-    bg_3 = 0x262628;
+    bg_3 = (0x262628, 0x262628, 0xD4D4D2, 0xD6D6D4);
     /// 1px outlines.
-    line = 0x2A2A2C;
+    line = (0x2A2A2C, 0x48484A, 0xD1D1CF, 0x8E8E8C);
     /// Stronger outlines.
-    line_2 = 0x3A3A3C;
+    line_2 = (0x3A3A3C, 0x646466, 0xB8B8B6, 0x6E6E6C);
     /// Primary text.
-    t1 = 0xF4F4F2;
+    t1 = (0xF4F4F2, 0xFFFFFF, 0x141415, 0x000000);
     /// Secondary text, idle row labels and icons.
-    t2 = 0xA3A3A1;
+    t2 = (0xA3A3A1, 0xC8C8C6, 0x4A4A48, 0x2C2C2B);
     /// Section labels, placeholders and meta lines: 4.5:1 or better on
     /// bg-0/bg-1, so essential text stays AA there.
-    t3 = 0x858583;
-    accent = 0xE9A23B;
-    danger = 0xE8584F;
+    t3 = (0x858583, 0xA8A8A6, 0x5C5C5A, 0x454544);
+    accent = (0xE9A23B, 0xF0AE4A, 0x7A4400, 0x663800);
+    danger = (0xE8584F, 0xFF6B61, 0xB8251E, 0x991610);
     /// Orange, not amber: a warning must not read as a selection.
-    warn = 0xEE8A3C;
-    positive = 0x5BC27A;
+    warn = (0xEE8A3C, 0xF27D30, 0x994400, 0x803600);
+    positive = (0x5BC27A, 0x6FD68E, 0x186E34, 0x105727);
 }
 
 tokens_alpha! {
@@ -138,61 +225,61 @@ tokens_alpha! {
 
 // Colours the app needs that the design has no variable for.
 tokens! {
-    /// Letterbox behind media.
-    bg_media = 0x000000;
-    /// Viewer and player stage.
-    bg_stage = 0x09090A;
+    /// Letterbox behind media (stays dark in all appearances).
+    bg_media = (0x000000, 0x000000, 0x000000, 0x000000);
+    /// Viewer and player stage (stays dark in all appearances).
+    bg_stage = (0x09090A, 0x040405, 0x09090A, 0x040405);
     /// Menus, popovers, tooltips and HUDs.
-    bg_float = 0x1A1A1C;
+    bg_float = (0x1A1A1C, 0x18181A, 0xFFFFFF, 0xFFFFFF);
     /// Text and icons on an `accent` fill.
-    on_accent = 0x1A1206;
+    on_accent = (0x1A1206, 0x1A1206, 0xFFFFFF, 0xFFFFFF);
     /// Text and icons over media and `media_scrim`.
-    on_media = 0xFFFFFF;
+    on_media = (0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF);
     /// Hovered `accent` fill (the design has no hover state).
-    accent_hover = 0xF2B65E;
+    accent_hover = (0xF2B65E, 0xF7C274, 0x613600, 0x4D2A00);
     /// Shortcut hints on an `accent` fill (a hovered menu row).
-    accent_hint = 0x5A4214;
+    accent_hint = (0x5A4214, 0x5A4214, 0xFFE8C2, 0xFFE8C2);
     /// Keyboard focus on fields and controls. Neutral: amber means selection.
-    focus_ring = 0xAAAAA8;
+    focus_ring = (0xAAAAA8, 0xD4D4D2, 0x525250, 0x3A3A38);
     /// Selected sidebar row and rail button: amber at 14% over bg-1, drawn
     /// opaque. Its label is t1, its icon and count amber.
-    bg_selected = 0x33291B;
+    bg_selected = (0x33291B, 0x3D301E, 0xE8DEC8, 0xE3D5B8);
     /// The album selection bar's fill: a dark amber band.
-    accent_surface = 0x17120B;
+    accent_surface = (0x17120B, 0x1C150C, 0xFBF2E0, 0xF7EBD2);
     /// The album selection bar's bottom border, and the line
     /// of the viewer's original-offline bar.
-    warn_border = 0x3A2E1A;
+    warn_border = (0x3A2E1A, 0x5E4928, 0xE0C484, 0xB89448);
     /// Fill of the viewer's original-offline bar.
-    warn_surface = 0x1C1708;
+    warn_surface = (0x1C1708, 0x241D0A, 0xFDF3DC, 0xFBF0D2);
     /// Text on a `warn_surface` fill.
-    on_warn = 0xE8D7B0;
+    on_warn = (0xE8D7B0, 0xF5E8C8, 0x5C3B00, 0x452B00);
     /// Border of a danger panel or button. Invalid-value outlines use `danger`.
-    danger_border = 0x45211E;
+    danger_border = (0x45211E, 0x6E322D, 0xE6B0AB, 0xC47B74);
     /// Fill of the global error banner.
-    danger_surface = 0x1E100F;
+    danger_surface = (0x1E100F, 0x291412, 0xFCEAE8, 0xFADCD9);
     /// Text on a `danger_surface` fill.
-    on_danger = 0xF0C4C0;
+    on_danger = (0xF0C4C0, 0xF7D7D4, 0x6E140F, 0x520C08);
     /// Timeline rail month bar.
-    rail_bar = 0x323234;
+    rail_bar = (0x323234, 0x525254, 0xC6C6C4, 0x9A9A98);
     /// Timeline rail month bar in the year on screen.
-    rail_bar_current = 0x4A4A4D;
+    rail_bar_current = (0x4A4A4D, 0x707074, 0x9E9E9C, 0x6E6E6C);
     /// Bar fills in charts and usage tracks (the Tags page usage column).
-    chart_grey = 0x4E4E52;
+    chart_grey = (0x4E4E52, 0x6E6E72, 0x989896, 0x6E6E6C);
     /// The back plate of an album card's stack (frame Back2).
-    plate = 0x2A2A2C;
+    plate = (0x2A2A2C, 0x3E3E40, 0xD4D4D2, 0xB4B4B2);
     /// The middle plate of an album card's stack (frame Back1).
-    plate_2 = 0x3A3A3C;
+    plate_2 = (0x3A3A3C, 0x525254, 0xC2C2C0, 0x9C9C9A);
 
     // Metadata marks. Grid cards draw them white on a scrim over the photo.
-    rating = 0xE9A23B;
+    rating = (0xE9A23B, 0xF0AE4A, 0x7A4400, 0x663800);
     /// Empty star outlines: dimmer than text, still 3:1 on every surface.
-    rating_unset = 0x77797F;
-    label_red = 0xE5484D;
-    label_orange = 0xF28C38;
-    label_yellow = 0xF5D90A;
-    label_green = 0x46A758;
-    label_blue = 0x3E8BF5;
-    label_purple = 0x8E4EC6;
+    rating_unset = (0x77797F, 0x98989D, 0x6E6E73, 0x525257);
+    label_red = (0xE5484D, 0xFF6368, 0xE5484D, 0xC92D32);
+    label_orange = (0xF28C38, 0xFFA04D, 0xF28C38, 0xD16B17);
+    label_yellow = (0xF5D90A, 0xFFE629, 0xE5C600, 0xB89E00);
+    label_green = (0x46A758, 0x58C46C, 0x46A758, 0x2E853E);
+    label_blue = (0x3E8BF5, 0x5CA0FF, 0x3E8BF5, 0x206BD4);
+    label_purple = (0x8E4EC6, 0xA86BE0, 0x8E4EC6, 0x7034A6);
 }
 
 /// The colour for a metadata label id (1..=6), or `None` for "no label".
@@ -432,106 +519,179 @@ mod tests {
         );
     }
 
+    fn with_palette(app: Appearance, hc: bool, f: impl FnOnce()) {
+        let prev_app = TEST_APPEARANCE.with(|a| a.replace(app));
+        let prev_hc = TEST_INCREASED_CONTRAST.with(|c| c.replace(hc));
+        f();
+        TEST_APPEARANCE.with(|a| a.set(prev_app));
+        TEST_INCREASED_CONTRAST.with(|c| c.set(prev_hc));
+    }
+
     #[core::prelude::v1::test]
     fn focus_ring_is_neutral_and_visible() {
-        let f = focus_ring();
-        assert!(
-            (f.r - f.b).abs() < 0.02 && (f.g - f.b).abs() < 0.02,
-            "focus is grey, not amber: amber is reserved for selection"
-        );
-        for bg in [bg_stage(), bg_0(), bg_1(), bg_2(), bg_3(), bg_float()] {
-            assert!(
-                contrast(f, bg) >= 3.0,
-                "the focus border needs 3:1 against the field (WCAG 1.4.11)"
-            );
+        for (app, hc) in [
+            (Appearance::Dark, false),
+            (Appearance::Dark, true),
+            (Appearance::Light, false),
+            (Appearance::Light, true),
+        ] {
+            with_palette(app, hc, || {
+                let f = focus_ring();
+                assert!(
+                    (f.r - f.b).abs() < 0.02 && (f.g - f.b).abs() < 0.02,
+                    "focus is grey, not amber ({app:?}, hc={hc})"
+                );
+                for bg in [bg_0(), bg_1(), bg_2(), bg_3(), bg_float()] {
+                    assert!(
+                        contrast(f, bg) >= 3.0,
+                        "the focus border needs 3:1 against the field (WCAG 1.4.11) ({app:?}, hc={hc})"
+                    );
+                }
+                if app == Appearance::Dark {
+                    assert!(contrast(f, bg_stage()) >= 3.0);
+                }
+            });
         }
     }
 
     #[core::prelude::v1::test]
     fn pen_text_pairs_meet_aa() {
-        for bg in [bg_stage(), bg_0(), bg_1(), bg_2(), bg_3(), bg_float()] {
-            assert!(contrast(t1(), bg) >= 4.5, "primary text is AA everywhere");
-            assert!(contrast(t2(), bg) >= 4.5, "secondary text is AA everywhere");
-            assert!(
-                contrast(accent(), bg) >= 4.5,
-                "accent text is AA everywhere"
-            );
-            assert!(
-                contrast(rating_unset(), bg) >= 3.0,
-                "unset stars are a control and need 3:1 (WCAG 1.4.11)"
-            );
+        for (app, hc) in [
+            (Appearance::Dark, false),
+            (Appearance::Dark, true),
+            (Appearance::Light, false),
+            (Appearance::Light, true),
+        ] {
+            with_palette(app, hc, || {
+                let chrome = [bg_0(), bg_1(), bg_2(), bg_3(), bg_float()];
+                for bg in chrome {
+                    assert!(contrast(t1(), bg) >= 4.5, "t1 AA ({app:?}, hc={hc})");
+                    assert!(contrast(t2(), bg) >= 4.5, "t2 AA ({app:?}, hc={hc})");
+                    assert!(
+                        contrast(accent(), bg) >= 4.5,
+                        "accent AA ({app:?}, hc={hc})"
+                    );
+                    assert!(
+                        contrast(rating_unset(), bg) >= 3.0,
+                        "unset stars 3:1 ({app:?}, hc={hc})"
+                    );
+                }
+                if app == Appearance::Dark {
+                    assert!(contrast(t1(), bg_stage()) >= 4.5);
+                    assert!(contrast(t2(), bg_stage()) >= 4.5);
+                    assert!(contrast(accent(), bg_stage()) >= 4.5);
+                }
+                assert!(contrast(on_media(), bg_stage()) >= 4.5);
+                for bg in [bg_0(), bg_1(), bg_2(), bg_float()] {
+                    assert!(
+                        contrast(danger(), bg) >= 4.5,
+                        "danger AA ({app:?}, hc={hc})"
+                    );
+                }
+                for bg in [bg_0(), bg_1()] {
+                    assert!(contrast(t3(), bg) >= 4.5, "t3 AA ({app:?}, hc={hc})");
+                }
+                assert!(
+                    contrast(on_accent(), accent()) >= 4.5,
+                    "on_accent ({app:?}, hc={hc})"
+                );
+                assert!(
+                    contrast(on_danger(), danger_surface()) >= 4.5,
+                    "on_danger ({app:?}, hc={hc})"
+                );
+                assert!(
+                    contrast(on_warn(), warn_surface()) >= 4.5,
+                    "on_warn ({app:?}, hc={hc})"
+                );
+                for bg in [bg_0(), bg_1(), bg_2(), bg_float()] {
+                    assert!(
+                        contrast(positive(), bg) >= 4.5,
+                        "positive AA ({app:?}, hc={hc})"
+                    );
+                    assert!(contrast(warn(), bg) >= 4.5, "warn AA ({app:?}, hc={hc})");
+                }
+                assert!(
+                    contrast(bg_0(), danger()) >= 4.5,
+                    "text on danger fill ({app:?}, hc={hc})"
+                );
+            });
         }
-        for bg in [bg_0(), bg_1(), bg_2(), bg_float()] {
-            assert!(contrast(danger(), bg) >= 4.5, "error text is AA on panels");
-        }
-        for bg in [bg_0(), bg_1()] {
-            assert!(
-                contrast(t3(), bg) >= 4.5,
-                "section labels and counts stay AA on the canvas and sidebar"
-            );
-        }
-        assert!(contrast(on_accent(), accent()) >= 4.5);
-        assert!(
-            contrast(on_danger(), danger_surface()) >= 4.5,
-            "error banner text is AA on its surface"
-        );
-        assert!(
-            contrast(on_warn(), warn_surface()) >= 4.5,
-            "warning text is AA on its surface"
-        );
-        for bg in [bg_0(), bg_1(), bg_2(), bg_float()] {
-            assert!(
-                contrast(positive(), bg) >= 4.5,
-                "success text is AA on panels"
-            );
-            assert!(contrast(warn(), bg) >= 4.5, "warning text is AA on panels");
-        }
-        assert!(
-            contrast(bg_0(), danger()) >= 4.5,
-            "text on a danger fill is drawn in bg_0"
-        );
     }
 
     #[core::prelude::v1::test]
     fn selected_row_text_meets_aa() {
-        let bg = bg_selected();
-        assert!(contrast(t1(), bg) >= 4.5, "the selected row's label is AA");
-        assert!(
-            contrast(accent(), bg) >= 4.5,
-            "the selected row's amber count is AA"
-        );
+        for (app, hc) in [
+            (Appearance::Dark, false),
+            (Appearance::Dark, true),
+            (Appearance::Light, false),
+            (Appearance::Light, true),
+        ] {
+            with_palette(app, hc, || {
+                let bg = bg_selected();
+                assert!(
+                    contrast(t1(), bg) >= 4.5,
+                    "selected row t1 ({app:?}, hc={hc})"
+                );
+                assert!(
+                    contrast(accent(), bg) >= 4.5,
+                    "selected row accent ({app:?}, hc={hc})"
+                );
+            });
+        }
     }
 
     #[core::prelude::v1::test]
     fn neutrals_carry_no_hue() {
         // Photos are judged against these surfaces, so they stay grey: no
         // channel may differ from another by more than 2/255.
-        for c in [
-            bg_stage(),
-            bg_0(),
-            bg_1(),
-            bg_2(),
-            bg_3(),
-            bg_float(),
-            line(),
-            line_2(),
-            t1(),
-            t2(),
-            t3(),
+        for (app, hc) in [
+            (Appearance::Dark, false),
+            (Appearance::Dark, true),
+            (Appearance::Light, false),
+            (Appearance::Light, true),
         ] {
-            let max = c.r.max(c.g).max(c.b);
-            let min = c.r.min(c.g).min(c.b);
-            assert!(max - min <= 2.5 / 255.0, "{c:?} is tinted");
+            with_palette(app, hc, || {
+                for c in [
+                    bg_stage(),
+                    bg_0(),
+                    bg_1(),
+                    bg_2(),
+                    bg_3(),
+                    bg_float(),
+                    line(),
+                    line_2(),
+                    t1(),
+                    t2(),
+                    t3(),
+                ] {
+                    let max = c.r.max(c.g).max(c.b);
+                    let min = c.r.min(c.g).min(c.b);
+                    assert!(
+                        max - min <= 2.5 / 255.0,
+                        "{c:?} is tinted ({app:?}, hc={hc})"
+                    );
+                }
+            });
         }
     }
 
     #[core::prelude::v1::test]
     fn warning_is_distinct_from_the_accent() {
-        let (w, a) = (warn(), accent());
-        let distance = ((w.r - a.r).powi(2) + (w.g - a.g).powi(2) + (w.b - a.b).powi(2)).sqrt();
-        assert!(
-            distance > 0.08,
-            "a warning must not read as a selection (amber)"
-        );
+        for (app, hc) in [
+            (Appearance::Dark, false),
+            (Appearance::Dark, true),
+            (Appearance::Light, false),
+            (Appearance::Light, true),
+        ] {
+            with_palette(app, hc, || {
+                let (w, a) = (warn(), accent());
+                let distance =
+                    ((w.r - a.r).powi(2) + (w.g - a.g).powi(2) + (w.b - a.b).powi(2)).sqrt();
+                assert!(
+                    distance > 0.08,
+                    "a warning must not read as a selection ({app:?}, hc={hc})"
+                );
+            });
+        }
     }
 }

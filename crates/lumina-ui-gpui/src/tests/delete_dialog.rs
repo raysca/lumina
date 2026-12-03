@@ -49,8 +49,7 @@ fn backspace_asks_first_then_enter_moves_to_recently_deleted() {
         "delete-title",
         "delete-summary",
         "opt-system-trash",
-        "opt-catalog-only",
-        "opt-disk-permanent",
+        "delete-more-options-btn",
         "cancel-delete-btn",
         "confirm-delete-btn",
         "delete-hint",
@@ -60,6 +59,11 @@ fn backspace_asks_first_then_enter_moves_to_recently_deleted() {
             "{selector} must render"
         );
     }
+    assert!(
+        vcx.debug_bounds("opt-catalog-only").is_none()
+            && vcx.debug_bounds("opt-disk-permanent").is_none(),
+        "secondary removal options stay collapsed until expanded"
+    );
     let dialog = vcx.debug_bounds("delete-confirm-dialog").unwrap();
     let confirm = vcx.debug_bounds("confirm-delete-btn").unwrap();
     let cancel = vcx.debug_bounds("cancel-delete-btn").unwrap();

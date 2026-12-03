@@ -126,6 +126,7 @@ impl LuminaApp {
                         Some(Icon::Trash),
                         theme::danger(),
                     )
+                    .aria_label("Delete selection")
                     .tooltip(theme::tooltip_label("Delete… (⌫)"))
                     .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
                         this.prompt_delete_selected(cx);
@@ -147,6 +148,7 @@ impl LuminaApp {
             .child(
                 dock.child(
                     dock_button("batch-clear-dock-btn", "", Some(Icon::X), theme::t2())
+                        .aria_label("Clear selection")
                         .tooltip(theme::tooltip_label("Clear selection (Esc)"))
                         .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
                             this.clear_selection(cx);
@@ -274,6 +276,7 @@ fn dock_button(
     div()
         .id(id)
         .debug_selector(move || id.to_string())
+        .role(Role::Button)
         .h(px(28.0))
         .min_w(px(28.0))
         .px(px(if label.is_empty() { 0.0 } else { 10.0 }))
@@ -285,5 +288,5 @@ fn dock_button(
         .hover(|s| s.bg(theme::bg_3()))
         .text_color(color)
         .children(icon.map(|icon| render_icon(icon, theme::ICON_SM, color)))
-        .when(!label.is_empty(), |d| d.child(label))
+        .when(!label.is_empty(), |d| d.aria_label(label).child(label))
 }

@@ -18,11 +18,18 @@ pub(super) fn render_general(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> An
         .child(section(
             "GENERAL",
             None,
-            [row(
-                "Default view on launch",
-                Some("Where Lumina opens after a restart."),
-                controls().child(launch_view_control(app, cx)),
-            )],
+            [
+                row(
+                    "Default view on launch",
+                    Some("Where Lumina opens after a restart."),
+                    controls().child(launch_view_control(app, cx)),
+                ),
+                row(
+                    "Text size",
+                    Some("Scales interface labels across the app."),
+                    controls().child(text_scale_control(app, cx)),
+                ),
+            ],
         ))
         .child(section(
             "EXTERNAL EDITOR",
@@ -68,7 +75,7 @@ fn launch_view_control(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> Stateful
             cx,
             LaunchView::LastViewed,
             "settings-launch-view-last",
-            "Last viewed",
+            "Last Viewed",
             current,
         ))
 }
@@ -90,4 +97,30 @@ fn launch_view_item(
         .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
             this.set_launch_view(view, cx);
         }))
+}
+
+fn text_scale_control(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> Stateful<Div> {
+    let current = app.config.ui_text_scale;
+    let mut group = theme::segmented("settings-text-scale")
+        .debug_selector(|| "settings-text-scale".to_string())
+        .role(Role::RadioGroup)
+        .aria_label("Text size");
+    for scale in crate::config::UI_TEXT_SCALE_CHOICES {
+        let pct = (scale * 100.0).round() as u32;
+        let on = (current - scale).abs() < 0.01;
+        let id: SharedString = format!("settings-text-scale-{pct}").into();
+        let label: SharedString = format!("{pct}%").into();
+        group = group.child(
+            theme::segmented_item(id.clone(), on)
+                .debug_selector(move || id.to_string())
+                .role(Role::RadioButton)
+                .aria_label(label.clone())
+                .aria_toggled(if on { Toggled::True } else { Toggled::False })
+                .child(label)
+                .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
+                    this.set_ui_text_scale(scale, cx);
+                })),
+        );
+    }
+    group
 }
