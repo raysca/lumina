@@ -21,6 +21,7 @@ version="$(jq -r '.version' "$GATES_JSON")"
 tag="$(jq -r '.tag' "$GATES_JSON")"
 commit="$(jq -r '.commit' "$GATES_JSON")"
 notarized="$(jq -r '.gates.macos_notarized' "$GATES_JSON")"
+signed="$(jq -r '.gates.macos_signed' "$GATES_JSON")"
 base="https://github.com/raysca/lumina/releases/download/$tag"
 
 # Label for a known file name; empty for anything else.
@@ -69,8 +70,16 @@ if [[ "$notarized" != "true" ]]; then
     echo ""
     echo "This build is not notarized by Apple yet, so macOS asks you to approve it the first"
     echo "time: open **System Settings › Privacy & Security**, click **Open Anyway**, and confirm"
-    echo "(on macOS 12–14: Control-click Lumina › **Open**). Check for Updates installs later"
-    echo "releases after verifying them against Lumina's signed update manifest."
+    echo "(on macOS 12–14: Control-click Lumina › **Open**)."
+    echo ""
+    if [[ "$signed" == "true" ]]; then
+        # A Developer ID build's updater also requires notarization.
+        echo "This build is Developer ID signed but not notarized, so Check for Updates cannot"
+        echo "install a later release for it: install later releases by hand."
+    else
+        echo "Check for Updates installs later releases after verifying them against Lumina's"
+        echo "signed update manifest."
+    fi
     echo ""
 fi
 

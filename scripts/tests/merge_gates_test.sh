@@ -128,6 +128,13 @@ if grep -q 'publish|draft) ;;' "$ROOT_DIR/.github/workflows/release.yml"; then
 else
     fail "the publish job accepts exactly the publish and draft verdicts"
 fi
+# Ad-hoc builds now publish as normal releases and update themselves; the
+# workflow must not tell the maintainer otherwise.
+if grep -qiE 'documented preview|cannot self-update' "$ROOT_DIR/.github/workflows/release.yml"; then
+    fail "release.yml carries no stale preview-only wording" "$(grep -niE 'documented preview|cannot self-update' "$ROOT_DIR/.github/workflows/release.yml")"
+else
+    pass "release.yml carries no stale preview-only wording"
+fi
 if grep -qE 'prerelease: false' "$ROOT_DIR/.github/workflows/release.yml"; then
     pass "the publish job never marks a release as a pre-release"
 else

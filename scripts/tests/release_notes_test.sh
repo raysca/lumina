@@ -73,6 +73,19 @@ fi
 notarized="$(notes_for notarized true Lumina-v0.3.0.dmg Lumina-v0.3.0-macos-universal.zip)"
 if ! has "$notarized" "Open Anyway"; then pass "notarized build gets no first-launch steps"; else fail "notarized build gets no first-launch steps"; fi
 
+# Developer ID signed but not notarized: the updater requires notarization,
+# so these installs update by hand and the notes must not promise otherwise.
+mkdir -p "$WORK/signed_only/release"
+: > "$WORK/signed_only/release/Lumina-v0.3.0.dmg"
+printf '{"version":"0.3.0","tag":"v0.3.0","commit":"abc1234","gates":{"macos_signed":true,"macos_notarized":false}}' \
+    > "$WORK/signed_only/gates.json"
+signed_only="$("$NOTES" "$WORK/signed_only/gates.json" "$WORK/signed_only/release")"
+if has "$signed_only" "Open Anyway" && ! has "$signed_only" "Check for Updates installs" && has "$signed_only" "install later releases by hand"; then
+    pass "signed-only build: first-launch steps, updates by hand"
+else
+    fail "signed-only build: first-launch steps, updates by hand" "$signed_only"
+fi
+
 rc=0
 "$NOTES" "$WORK/nope.json" "$WORK" >/dev/null 2>&1 || rc=$?
 if [[ $rc -eq 2 ]]; then pass "refuses a missing gates file"; else fail "refuses a missing gates file" "exit $rc"; fi

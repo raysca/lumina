@@ -172,10 +172,10 @@ jobs:
           LUMINA_VERIFY_NOTARIZED: ${{ env.LUMINA_NOTARIZE }}
         run: ./scripts/verify_macos_release.sh release-gates.json
 
-      - name: Warn about an ad-hoc preview draft
+      - name: Note an ad-hoc build
         if: success() && env.HAS_SIGNING_CERT != 'true'
         run: |
-          echo "::warning::This draft is ad-hoc signed. Published only as the documented preview: the notes carry the System Settings > Privacy & Security > Open Anyway steps and say these installs cannot self-update (RELEASING.md)."
+          echo "::warning::This macOS build is ad-hoc signed (no Developer ID). It still publishes when the core gates pass; its notes carry the System Settings > Privacy & Security > Open Anyway steps (RELEASING.md)."
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
