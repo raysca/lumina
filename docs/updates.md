@@ -32,9 +32,10 @@ platform.
 - **While the update downloads**, About shows how far it has got (the
   percentage and the sizes) with a bar, and a **Cancel** button stops it.
   Cancelling installs nothing; the next check starts from scratch.
-- **No release to update to yet** is not an error. While every release is a
-  pre-release or a draft, the stable channel has nothing to return; About
-  says so and offers **Release Page** for a manual download. A failed check
+- **No release to update to yet** is not an error. Until the first tagged
+  release publishes (v0.2.0 is a pre-release, which the stable channel
+  skips), the stable channel has nothing to return; About says so and offers
+  **Release Page** for a manual download. A failed check
   offers **Release Page** beside **Check for Updates**, so a retry and the
   manual way out are both one click away.
 
@@ -129,9 +130,8 @@ when:
   check fails.
 
 It also stops before installing, without an error, when the project has
-published no full release: GitHub's "latest release" skips pre-releases and
-drafts, so a project whose only release is a preview has nothing there.
-About says so and offers the release page.
+published no full release yet: GitHub's "latest release" skips pre-releases
+and drafts. About says so and offers the release page.
 
 Messages never name the download tools involved; details go to the log.
 
@@ -150,7 +150,8 @@ manifest and cannot update installed copies.
   install.
 - **Linux**: a `.deb` is listed only when the Linux job signed its checksums;
   otherwise use the release page. Flatpak updates through Flathub.
-- **Pre-releases** are skipped by the update endpoint. An ad-hoc preview can be
-  published as a pre-release and still update from later normal releases.
+- **A pushed tag publishes a normal release, marked latest**, when the core
+  release gates pass (RELEASING.md), so every channel finds it. Pre-releases
+  are skipped by the stable channel; only v0.2.0 was published that way.
 
 Windows is planned with the port; until then no Windows artifacts are listed.

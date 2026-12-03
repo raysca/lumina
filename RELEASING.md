@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | macOS 12+ (arm64 + x86_64) | **Supported** (preview tagged; no full release yet) | Universal `Lumina.app`, `.zip`, `.dmg` |
 | Windows (x86_64; arm64 later) | **Planned, not supported yet** | None today |
-| Linux (x86_64; arm64 later) | **In development, not supported yet** | Internal Ubuntu 24.04 amd64 `.deb` (glibc 2.39+); with the Linux release key set, the signed `.deb` also joins the draft release. Not a supported release |
+| Linux (x86_64; arm64 later) | **In development, not supported yet** | Internal Ubuntu 24.04 amd64 `.deb` (glibc 2.39+); with the Linux release key set, the signed `.deb` also joins the release. Not a supported release |
 
 Only macOS is supported from this tree. Linux now has a native GStreamer
 player, ffmpeg video previews, a Debian packaging path and a native Linux CI
@@ -48,60 +48,42 @@ LUMINA_SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" make release
 The scripts sign the executable and bundle with the hardened runtime and
 `resources/Lumina.entitlements`, then verify with `codesign --verify --deep --strict`.
 
-### Ad-hoc preview release (no Developer ID)
+### Ad-hoc release (no Developer ID)
 
-The first public build can ship without an Apple Developer account:
+Until the project has an Apple Developer account, the macOS build is signed
+ad-hoc:
 
 ```bash
 make release        # no LUMINA_SIGN_IDENTITY: the scripts sign ad-hoc
 ```
 
-Publish it **as a GitHub pre-release**. A **signed** build asks
-`releases/latest`, which skips pre-releases, so it is never offered a
-preview; the release is unmistakably a preview rather than a supported
-version.
-
-A **preview** build — one with no Developer ID to pin, so no requirement to
-check an update against — reads the whole release list and is offered the
-newest release, preview or not. That is what lets a preview update itself
-instead of being stranded. The channels cannot cross: a signed build refuses
-an ad-hoc update at install time, whatever it was offered, and the release
-workflow only publishes a full release when the macOS build is Developer ID
-signed and notarized.
-
-While every release is a pre-release, `releases/latest` answers 404. Lumina
-reads that as "no published release yet", not as a failed connection: About
-says so and offers the release page, which is where a preview user is sent
-anyway.
+A pushed tag publishes it as a **normal release, marked latest**, like any
+other tag that passes the core gates: macOS signing does not decide whether a
+release publishes, only what its notes say. `scripts/release_notes.sh` adds
+the first-launch steps while the build is not notarized.
 
 What users get:
 
-- **First launch:** macOS cannot verify the developer. The notes must carry
-  the **System Settings › Privacy & Security › Open Anyway** steps (macOS
-  12–14: right-click Lumina › Open).
+- **First launch:** macOS cannot verify the developer, so the notes carry the
+  **System Settings › Privacy & Security › Open Anyway** steps (macOS 12–14:
+  Control-click Lumina › Open).
 - **No identity to inspect:** `codesign -dv` shows `Signature=adhoc`; there is
   no Developer ID to verify, and `spctl` rejects it by design.
 - **Updates come from the signed manifest.** An ad-hoc build verifies the
   update key like any other, so once a later release carries `update.json`
-  About offers it. A preview is published as a pre-release, so a **signed**
-  build is never offered one; a preview install sees pre-releases too, and
-  can move to a later preview or to the standard build on its own. The
-  update key is the only authorship proof for these installs, so it belongs
-  in the secret store, not the repository.
+  About offers it. Stable builds and Linux ask `releases/latest`; a build with
+  no Developer ID to pin reads the whole release list. Both find a published
+  tag. The update key is the only authorship proof for these installs, so it
+  belongs in the secret store, not the repository.
+- **The channels still cannot cross:** a future Developer ID build refuses an
+  ad-hoc update at install time (it must meet the running app's designated
+  requirement and be notarized), whatever `releases/latest` offered it.
 
-Start the release notes with:
-
-> **Preview build.** Lumina is not signed with a Developer ID yet, so macOS
-> will ask you to approve it. Open **System Settings › Privacy & Security**,
-> click **Open Anyway** (macOS 12–14: right-click Lumina › Open), and confirm.
->
-> **Updates:** this preview updates itself, and its updates are verified by
-> Lumina's own update key rather than by Apple. Moving to the standard build
-> needs one manual install.
-
-The release workflow sets the pre-release flag for an ad-hoc draft. Do not
-describe the build as signed or notarized; its updates are verified by the
-project key, not by Apple.
+Do not describe an ad-hoc build as signed or notarized; its updates are
+verified by the project key, not by Apple. v0.2.0 was published by hand as a
+pre-release under the old rules, so `releases/latest` answers 404 until the
+next tag publishes; Lumina reads that as "no published release yet", not as
+a failed connection.
 
 ### Signed without notarization
 
@@ -195,8 +177,8 @@ they fail on a signed-only build and that is expected.
 ## Cutting a release
 
 A release is a version bump, a merge to `main`, and a tag. The workflow does the
-rest: it builds macOS and Linux, runs the gates, and publishes — or leaves a
-draft when something is not fully signed.
+rest: it builds macOS and Linux, runs the gates, and publishes a normal
+release marked latest — or leaves a draft when a core gate fails.
 
 ### 1. Bump the version
 
@@ -245,12 +227,18 @@ it. **Pushing the tag starts the release.**
    launches and removes the `.deb`, and signs the checksums when the Linux key
    is set.
 3. **manifest** — builds and signs `update.json` from the real artifacts.
-4. **publish** — the only job that creates a release. It applies the policy:
-   - **publish** (normal release) when the gates pass, macOS is Developer ID
-     signed **and** notarized, the Linux package is signed, and the manifest is
-     signed. This is what ships to installed apps.
-   - **draft** otherwise. A draft is a **pre-release** when the macOS app is
-     ad-hoc or signed-only, matching the preview rules below.
+4. **publish** — the only job that creates a release. It applies
+   `scripts/publish_policy.sh`:
+   - **publish** (a normal release, marked latest) when the core gates pass:
+     the preflight gates above, a signed Linux package, and a signed
+     manifest. A pushed tag means the build is tested and ready, so macOS
+     signing does not decide this; it only shapes the notes. This is what
+     ships to installed apps.
+   - **draft** when a core gate failed or is missing (or on a dry run).
+
+   The notes come from `scripts/release_notes.sh`: a direct link to every
+   file, the macOS first-launch steps while the build is not notarized, and
+   the Linux install and verify steps when a `.deb` is attached.
 
 A macOS failure fails the run and creates no release, so a partial draft never
 appears. Each job writes a summary (gate table, signing state, skipped gates) to
@@ -260,7 +248,6 @@ the run page.
 
 ```bash
 gh workflow run release.yml -f dry_run=true -f ref=<branch>   # build + gates, no tag or release
-gh workflow run release.yml --ref vX.Y.Z -f publish_unsupported_preview=true   # publish a non-notarized draft as a PRE-RELEASE
 ```
 
 The dry run uploads a `release-dry-run` artifact with the gate results and the
@@ -272,13 +259,10 @@ release notes it would write. Use it on a branch before tagging.
   `git tag -f` and force-push it, or correct the version) and re-run the tag.
 - **The build failed**: re-run the failed job on the run page, or push a fixed
   tag.
-- **A draft needs publishing by hand**: publishing a *non-notarized* draft as a
-  preview is a manual override: `gh workflow run release.yml --ref vX.Y.Z -f
-  publish_unsupported_preview=true`. It requires approval of the
-  `release-override` environment, publishes the draft as a **pre-release**
-  (never as a stable release), and refuses a notarized build, which publishes
-  itself. A fully signed draft normally never exists; if it does, re-run the
-  tag so the policy publishes it.
+- **A tag left a draft**: a core gate failed (the publish job's summary says
+  which). Fix the cause and re-run the tag; a draft for the tag is reused.
+  Do not publish the draft by hand: a draft without a signed manifest is
+  something no installed copy can install.
 - **A published release is wrong**: never force-move a published tag to ship
   different bits — the `tag_is_new` gate refuses it. Cut a new patch version
   instead.
@@ -297,9 +281,11 @@ release notes it would write. Use it on a branch before tagging.
 | `APPLE_APP_SPECIFIC_PASSWORD` | app-specific password for notarization |
 | `UPDATE_SIGNING_KEY` | base64 of the update key's PEM; signs `update.json` for every platform |
 
-Missing any signing secret does not fail the build: the release stays a draft
-and the summary says which gate is missing. It never auto-publishes in that
-state.
+Missing a signing secret does not fail the build. Without the Apple secrets
+the macOS app is ad-hoc signed and the release still publishes, with the
+first-launch steps in its notes. Without the Linux release key or
+`UPDATE_SIGNING_KEY` a core gate fails, so the release stays a draft and the
+summary says which gate is missing.
 
 Generate the update key once with `scripts/update_keygen.sh`; it prints the
 public key to embed in `crates/lumina-core/src/update/manifest.rs` and leaves
@@ -339,14 +325,14 @@ gh secret set LINUX_SIGNING_KEY --body <fingerprint>
 The release workflow exports `lumina-linux-signing-key.asc` beside the
 package, so the public half always travels with the checksums it signs.
 
-Without signing secrets the workflow builds an ad-hoc draft and marks it as a
-**pre-release**. Publish it only as the documented ad-hoc preview, with the
-Gatekeeper and no-updates notes above — never as a normal release.
+Without the Apple secrets the workflow builds an ad-hoc macOS app and, when
+the core gates pass, publishes it as a normal release with the Gatekeeper
+steps in its notes (see the ad-hoc release section above).
 
-With a signing certificate but no notary credentials the draft is Developer ID
-signed and not notarized. The workflow warns; that is a valid initial release
-only with the Gatekeeper steps in the release notes, and its users update by
-hand because the updater requires notarization.
+With a signing certificate but no notary credentials the app is Developer ID
+signed and not notarized. The workflow warns and still publishes, with the
+Gatekeeper steps in the notes; installs of such a build update by hand,
+because a Developer ID build's updater requires notarization.
 
 ## Windows planned; Linux in development
 
@@ -365,7 +351,7 @@ and keeps two internal build artifacts for 14 days:
 
 The release workflow builds and checks the package too. With the Linux release
 key set it attaches the signed `.deb`, its checksums and the public key to the
-draft release; without it, the files stay a 30-day workflow artifact. An
+release; without it, the files stay a 30-day workflow artifact. An
 unsigned Linux artifact is never attached to a release: it is not a
 distributable package, and Linux is not a supported platform yet. The ad-hoc
 macOS app on CI is likewise not Developer ID signed or notarized.
