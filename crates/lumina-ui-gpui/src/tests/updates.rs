@@ -379,6 +379,31 @@ fn a_download_shows_its_progress_and_can_be_cancelled() {
 }
 
 #[core::prelude::v1::test]
+fn a_download_counts_as_the_daily_check() {
+    // The check is done once it has found the release; the download that
+    // follows must not make the daily check run again at the next launch.
+    let (view, vcx, _dir, _guard) = about_with(
+        "update_daily_download",
+        UpdateBackend {
+            check: newer,
+            stage: cancellable,
+            ..backend()
+        },
+    );
+    view.update(vcx, |app, _| app.config.auto_update_check = true);
+    view.update(vcx, |app, cx| app.auto_check_for_updates(cx));
+    wait_for_update(&view, vcx, |app| {
+        matches!(app.updates.phase, UpdatePhase::Downloading { .. })
+    });
+    view.update(vcx, |app, _| {
+        assert!(
+            app.config.last_update_check_secs.is_some(),
+            "the check counts as soon as it has found the release"
+        );
+    });
+}
+
+#[core::prelude::v1::test]
 fn a_cancelled_download_does_not_break_the_next_check() {
     let (view, vcx, _dir, _guard) = about_with(
         "update_cancel_then_check",

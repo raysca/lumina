@@ -150,7 +150,7 @@ they describe what was broken. §4 onward refers to the tree **after** it.
 
 **Goals**
 
-1. The check reports the truth: "no published release" is not "no connection".
+1. The check reports the truth: "no release to update to" is not "no connection".
 2. A failed check always leaves the user a manual way to the release page.
 3. The download shows progress and can be cancelled.
 4. "Restart to Update" uses the platform's own restart and installs the update
