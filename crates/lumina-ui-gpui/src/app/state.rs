@@ -1018,7 +1018,10 @@ impl LuminaApp {
         match self.try_save_config() {
             Ok(()) => true,
             Err(err) => {
-                self.error_message = Some(format!("Could not save settings: {err:#}"));
+                // No `cx` here for `set_error`; same log and wording.
+                let message = format!("Could not save settings: {err:#}");
+                log::warn!("{message}");
+                self.error_message = Some(crate::app::render::error_banner::plain_causes(&message));
                 false
             }
         }

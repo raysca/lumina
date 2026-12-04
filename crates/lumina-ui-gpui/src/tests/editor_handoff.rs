@@ -446,9 +446,30 @@ fn launch_failures_reach_the_banner() {
     assert_eq!(
         spawn,
         Err(format!(
-            "{DEFAULT_APP_FAILED_MESSAGE} Reason: launcher missing."
+            "{DEFAULT_APP_FAILED_MESSAGE} Reason: the app could not be found."
         )),
-        "a launcher that cannot start says why"
+        "a launcher that cannot start blames the app, not the photo"
+    );
+    assert_eq!(
+        launch_result(
+            Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied)),
+            DEFAULT_APP_FAILED_MESSAGE,
+        ),
+        Err(format!(
+            "{DEFAULT_APP_FAILED_MESSAGE} Reason: the app is not allowed to run."
+        )),
+        "a launcher that may not run says so, not that the photo is locked"
+    );
+    let other = launch_result(
+        Err(std::io::Error::other("out of processes")),
+        DEFAULT_APP_FAILED_MESSAGE,
+    );
+    assert_eq!(
+        other,
+        Err(format!(
+            "{DEFAULT_APP_FAILED_MESSAGE} Reason: out of processes."
+        )),
+        "any other start failure says its own reason"
     );
 }
 

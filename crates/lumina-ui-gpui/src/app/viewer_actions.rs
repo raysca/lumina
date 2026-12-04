@@ -612,7 +612,14 @@ pub(crate) fn launch_result(
         Ok(output) => output,
         Err(err) => {
             log::warn!("launcher could not start: {err:#}");
-            return Err(format!("{failed} Reason: {err:#}."));
+            // The error is about the program, not the photo: said plainly
+            // here, since the banner would read "No such file" as the photo.
+            let reason = match err.kind() {
+                std::io::ErrorKind::NotFound => "the app could not be found".to_string(),
+                std::io::ErrorKind::PermissionDenied => "the app is not allowed to run".to_string(),
+                _ => format!("{err:#}"),
+            };
+            return Err(format!("{failed} Reason: {reason}."));
         }
     };
     if output.status.success() {

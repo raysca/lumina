@@ -229,7 +229,7 @@ fn failed_new_album_with_selection_leaves_no_album() {
             .is_some_and(|m| m.starts_with("Could not create album")));
         let message = app.error_message.as_deref().unwrap_or_default();
         assert!(
-            message.contains("database is locked"),
+            message.contains("the library is busy"),
             "the banner must name the cause, not only the outer context: {message}"
         );
         assert!(app.albums.list.is_empty() && app.albums.renaming.is_none());

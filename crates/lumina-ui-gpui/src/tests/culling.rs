@@ -406,7 +406,7 @@ fn flag_write_failure_shows_banner_and_keeps_state() {
         assert!(
             app.error_message
                 .as_deref()
-                .is_some_and(|m| m.contains("database is locked")),
+                .is_some_and(|m| m.contains("the library is busy")),
             "the banner says why the flag was not saved, got {:?}",
             app.error_message
         );

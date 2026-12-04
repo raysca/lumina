@@ -468,7 +468,7 @@ fn locate_vanished_file_names_the_cause() {
         let error = app.error_message.clone().unwrap_or_default();
         assert!(
             error.starts_with("Could not reconnect the file: chosen file: ")
-                && error.contains("No such file"),
+                && error.contains("no longer there"),
             "the banner must say what failed and why, not only \"chosen file\": {error:?}"
         );
     });

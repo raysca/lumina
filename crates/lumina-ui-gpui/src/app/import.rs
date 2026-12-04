@@ -527,8 +527,9 @@ impl LuminaApp {
                 i18n::import_failed(report.copied, total, report.failed.len()),
                 details.join("; ")
             );
-            self.import.failure = Some(failure.clone());
             self.set_error(failure, cx);
+            // As the banner shows it, so the render can tell the two apart.
+            self.import.failure = self.error_message.clone();
         }
         cx.notify();
     }
