@@ -545,17 +545,29 @@ pub(super) fn en_us(key: &str) -> Option<&'static str> {
         "welcome.hint_watch_title" => "Watch folders",
         "welcome.hint_watch_body" => "Stays in sync as you shoot",
         "welcome.hint_formats_title" => "RAW and video",
+        #[cfg(not(target_os = "linux"))]
         "welcome.hint_formats_body" => "RAW · HEIC · MOV · MP4",
+        // Linux has no HEIC or RAW previews yet (docs/linux.md).
+        #[cfg(target_os = "linux")]
+        "welcome.hint_formats_body" => "JPEG · PNG · MOV · MP4",
         "welcome.hint_device_title" => "On-device",
+        #[cfg(not(target_os = "linux"))]
         "welcome.hint_device_body" => "Your library index and places stay on this Mac",
+        #[cfg(target_os = "linux")]
+        "welcome.hint_device_body" => "Your library index and places stay on this computer",
         "welcome.import_new" => "Import into New Library…",
         "welcome.use_pictures" => "Use Pictures Folder",
         "welcome.sample" => "Explore a Sample Library",
         "welcome.sample_preparing" => "Preparing the Sample Library…",
         "welcome.sample_busy" => "Unavailable until the sample library is ready",
         "welcome.sample_failed" => "Could not prepare the sample library",
+        #[cfg(not(target_os = "linux"))]
         "welcome.sample_no_folder" => {
             "Could not prepare the sample library: this Mac has no Application Support folder"
+        }
+        #[cfg(target_os = "linux")]
+        "welcome.sample_no_folder" => {
+            "Could not prepare the sample library: there is no data folder in your home folder"
         }
         "welcome.recent_heading" => "RECENT LIBRARIES",
         "welcome.not_available" => "Not available",

@@ -204,23 +204,6 @@ const SHORTCUT_SECTIONS: [(&str, &[(&str, &str)]); 12] = [
     ),
 ];
 
-fn shortcut_display_text(text: &str) -> String {
-    #[cfg(target_os = "linux")]
-    {
-        text.replace("⌃⌘", "Ctrl+Super+")
-            .replace("⇧⌘", "Ctrl+Shift+")
-            .replace("⌥⌘", "Ctrl+Alt+")
-            .replace("⌘", "Ctrl+")
-            .replace("⌃", "Ctrl+")
-            .replace("⌥", "Alt+")
-            .replace("⇧", "Shift+")
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        text.to_string()
-    }
-}
-
 impl LuminaApp {
     /// Keyboard shortcut cheat sheet (Cmd+/), also serving as keyboard discoverability.
     pub(super) fn render_shortcuts_overlay(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -305,14 +288,14 @@ impl LuminaApp {
                                         div()
                                             .text_size(theme::TEXT_SMALL)
                                             .text_color(theme::t1())
-                                            .child(shortcut_display_text(description)),
+                                            .child(crate::i18n::keys(description)),
                                     )
                                     .child(
                                         div()
                                             .text_size(theme::TEXT_SMALL)
                                             .font_family(theme::FONT_MONO)
                                             .text_color(theme::t2())
-                                            .child(shortcut_display_text(keys)),
+                                            .child(crate::i18n::keys(keys)),
                                     )
                             }))
                     })),

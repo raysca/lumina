@@ -447,7 +447,7 @@ fn toggle_label_follows_state() {
             .advance_clock(std::time::Duration::from_millis(600));
         vcx.run_until_parked();
         render_ui(vcx);
-        let tooltip = format!("tooltip-{title} (⌃⌘S)");
+        let tooltip = crate::i18n::keys(&format!("tooltip-{title} (⌃⌘S)"));
         assert!(
             vcx.debug_bounds(leak(tooltip.clone())).is_some(),
             "the toolbar toggle says {tooltip}"

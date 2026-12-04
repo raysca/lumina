@@ -257,9 +257,12 @@ impl LuminaApp {
         action: Option<ToastAction>,
         cx: &mut Context<Self>,
     ) {
-        let id = self
-            .toast
-            .show(kind, message.into(), subtitle.map(str::to_owned), action);
+        let id = self.toast.show(
+            kind,
+            crate::i18n::keys(&message.into()),
+            subtitle.map(crate::i18n::keys),
+            action,
+        );
         // Actionable toasts (Undo, Restart to Update) stay until the user acts
         // or explicitly dismisses them.
         if action.is_none() {

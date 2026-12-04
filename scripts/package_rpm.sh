@@ -51,6 +51,9 @@ install -Dm644 resources/app_icon.png \
 install -Dm644 "$DESKTOP" "$PAYLOAD/usr/share/applications/${APP_ID}.desktop"
 install -Dm644 "$METAINFO" "$PAYLOAD/usr/share/metainfo/${APP_ID}.metainfo.xml"
 install -Dm644 LICENSE "$PAYLOAD/usr/share/licenses/lumina/LICENSE"
+# About > MIT License / Acknowledgements open these (app/preferences.rs).
+install -Dm644 LICENSE "$PAYLOAD/usr/share/lumina/LICENSE"
+install -Dm644 THIRD_PARTY_NOTICES.md "$PAYLOAD/usr/share/lumina/THIRD_PARTY_NOTICES.md"
 for license in resources/fonts/Inter-LICENSE.txt \
     resources/fonts/InterTight-OFL.txt resources/fonts/JetBrainsMono-OFL.txt \
     resources/icons/LICENSE; do
@@ -86,6 +89,7 @@ cp -a %{_sourcedir}/lumina-%{version}/* %{buildroot}/
 %{_datadir}/metainfo/${APP_ID}.metainfo.xml
 %{_datadir}/icons/hicolor/512x512/apps/${APP_ID}.png
 %{_datadir}/licenses/lumina/
+%{_datadir}/lumina/
 EOF
 
 rpmbuild -bb --define "_topdir $RPM_TOPDIR" --target "$RPM_ARCH" "$SPEC"

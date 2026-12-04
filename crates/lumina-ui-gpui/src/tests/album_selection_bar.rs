@@ -193,7 +193,10 @@ fn album_selection_bar_collapses_to_icons_when_narrow() {
     vcx.run_until_parked();
     render_ui(vcx);
     assert!(
-        vcx.debug_bounds("tooltip-Add to Album… (⇧⌘A)").is_some(),
+        vcx.debug_bounds(super::helpers::leak(crate::i18n::keys(
+            "tooltip-Add to Album… (⇧⌘A)"
+        )))
+        .is_some(),
         "an icon-only button names its action in a tooltip"
     );
 }

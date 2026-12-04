@@ -107,9 +107,9 @@ pub fn render_batch(app: &LuminaApp, weak_app: WeakEntity<LuminaApp>) -> AnyElem
                 .border_color(theme::line())
                 .text_size(theme::TEXT_SMALL)
                 .text_color(theme::t2())
-                .child(format!(
+                .child(crate::i18n::keys(&format!(
                     "{count} selected · ⌘-click to add or remove · ⇧-click for a range · ⌘A selects all"
-                )),
+                ))),
         )
         .into_any_element()
 }

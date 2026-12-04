@@ -230,7 +230,7 @@ fn load_field<M: InputModeKind>(
 ) {
     state.set_editor_style(editor_style());
     let (placeholder, label) = target.placeholder_and_label(draft);
-    state.set_placeholder(placeholder, window, cx);
+    state.set_placeholder(crate::i18n::keys(&placeholder), window, cx);
     state.set_accessibility(
         InputAccessibility::new(Some(Role::TextInput)).with_label(Some(label.into())),
     );

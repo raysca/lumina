@@ -452,7 +452,7 @@ fn row_menu(tag: &str, highlight: usize, cx: &mut Context<LuminaApp>) -> Statefu
                         } else {
                             theme::t3()
                         })
-                        .child(action.shortcut()),
+                        .child(crate::i18n::keys(action.shortcut())),
                 )
                 .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
                     cx.stop_propagation();

@@ -7,7 +7,100 @@ mod en_us;
 
 /// Translates a catalog key, falling back to the key itself.
 pub fn t(key: &str) -> String {
-    en_us::en_us(key).unwrap_or(key).to_string()
+    keys(en_us::en_us(key).unwrap_or(key))
+}
+
+/// `text` with its Mac shortcut glyphs spelled for this platform. macOS
+/// keeps the glyphs ("⇧⌘R"); Linux reads "Ctrl+Shift+R", with ⌘ as Ctrl,
+/// ⌃⌘ as Ctrl+Super (the keymap's mapping) and ⌫ as Backspace. Applied
+/// where text is shown (catalog, tooltips, key tags, toasts, banners), so
+/// call sites write the Mac form once.
+pub fn keys(text: &str) -> String {
+    #[cfg(not(target_os = "linux"))]
+    {
+        text.to_string()
+    }
+    #[cfg(target_os = "linux")]
+    {
+        linux_keys(text)
+    }
+}
+
+/// [`keys`] for Linux; compiled everywhere so its test runs on a Mac too.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn linux_keys(text: &str) -> String {
+    let is_modifier = |c: char| matches!(c, '⌘' | '⌃' | '⌥' | '⇧');
+    let mut out = String::with_capacity(text.len() + 8);
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '⌫' {
+            out.push_str("Backspace");
+        } else if is_modifier(c) {
+            // A run of modifiers in any order, written Ctrl, Super, Alt, Shift.
+            let mut run = vec![c];
+            while let Some(&next) = chars.peek().filter(|&&n| is_modifier(n)) {
+                run.push(next);
+                chars.next();
+            }
+            let (cmd, ctrl) = (run.contains(&'⌘'), run.contains(&'⌃'));
+            let names = [
+                (cmd || ctrl, "Ctrl"),
+                (cmd && ctrl, "Super"),
+                (run.contains(&'⌥'), "Alt"),
+                (run.contains(&'⇧'), "Shift"),
+            ];
+            let names: Vec<&str> = names
+                .iter()
+                .filter(|(on, _)| *on)
+                .map(|(_, n)| *n)
+                .collect();
+            out.push_str(&names.join("+"));
+            // A key follows ("⌘K" → "Ctrl+K", "⌘-" → "Ctrl+-"); a modifier
+            // named on its own ("⌘-click", "⇧ + arrows", end of text) takes
+            // no "+".
+            let mut ahead = chars.clone();
+            let key_follows = match ahead.next() {
+                None => false,
+                Some(n) if n.is_whitespace() => false,
+                Some('-') => !ahead.next().is_some_and(char::is_alphabetic),
+                Some(_) => true,
+            };
+            if key_follows {
+                out.push('+');
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod keys_tests {
+    use super::linux_keys;
+
+    #[core::prelude::v1::test]
+    fn linux_spells_mac_shortcut_glyphs_as_words() {
+        for (mac, linux) in [
+            ("⌘K", "Ctrl+K"),
+            ("Rescan (⌘R) later", "Rescan (Ctrl+R) later"),
+            ("⇧⌘R", "Ctrl+Shift+R"),
+            ("⌥⌘L", "Ctrl+Alt+L"),
+            ("⌥⇧⌘N", "Ctrl+Alt+Shift+N"),
+            ("⌃⌘S", "Ctrl+Super+S"),
+            ("⌥P", "Alt+P"),
+            ("⇧Tab", "Shift+Tab"),
+            ("⇧⌘⌫", "Ctrl+Shift+Backspace"),
+            ("Esc", "Esc"),
+            ("⌘-click to add", "Ctrl-click to add"),
+            ("Zoom Out (⌘-)", "Zoom Out (Ctrl+-)"),
+            ("⌘+ / ⌘-", "Ctrl++ / Ctrl+-"),
+            ("⇧ + arrows", "Shift + arrows"),
+            ("hold ⌥", "hold Alt"),
+        ] {
+            assert_eq!(linux_keys(mac), linux, "Linux must not show Mac glyphs");
+        }
+    }
 }
 
 /// A count grouped by thousands for display, e.g. 48291 -> "48,291" (en-US,

@@ -216,7 +216,7 @@ fn render_row(
                 } else {
                     theme::t2()
                 })
-                .child(row.shortcut),
+                .child(crate::i18n::keys(row.shortcut)),
         )
         .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
             this.run_palette_target(target.clone(), cx);

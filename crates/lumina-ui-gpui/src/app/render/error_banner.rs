@@ -13,7 +13,7 @@ impl LuminaApp {
     /// Shows the error banner for a recoverable failure. "Title: detail"
     /// splits into a title line and a description.
     pub fn set_error(&mut self, message: impl Into<String>, cx: &mut Context<Self>) {
-        self.error_message = Some(message.into());
+        self.error_message = Some(crate::i18n::keys(&message.into()));
         self.error_retry = None;
         cx.notify();
     }

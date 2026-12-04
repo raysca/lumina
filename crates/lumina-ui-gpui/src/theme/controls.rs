@@ -142,7 +142,7 @@ pub fn kbd(label: impl Into<SharedString>) -> Div {
         .text_size(TEXT_SMALL)
         .font_family(FONT_MONO)
         .text_color(t2())
-        .child(label.into())
+        .child(crate::i18n::keys(&label.into()))
 }
 
 /// Segmented control container: `bg_0`, 8px radius,
@@ -226,7 +226,7 @@ impl Render for TooltipLabel {
 pub fn tooltip_label(
     text: impl Into<SharedString>,
 ) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
-    let text = text.into();
+    let text: SharedString = crate::i18n::keys(&text.into()).into();
     move |_window, cx| cx.new(|_cx| TooltipLabel { text: text.clone() }).into()
 }
 
