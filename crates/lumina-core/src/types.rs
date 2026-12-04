@@ -226,6 +226,8 @@ pub struct SidecarWriteReport {
     pub written: usize,
     /// Sidecars another app wrote (or Lumina cannot read), left untouched.
     pub skipped_foreign: Vec<PathBuf>,
+    /// Sidecars that could not be written, with why; the pass goes on.
+    pub failed: Vec<(PathBuf, String)>,
 }
 
 /// Result of importing XMP sidecars.

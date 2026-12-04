@@ -113,8 +113,15 @@ pub fn write_sidecar(media_path: &Path, metadata: &SidecarMetadata) -> Result<Si
         }
         return Ok(SidecarOutcome::Unchanged);
     }
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
+    // A sidecar sits beside its file. For a missing item (moved, unplugged)
+    // there is nothing to sit beside, and writing one would recreate the
+    // folder it left; the catalog keeps the edit.
+    // `try_exists`: a folder that can't be read is an error, not "missing".
+    if !media_path
+        .try_exists()
+        .with_context(|| format!("could not check {media_path:?}"))?
+    {
+        return Ok(SidecarOutcome::Unchanged);
     }
     let tmp = path.with_extension("xmp.tmp");
     fs::write(&tmp, render_xmp(metadata)).with_context(|| format!("could not write {tmp:?}"))?;
@@ -162,6 +169,11 @@ fn hide_in_finder(path: &Path) -> Result<()> {
 #[cfg(not(target_os = "macos"))]
 fn hide_in_finder(_path: &Path) -> Result<()> {
     Ok(())
+}
+
+/// True when `media_path` has a sidecar Lumina wrote (not another app's).
+pub(crate) fn has_library_sidecar(media_path: &Path) -> bool {
+    fs::read_to_string(sidecar_path(media_path)).is_ok_and(|xml| owner::owned_by_lumina(&xml))
 }
 
 /// Reads a sidecar if present.

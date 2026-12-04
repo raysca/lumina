@@ -502,19 +502,27 @@ impl LuminaApp {
             .background_executor()
             .spawn(async move { engine.write_metadata_sidecars(&ids) });
         cx.spawn(async move |this, cx| {
-            let skipped = match task.await {
-                Ok(report) => report.skipped_foreign.len(),
+            let report = match task.await {
+                Ok(report) => report,
                 Err(err) => {
                     log::warn!("could not update XMP sidecars: {err:?}");
                     return;
                 }
             };
-            if skipped == 0 {
+            let skipped = report.skipped_foreign.len();
+            let failed = report.failed.len();
+            if skipped == 0 && failed == 0 {
                 return;
             }
             // The app may be gone; then there is no status bar to update.
             let _ = this.update(cx, |app, cx| {
-                app.set_last_action(if skipped == 1 {
+                // The catalog kept every edit; only the sidecar copies lag.
+                app.set_last_action(if failed > 0 {
+                    format!(
+                        "{} could not be updated; the library keeps the change",
+                        crate::i18n::plural("count.xmp_sidecars", failed)
+                    )
+                } else if skipped == 1 {
                     "1 XMP sidecar was left unchanged: another app wrote it, or Lumina cannot read it".to_string()
                 } else {
                     format!("{skipped} XMP sidecars were left unchanged: another app wrote them, or Lumina cannot read them")

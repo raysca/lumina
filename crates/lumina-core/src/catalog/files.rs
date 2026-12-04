@@ -49,6 +49,21 @@ pub(crate) fn file_inode(path: &Path) -> Option<u64> {
 }
 
 impl Catalog {
+    /// Every item whose file is present, with its path, in id order.
+    pub(crate) fn present_item_paths(&self) -> Result<Vec<(MediaId, PathBuf)>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(&format!(
+            "SELECT m.id, m.file_path FROM media_items m WHERE {PRESENT} ORDER BY m.id;"
+        ))?;
+        let rows = stmt.query_map([], |row| {
+            Ok((
+                MediaId(row.get(0)?),
+                super::paths::decode(&row.get::<_, String>(1)?),
+            ))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// Marks every present row at `path`, or under the folder `path`, as
     /// missing, keeping its metadata. A row that goes missing while a row
     /// with its inode and size was just added elsewhere is folded with it:

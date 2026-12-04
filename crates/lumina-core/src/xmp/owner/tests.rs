@@ -36,7 +36,10 @@ fn temp_media(name: &str) -> PathBuf {
             .as_nanos()
     ));
     fs::create_dir_all(&dir).unwrap();
-    dir.join("photo.jpg")
+    // A sidecar is only written beside a file that is there.
+    let photo = dir.join("photo.jpg");
+    fs::write(&photo, b"jpeg").unwrap();
+    photo
 }
 
 fn rated() -> SidecarMetadata {

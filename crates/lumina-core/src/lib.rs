@@ -255,6 +255,9 @@ impl LuminaEngine {
             catalog
                 .mark_capture_dates_current()
                 .context("marking capture dates as current")?;
+            catalog
+                .set_config(engine::sidecars::SIDECAR_RECOVERY_KEY, "1")
+                .context("marking sidecars for recovery")?;
         }
         let decoder = DecoderPipeline::new(0)?;
 

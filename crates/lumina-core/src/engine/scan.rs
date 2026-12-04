@@ -192,6 +192,13 @@ impl LuminaEngine {
         if cancel_flag.load(Ordering::Relaxed) {
             return;
         }
+        // First: until it runs, edits leave the old sidecars alone.
+        let recovered = self
+            .recover_library_sidecars(cancel_flag)
+            .unwrap_or_else(|e| {
+                log::warn!("reading back Lumina's sidecars failed: {e:#}");
+                0
+            });
         let redated = self
             .catalog
             // Guarded: a parser panic would end the scan thread before the
@@ -232,7 +239,7 @@ impl LuminaEngine {
                 log::warn!("photo size backfill failed: {e:#}");
                 0
             });
-        match redated + resized {
+        match redated + resized + recovered {
             0 => {}
             _ if cancel_flag.load(Ordering::Relaxed) => {}
             _ => {
