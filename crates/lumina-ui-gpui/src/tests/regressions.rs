@@ -109,6 +109,28 @@ fn cmd_backspace_deletes_like_backspace() {
     );
 }
 
+/// Regression: once Control stopped standing in for ⌘ on macOS, a bare ⌃
+/// chord fell through to the plain-key handlers (⌃F favorited, ⌃R rotated).
+#[cfg(target_os = "macos")]
+#[core::prelude::v1::test]
+fn bare_control_chords_do_nothing_on_macos() {
+    let (_dir, engine) = seed_library("reg_bare_ctrl", 2);
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, engine.clone());
+
+    keystrokes(vcx, "home");
+    let id = view.update(vcx, |app, _| app.selected_item.clone().unwrap().id);
+    keystrokes(vcx, "ctrl-f ctrl-q");
+    assert!(
+        !engine.get_item_by_id(id).unwrap().is_favorite,
+        "⌃F is neither F (favorite) nor ⌘F on macOS"
+    );
+    view.update(vcx, |app, _| {
+        assert!(!app.downloads.quit_requested, "⌃Q is not ⌘Q on macOS");
+        assert!(!app.search_focused, "⌃F is not ⌘F on macOS");
+    });
+}
+
 #[core::prelude::v1::test]
 fn viewer_f_favorites_and_ctrl_cmd_f_goes_full_screen() {
     let (_dir, engine) = seed_library("reg_viewer_f", 2);

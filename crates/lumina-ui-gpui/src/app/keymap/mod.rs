@@ -27,13 +27,25 @@ impl LuminaApp {
     ) {
         let keystroke = &event.keystroke;
         let key = keystroke.key.as_str();
-        let cmd_or_ctrl = keystroke.modifiers.secondary(cx) || keystroke.modifiers.control;
+        // The platform's shortcut modifier only: ⌘ on macOS (where ⌃ keys
+        // are the system's and text fields'), Ctrl on Linux.
+        let cmd_or_ctrl = keystroke.modifiers.secondary(cx);
         // ⌃⌘ chords (⌃⌘F full screen) must not fall into the ⌘ handlers.
         let ctrl_cmd = keystroke.modifiers.platform && keystroke.modifiers.control;
 
         // Typed text for the active field goes to its input (Shift, ⌥
         // characters, dead keys, IME); see app/text_input.rs.
         if self.leaves_key_for_text_input(keystroke) {
+            return;
+        }
+
+        // On macOS Lumina's only Control shortcuts are ⌃⌘ chords. A bare
+        // ⌃ chord is not ⌘ and must not reach the plain-key handlers either
+        // (⌃R would rotate, ⌃F favorite).
+        if cx.platform_info().is_mac()
+            && keystroke.modifiers.control
+            && !keystroke.modifiers.platform
+        {
             return;
         }
 

@@ -18,7 +18,7 @@ impl LuminaApp {
     ) {
         let keystroke = &event.keystroke;
         let key = keystroke.key.as_str();
-        let cmd_or_ctrl = keystroke.modifiers.platform || keystroke.modifiers.control;
+        let cmd_or_ctrl = keystroke.modifiers.secondary(cx);
         self.settings_key(key, cmd_or_ctrl, keystroke, cx);
     }
 
