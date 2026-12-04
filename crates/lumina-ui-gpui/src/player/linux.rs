@@ -84,6 +84,10 @@ pub struct GStreamerPlayer {
     /// A decode error from the bus, set by `is_playing` and taken by the UI
     /// through `take_playback_error`.
     playback_error: Cell<Option<String>>,
+    /// The clip reached its end. Read from the bus with the errors (a
+    /// filtered pop discards whatever it does not ask for) and acted on by
+    /// `is_playing` (loop or stop).
+    ended: Cell<bool>,
     pending_frame: Option<VideoFrame>,
     /// Target of the last seek whose destination frame has not been read
     /// yet. `position()` can still report the old time until the seek lands,
@@ -109,6 +113,7 @@ impl GStreamerPlayer {
             looping: false,
             playing: Cell::new(false),
             playback_error: Cell::new(None),
+            ended: Cell::new(false),
             pending_frame: None,
             pending_seek: None,
             #[cfg(test)]
@@ -265,6 +270,12 @@ impl GStreamerPlayer {
         }
     }
 
+    pub(crate) fn post_test_eos(&self) {
+        let bus = self.bus.as_ref().expect("a loaded player has a bus");
+        bus.post(gst::message::Eos::new())
+            .expect("the bus accepts the test end of stream");
+    }
+
     pub(crate) fn post_test_error(&self) {
         let bus = self.bus.as_ref().expect("a loaded player has a bus");
         bus.post(gst::message::Error::new(
@@ -272,6 +283,38 @@ impl GStreamerPlayer {
             "test decode failure",
         ))
         .expect("the bus accepts the test error");
+    }
+}
+
+impl GStreamerPlayer {
+    /// Takes the end-of-stream and error messages off the bus: an error
+    /// pauses and is kept for `take_playback_error` (returns true), an end
+    /// of stream is kept in `ended` for `is_playing`.
+    fn read_bus(&self) -> bool {
+        let Some(bus) = self.bus.as_ref() else {
+            return false;
+        };
+        let mut failed = false;
+        while let Some(message) =
+            bus.pop_filtered(&[gst::MessageType::Eos, gst::MessageType::Error])
+        {
+            match message.view() {
+                gst::MessageView::Error(error) => {
+                    log::error!(
+                        "GStreamer playback error: {} ({:?})",
+                        error.error(),
+                        error.debug()
+                    );
+                    self.playing.set(false);
+                    self.set_state(gst::State::Paused);
+                    self.playback_error
+                        .set(Some(PLAYBACK_FAILED_MESSAGE.into()));
+                    failed = true;
+                }
+                _ => self.ended.set(true),
+            }
+        }
+        failed
     }
 }
 
@@ -392,25 +435,13 @@ impl VideoPlayerBackend for GStreamerPlayer {
     }
 
     fn take_playback_error(&mut self) -> Option<String> {
-        if let Some(bus) = self.bus.as_ref() {
-            if let Some(message) = bus.pop_filtered(&[gst::MessageType::Error]) {
-                if let gst::MessageView::Error(error) = message.view() {
-                    log::error!(
-                        "GStreamer playback error: {} ({:?})",
-                        error.error(),
-                        error.debug()
-                    );
-                    self.playing.set(false);
-                    self.set_state(gst::State::Paused);
-                    self.playback_error
-                        .set(Some(PLAYBACK_FAILED_MESSAGE.into()));
-                }
-            }
-        }
+        self.read_bus();
         self.playback_error.take()
     }
 
     fn play(&mut self) {
+        // An end read while paused (scrubbed to the end) is stale now.
+        self.ended.set(false);
         self.playing.set(true);
         self.set_state(gst::State::Playing);
     }
@@ -431,34 +462,21 @@ impl VideoPlayerBackend for GStreamerPlayer {
             #[cfg(not(test))]
             return false;
         };
-        if let Some(bus) = self.bus.as_ref() {
-            // An ERROR left on the bus would leave the clip "playing" with
-            // no frames; the UI takes it through `take_playback_error`.
-            if let Some(message) =
-                bus.pop_filtered(&[gst::MessageType::Eos, gst::MessageType::Error])
-            {
-                if let gst::MessageView::Error(error) = message.view() {
-                    log::error!(
-                        "GStreamer playback error: {} ({:?})",
-                        error.error(),
-                        error.debug()
-                    );
-                    self.playing.set(false);
-                    self.set_state(gst::State::Paused);
-                    self.playback_error
-                        .set(Some(PLAYBACK_FAILED_MESSAGE.into()));
-                    return false;
-                }
-                if self.looping {
-                    self.seek_to(0.0);
-                    self.set_state(gst::State::Playing);
-                    self.playing.set(true);
-                    return true;
-                }
-                self.playing.set(false);
-                self.set_state(gst::State::Paused);
-                return false;
+        // An ERROR left on the bus would leave the clip "playing" with no
+        // frames; the UI takes it through `take_playback_error`.
+        if self.read_bus() {
+            return false;
+        }
+        if self.ended.take() {
+            if self.looping {
+                self.seek_to(0.0);
+                self.set_state(gst::State::Playing);
+                self.playing.set(true);
+                return true;
             }
+            self.playing.set(false);
+            self.set_state(gst::State::Paused);
+            return false;
         }
         self.playing.get() && playbin.current_state() != gst::State::Null
     }
@@ -467,6 +485,7 @@ impl VideoPlayerBackend for GStreamerPlayer {
         // A seek flushes the sink's queued samples. Drop the separately held
         // preroll too, or the viewer would briefly show time zero after seek.
         self.pending_frame = None;
+        self.ended.set(false);
         self.pending_seek = self.seek_to(seconds).then_some(seconds);
     }
 
@@ -808,6 +827,42 @@ mod tests {
             "the error is reported once"
         );
         assert!(!player.is_playing(), "the stopped clip stays stopped");
+    }
+
+    /// Regression: `take_playback_error` popped only errors, and a filtered
+    /// pop discards the rest, so an end of stream polled first was lost and
+    /// the finished clip neither stopped nor looped.
+    #[core::prelude::v1::test]
+    fn the_end_of_a_clip_survives_an_error_poll() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clip.mp4");
+        let mut player = GStreamerPlayer::new();
+        player
+            .load(&path)
+            .expect("GStreamer loads the H.264 fixture");
+        player.play();
+        assert!(player.is_playing(), "the clip plays");
+        player.post_test_eos();
+        assert_eq!(player.take_playback_error(), None, "an end is not an error");
+        assert!(!player.is_playing(), "the finished clip stops");
+    }
+
+    /// Regression: an end read while paused (scrubbed to the end) was kept,
+    /// so Play after scrubbing back stopped the clip at once.
+    #[core::prelude::v1::test]
+    fn an_end_read_while_paused_does_not_stop_the_next_play() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clip.mp4");
+        let mut player = GStreamerPlayer::new();
+        player
+            .load(&path)
+            .expect("GStreamer loads the H.264 fixture");
+        player.post_test_eos();
+        assert_eq!(player.take_playback_error(), None, "an end is not an error");
+        player.seek(0.5);
+        player.play();
+        assert!(
+            player.is_playing(),
+            "a stale end does not stop the new play"
+        );
     }
 
     /// Regression: `set_rate` always did a flushing seek to `position()`, so
