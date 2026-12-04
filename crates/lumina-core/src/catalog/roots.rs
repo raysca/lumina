@@ -121,15 +121,38 @@ impl Catalog {
 
         let mut conn = self.conn.lock();
         let tx = conn.transaction()?;
-        let existing: Option<i64> = tx
+        let existing: Option<(i64, String)> = tx
             .query_row(
-                "SELECT id FROM library_roots ORDER BY id LIMIT 1;",
+                "SELECT id, stored_root FROM library_roots ORDER BY id LIMIT 1;",
                 [],
-                |row| row.get(0),
+                |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()?;
         let id = match existing {
-            Some(id) => {
+            Some((id, _)) => {
+                // Opened before under another spelling of the same folder (a
+                // symlink, then its target from Recent Libraries): the rows
+                // must follow, or the scan's paths collide with them. Judged
+                // by a row, not stored_root, which older versions updated
+                // without the rows.
+                let sample: Option<(String, String)> = tx
+                    .query_row(
+                        "SELECT file_path, rel_path FROM media_items \
+                         WHERE root_id = ?1 AND rel_path IS NOT NULL LIMIT 1;",
+                        params![id],
+                        |row| Ok((row.get(0)?, row.get(1)?)),
+                    )
+                    .optional()?;
+                let respelled = sample.is_some_and(|(file, rel)| file != format!("{prefix}/{rel}"));
+                if respelled {
+                    // A row already at a new-spelling path makes the update
+                    // fail (paths are unique). SQLite undoes just that
+                    // statement; the library still opens, and its scan
+                    // reports the save failure as it did before.
+                    if let Err(err) = Self::rewrite_paths_in(&tx, id, &stored) {
+                        log::error!("could not move the library's rows to {prefix}: {err:#}");
+                    }
+                }
                 tx.execute(
                     "UPDATE library_roots SET volume_id = ?1, mount_point = ?2, \
                      rel_from_volume = ?3, stored_root = ?4, updated_epoch_ms = ?5 \
@@ -230,9 +253,6 @@ impl Catalog {
             return Ok(false);
         }
         let prefix = path_string(&stored_new);
-        // `parent_dir` is display/search text, not a path column: it must keep
-        // the readable spelling, never the `%XX` escapes.
-        let display_prefix = stored_new.to_string_lossy().into_owned();
         let mut conn = self.conn.lock();
         let tx = conn.transaction()?;
         tx.execute(
@@ -247,14 +267,7 @@ impl Catalog {
                 stored.id
             ],
         )?;
-        tx.execute(
-            "UPDATE media_items SET \
-                 file_path = ?1 || '/' || rel_path, \
-                 parent_dir = CASE WHEN rel_parent = '' THEN ?2 ELSE ?2 || '/' || rel_parent END \
-             WHERE root_id = ?3 AND rel_path IS NOT NULL;",
-            params![prefix, display_prefix, stored.id],
-        )
-        .context("rewriting media paths after a root remap")?;
+        Self::rewrite_paths_in(&tx, stored.id, &stored_new)?;
         Self::set_root_volume_in(&tx, stored.id, &identity.id)?;
         tx.commit()?;
         drop(conn);
@@ -265,6 +278,23 @@ impl Catalog {
             volume_id: identity.id,
         });
         Ok(true)
+    }
+
+    /// Points every rooted row of `root_id` at `root`: absolute paths are
+    /// rebuilt from the relative ones, inside the caller's transaction.
+    fn rewrite_paths_in(tx: &rusqlite::Transaction<'_>, root_id: i64, root: &Path) -> Result<()> {
+        // `parent_dir` is display/search text, not a path column: it must keep
+        // the readable spelling, never the `%XX` escapes.
+        let display_prefix = root.to_string_lossy().into_owned();
+        tx.execute(
+            "UPDATE media_items SET \
+                 file_path = ?1 || '/' || rel_path, \
+                 parent_dir = CASE WHEN rel_parent = '' THEN ?2 ELSE ?2 || '/' || rel_parent END \
+             WHERE root_id = ?3 AND rel_path IS NOT NULL;",
+            params![path_string(root), display_prefix, root_id],
+        )
+        .context("rewriting media paths for the library root")?;
+        Ok(())
     }
 
     /// Gives rows written before roots existed their root and relative path.
@@ -402,6 +432,82 @@ mod tests {
         assert_eq!(rel_path, "trip/a.mp4");
         assert_eq!(rel_parent, "trip");
         drop(conn);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn reopening_through_another_spelling_of_the_root_keeps_rows_and_rescans() {
+        let base = temp_dir("respell");
+        let real = base.join("real");
+        std::fs::create_dir_all(real.join("trip")).unwrap();
+        std::fs::write(real.join("trip").join("a.mp4"), b"video").unwrap();
+        let link = base.join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let catalog = Catalog::open(base.join("catalog.db")).unwrap();
+
+        // First opened through the symlink, then (from Recents) by its real
+        // path: the scanner now walks the real spelling.
+        catalog.ensure_library_root(&link).unwrap();
+        let mut item = video_item(&link.join("trip/a.mp4").to_string_lossy());
+        item.file_size = 5;
+        catalog.insert_or_update_batch(&[item]).unwrap();
+        catalog.ensure_library_root(&real).unwrap();
+
+        let mut rescanned = video_item(&real.join("trip/a.mp4").to_string_lossy());
+        rescanned.file_size = 5;
+        catalog
+            .insert_or_update_batch(&[rescanned])
+            .expect("a rescan under the new spelling saves");
+        let paths: Vec<String> = {
+            let conn = catalog.conn.lock();
+            let mut stmt = conn.prepare("SELECT file_path FROM media_items;").unwrap();
+            let rows = stmt.query_map([], |row| row.get(0)).unwrap();
+            rows.collect::<rusqlite::Result<_>>().unwrap()
+        };
+        assert_eq!(
+            paths,
+            [path_string(&real.join("trip/a.mp4"))],
+            "one row, under the spelling the scanner walks"
+        );
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_catalog_left_half_respelled_by_an_older_version_heals() {
+        let base = temp_dir("half_respelled");
+        let real = base.join("real");
+        std::fs::create_dir_all(real.join("trip")).unwrap();
+        let link = base.join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let catalog = Catalog::open(base.join("catalog.db")).unwrap();
+        catalog.ensure_library_root(&link).unwrap();
+        let mut item = video_item(&link.join("trip/a.mp4").to_string_lossy());
+        item.file_size = 5;
+        catalog.insert_or_update_batch(&[item]).unwrap();
+        // What the old code left: stored_root already the real path, rows
+        // still under the link.
+        catalog
+            .conn
+            .lock()
+            .execute(
+                "UPDATE library_roots SET stored_root = ?1;",
+                params![path_string(&real)],
+            )
+            .unwrap();
+
+        catalog.ensure_library_root(&real).unwrap();
+        let path: String = catalog
+            .conn
+            .lock()
+            .query_row("SELECT file_path FROM media_items;", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(
+            path,
+            path_string(&real.join("trip/a.mp4")),
+            "rows follow the root even when stored_root already moved"
+        );
         let _ = std::fs::remove_dir_all(&base);
     }
 
