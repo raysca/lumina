@@ -123,6 +123,17 @@ impl Catalog {
     pub(crate) fn init_schema(&self) -> Result<()> {
         let conn = self.conn.lock();
 
+        // A catalog a newer Lumina stamped (the user went back a version)
+        // may hold columns and data rules this one does not know; writing
+        // to it could lose them, so it is refused before any DDL runs.
+        let stamped: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        if stamped > SCHEMA_VERSION {
+            anyhow::bail!(
+                "This library was last opened by a newer version of Lumina. \
+                 Update Lumina to open it; nothing in it was changed."
+            );
+        }
+
         register_functions(&conn)?;
         conn.execute_batch(SHARED_PRAGMAS)?;
 
@@ -897,6 +908,55 @@ impl Catalog {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_catalog_from_a_newer_lumina_is_refused_unchanged() {
+        let dir = std::env::temp_dir().join(format!(
+            "lumina_newer_schema_{}_{}",
+            std::process::id(),
+            crate::now_ms()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("catalog.db");
+        drop(Catalog::open(&path).unwrap());
+        let newer = SCHEMA_VERSION + 1;
+        Connection::open(&path)
+            .unwrap()
+            .pragma_update(None, "user_version", newer)
+            .unwrap();
+
+        let err = Catalog::open(&path)
+            .err()
+            .expect("an older Lumina must not open (and migrate) a newer catalog");
+        assert!(
+            format!("{err:#}").contains("newer version of Lumina"),
+            "{err:#}"
+        );
+        let stamped: i64 = Connection::open(&path)
+            .unwrap()
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(
+            stamped, newer,
+            "the catalog is left as the newer version wrote it"
+        );
+
+        // The backup taken before each open keeps the older catalog.
+        let backup = dir.join("catalog.db.bak");
+        std::fs::write(&backup, b"older catalog").unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&backup)
+            .and_then(|f| f.set_modified(std::time::SystemTime::UNIX_EPOCH))
+            .unwrap();
+        assert_eq!(Catalog::back_up_file(&path).unwrap(), None);
+        assert_eq!(
+            std::fs::read(&backup).unwrap(),
+            b"older catalog",
+            "a newer catalog never replaces the backup an older Lumina can read"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn add_column_if_missing_adds_once() {

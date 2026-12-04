@@ -373,12 +373,19 @@ impl Catalog {
             }
         }
 
+        let conn = Connection::open(db_path)?;
+        // A catalog a newer Lumina stamped is refused by `open`; copying it
+        // over the backup would lose the one an older version can still read.
+        let stamped: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        if stamped > SCHEMA_VERSION {
+            return Ok(None);
+        }
+
         // VACUUM INTO refuses an existing file; a leftover is from a crash.
         let temp_path = PathBuf::from(format!("{}.bak.tmp", db_path.display()));
         if temp_path.exists() {
             fs::remove_file(&temp_path)?;
         }
-        let conn = Connection::open(db_path)?;
         conn.execute(
             "VACUUM INTO ?1;",
             params![temp_path.to_string_lossy().to_string()],
