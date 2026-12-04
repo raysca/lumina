@@ -1,8 +1,6 @@
 //! The displayed pixel size of a photo, as the catalog stores it: the size
 //! after EXIF orientation, so a portrait phone photo is taller than wide.
 
-use std::fs::File;
-use std::io::BufReader;
 use std::path::Path;
 
 /// `size` as displayed under EXIF `orientation`: 5-8 turn the stored image a
@@ -77,14 +75,7 @@ pub(crate) fn displayed_size(
 
 /// Reads `path`'s EXIF size and orientation; the defaults when it has none.
 pub(crate) fn read_exif_size(path: &Path) -> ExifSize {
-    File::open(path)
-        .ok()
-        .and_then(|file| {
-            exif::Reader::new()
-                .read_from_container(&mut BufReader::new(file))
-                .ok()
-        })
-        .map_or_else(ExifSize::default, |exif| ExifSize::read(&exif))
+    crate::scanner::read_exif(path).map_or_else(ExifSize::default, |exif| ExifSize::read(&exif))
 }
 
 /// Reads `path` and returns its displayed size, `None` when the file cannot

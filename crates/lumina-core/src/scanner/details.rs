@@ -1,7 +1,5 @@
 //! EXIF detail rows for Get Info, kept out of the scan loop.
 
-use std::fs::File;
-use std::io::BufReader;
 use std::path::Path;
 use std::time::UNIX_EPOCH;
 
@@ -31,10 +29,7 @@ pub fn read_media_details(path: &Path) -> MediaDetails {
             .map(|d| d.as_millis() as i64),
         ..Default::default()
     };
-    let Ok(file) = File::open(path) else {
-        return details;
-    };
-    let Ok(exif_data) = exif::Reader::new().read_from_container(&mut BufReader::new(file)) else {
+    let Some(exif_data) = super::read_exif(path) else {
         return details;
     };
     let text = |tag: exif::Tag| {

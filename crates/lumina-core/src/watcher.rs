@@ -367,11 +367,11 @@ pub(crate) fn handle_batch(
     }
 }
 
-/// Returns true when any component of the path is a dot-file/dot-directory.
-/// The scanner skips hidden entries, so the watcher must not resurrect them.
+/// Returns true when any component of the path is hidden or another app's
+/// package. The scanner skips those, so the watcher must not resurrect them.
 fn has_hidden_component(path: &Path) -> bool {
     path.components()
-        .any(|component| component.as_os_str().to_string_lossy().starts_with('.'))
+        .any(|component| crate::scanner::is_skipped_name(component.as_os_str()))
 }
 
 #[cfg(test)]
@@ -485,6 +485,26 @@ mod tests {
         assert_eq!(item.path, new, "the row follows its file");
         assert_eq!(f.catalog.total_count().unwrap(), 1);
         assert!(f.catalog.get_missing_ids().unwrap().is_empty());
+    }
+
+    #[test]
+    fn files_inside_another_apps_package_are_left_alone() {
+        let f = Fixture::new("watch_package");
+        f.add("a.jpg");
+        let inside = f.root.join("Photos Library.photoslibrary/originals/b.jpg");
+        std::fs::create_dir_all(inside.parent().unwrap()).unwrap();
+        write_jpeg(&inside);
+        f.batch(vec![inside]);
+        assert_eq!(
+            f.catalog.total_count().unwrap(),
+            1,
+            "a file inside the Photos library package must not be catalogued"
+        );
+        assert_eq!(
+            crate::scanner::walk_media(&f.root).collect::<Vec<_>>(),
+            vec![f.root.join("a.jpg")],
+            "and a scan must not walk into the package"
+        );
     }
 
     #[test]

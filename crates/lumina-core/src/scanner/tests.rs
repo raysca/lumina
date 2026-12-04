@@ -2,6 +2,7 @@
 //! time the file was catalogued.
 
 use super::*;
+use std::fs::File;
 use std::time::{Duration, SystemTime};
 
 /// 2019-07-14 09:30:00, as EXIF writes it and as the catalog stores it.

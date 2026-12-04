@@ -189,14 +189,26 @@ impl LuminaEngine {
         }
         let redated = self
             .catalog
-            .backfill_capture_dates(crate::scanner::capture_time, cancel_flag)
+            // Guarded: a parser panic would end the scan thread before the
+            // backfill is marked done, and every later scan would hit the
+            // same file again.
+            .backfill_capture_dates(
+                |path| {
+                    crate::decoder::catch_panic(path, || crate::scanner::capture_time(path))
+                        .flatten()
+                },
+                cancel_flag,
+            )
             .unwrap_or_else(|e| {
                 log::warn!("capture date backfill failed: {e:#}");
                 0
             });
         let resized = self
             .catalog
-            .backfill_oriented_dims(measure_photo, cancel_flag)
+            .backfill_oriented_dims(
+                |path| crate::decoder::catch_panic(path, || measure_photo(path)).flatten(),
+                cancel_flag,
+            )
             .unwrap_or_else(|e| {
                 log::warn!("photo size backfill failed: {e:#}");
                 0
