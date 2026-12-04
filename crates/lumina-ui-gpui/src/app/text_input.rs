@@ -180,6 +180,43 @@ impl FieldInput {
     }
 }
 
+/// The caret and selection colours for the current palette. Unset colours
+/// fall back to GPUI Kit's light palette (a black caret).
+fn editor_style() -> InputEditorStyle {
+    let mut selection: Hsla = crate::theme::accent().into();
+    selection.a = 0.4;
+    InputEditorStyle {
+        caret: crate::theme::t1().into(),
+        selection,
+        ..Default::default()
+    }
+}
+
+impl LuminaApp {
+    /// Switches the palette to the system's `appearance` and, when it
+    /// changed, redraws every window. Colours are read while elements are
+    /// built, except the open field's caret and selection, which the input
+    /// keeps: those are set again here.
+    pub(crate) fn apply_system_appearance(
+        &mut self,
+        appearance: crate::theme::Appearance,
+        cx: &mut Context<Self>,
+    ) {
+        if !crate::theme::set_appearance(appearance) {
+            return;
+        }
+        if let Some(field) = self.field_input.as_ref() {
+            field
+                .line
+                .update(cx, |state, _| state.set_editor_style(editor_style()));
+            if let Some(lines) = field.lines.as_ref() {
+                lines.update(cx, |state, _| state.set_editor_style(editor_style()));
+            }
+        }
+        cx.refresh_windows();
+    }
+}
+
 /// Loads `text` into an input for `target`. The text goes in before
 /// any validator, so a stored value the validator would refuse (a legacy
 /// over-long tag) still loads and can be fixed.
@@ -191,14 +228,7 @@ fn load_field<M: InputModeKind>(
     window: &mut Window,
     cx: &mut Context<InputBaseState<M>>,
 ) {
-    // Unset colors fall back to GPUI Kit's light palette (a black caret).
-    let mut selection: Hsla = crate::theme::accent().into();
-    selection.a = 0.4;
-    state.set_editor_style(InputEditorStyle {
-        caret: crate::theme::t1().into(),
-        selection,
-        ..Default::default()
-    });
+    state.set_editor_style(editor_style());
     let (placeholder, label) = target.placeholder_and_label(draft);
     state.set_placeholder(placeholder, window, cx);
     state.set_accessibility(

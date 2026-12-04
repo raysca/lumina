@@ -355,7 +355,7 @@ impl ViewerViewport {
                             .debug_selector(|| "viewer-stage-failed".to_string())
                             .size_full()
                             .rounded(theme::RADIUS_LG)
-                            .bg(theme::bg_media())
+                            .bg(theme::bg_canvas())
                             .flex()
                             .flex_col()
                             .justify_center()
@@ -386,7 +386,7 @@ impl ViewerViewport {
                             .debug_selector(|| "viewer-stage-placeholder".to_string())
                             .size_full()
                             .rounded(theme::RADIUS_LG)
-                            .bg(theme::bg_media())
+                            .bg(theme::bg_canvas())
                             .into_any_element()
                     })
                     .child({

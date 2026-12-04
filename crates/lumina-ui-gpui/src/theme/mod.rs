@@ -94,28 +94,38 @@ thread_local! {
     static TEST_INCREASED_CONTRAST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-#[cfg(all(not(test), target_os = "macos"))]
-fn system_appearance() -> Appearance {
-    extern "C" {
-        fn lumina_system_is_dark() -> std::os::raw::c_int;
-    }
-    // SAFETY: takes no arguments and only reads NSApp effectiveAppearance.
-    if unsafe { lumina_system_is_dark() != 0 } {
-        Appearance::Dark
-    } else {
-        Appearance::Light
+impl From<gpui::WindowAppearance> for Appearance {
+    fn from(appearance: gpui::WindowAppearance) -> Self {
+        match appearance {
+            gpui::WindowAppearance::Light | gpui::WindowAppearance::VibrantLight => Self::Light,
+            gpui::WindowAppearance::Dark | gpui::WindowAppearance::VibrantDark => Self::Dark,
+        }
     }
 }
 
-#[cfg(all(not(test), not(target_os = "macos")))]
-fn system_appearance() -> Appearance {
-    if let Ok(theme) = std::env::var("GTK_THEME") {
-        let lower = theme.to_ascii_lowercase();
-        if !lower.contains("dark") && !lower.is_empty() {
-            return Appearance::Light;
-        }
+/// The system appearance the palette follows: set from the main window
+/// as it opens (`main.rs`) and on every change
+/// (`LuminaApp::apply_system_appearance`).
+/// On Linux GPUI learns the colour scheme from the desktop portal shortly
+/// after the window opens, and reports Light when there is no portal.
+#[cfg(not(test))]
+static LIGHT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Switches the palette to `appearance`. Returns whether it changed: every
+/// token is read while elements are built, so the caller redraws the
+/// windows then. GPUI reports the OS setting on macOS and, through the
+/// desktop portal, on Linux, and tells the main window when it changes.
+pub fn set_appearance(appearance: Appearance) -> bool {
+    #[cfg(test)]
+    {
+        TEST_APPEARANCE.with(|a| a.replace(appearance)) != appearance
     }
-    Appearance::Dark
+    #[cfg(not(test))]
+    {
+        use std::sync::atomic::Ordering;
+        LIGHT.swap(appearance == Appearance::Light, Ordering::Relaxed)
+            != (appearance == Appearance::Light)
+    }
 }
 
 #[cfg(all(not(test), target_os = "macos"))]
@@ -132,7 +142,7 @@ fn system_increased_contrast() -> bool {
     false
 }
 
-/// Active appearance, read from the OS once at startup.
+/// Active appearance: the system's, kept current by [`set_appearance`].
 pub fn appearance() -> Appearance {
     #[cfg(test)]
     {
@@ -140,8 +150,11 @@ pub fn appearance() -> Appearance {
     }
     #[cfg(not(test))]
     {
-        static APPEARANCE: std::sync::OnceLock<Appearance> = std::sync::OnceLock::new();
-        *APPEARANCE.get_or_init(system_appearance)
+        if LIGHT.load(std::sync::atomic::Ordering::Relaxed) {
+            Appearance::Light
+        } else {
+            Appearance::Dark
+        }
     }
 }
 
@@ -227,14 +240,27 @@ tokens_alpha! {
 tokens! {
     /// Letterbox behind media (stays dark in all appearances).
     bg_media = (0x000000, 0x000000, 0x000000, 0x000000);
-    /// Viewer and player stage (stays dark in all appearances).
-    bg_stage = (0x09090A, 0x040405, 0x09090A, 0x040405);
+    /// Viewer, Compare and Map stage: near-black in Dark, the canvas
+    /// colour in Light, so the chrome drawn on it follows the theme.
+    bg_stage = (0x09090A, 0x040405, 0xF5F5F4, 0xFFFFFF);
+    /// Where a photo is drawn while it loads or after it fails, and behind
+    /// photos letterboxed for comparison: black in Dark, a neutral fill on
+    /// the Light stage. Video and full-screen media keep `bg_media`.
+    bg_canvas = (0x000000, 0x000000, 0xE1E1E0, 0xE6E6E4);
     /// Menus, popovers, tooltips and HUDs.
     bg_float = (0x1A1A1C, 0x18181A, 0xFFFFFF, 0xFFFFFF);
     /// Text and icons on an `accent` fill.
     on_accent = (0x1A1206, 0x1A1206, 0xFFFFFF, 0xFFFFFF);
     /// Text and icons over media and `media_scrim`.
     on_media = (0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF);
+    /// `accent` over media and its scrims (grid badges, PiP badge): the
+    /// Dark values in both appearances, since the surface is always dark.
+    accent_on_media = (0xE9A23B, 0xF0AE4A, 0xE9A23B, 0xF0AE4A);
+    /// `danger` over media and its scrims.
+    danger_on_media = (0xE8584F, 0xFF6B61, 0xE8584F, 0xFF6B61);
+    /// The volume slider's empty track on the transport bar. Decorative:
+    /// the filled part (`t1`) shows the level.
+    volume_track = (0x2F2F30, 0x48484A, 0xC6C6C4, 0x9A9A98);
     /// Hovered `accent` fill (the design has no hover state).
     accent_hover = (0xF2B65E, 0xF7C274, 0x613600, 0x4D2A00);
     /// Shortcut hints on an `accent` fill (a hovered menu row).
@@ -316,7 +342,6 @@ tokens_alpha! {
     /// Chapter ticks over the scrub strip.
     strip_tick = 0xFFFFFFD9;
     /// The video volume slider's track (white 15%).
-    volume_track = 0xFFFFFF26;
     /// Secondary text over media: an album header's breadcrumb (white 60%).
     on_media_muted = 0xFFFFFF99;
     /// Meta lines over media: an album header's counts (white 70%).
@@ -528,6 +553,25 @@ mod tests {
     }
 
     #[core::prelude::v1::test]
+    fn the_palette_follows_a_system_appearance_change() {
+        with_palette(Appearance::Dark, false, || {
+            let dark_text = t1();
+            assert!(
+                set_appearance(gpui::WindowAppearance::VibrantLight.into()),
+                "switching to Light is a change the windows must redraw for"
+            );
+            assert_eq!(appearance(), Appearance::Light);
+            assert_ne!(t1(), dark_text, "text tokens take the Light values");
+            assert!(
+                !set_appearance(gpui::WindowAppearance::Light.into()),
+                "the same appearance again needs no redraw"
+            );
+            assert!(set_appearance(gpui::WindowAppearance::Dark.into()));
+            assert_eq!(t1(), dark_text, "and back to Dark");
+        });
+    }
+
+    #[core::prelude::v1::test]
     fn focus_ring_is_neutral_and_visible() {
         for (app, hc) in [
             (Appearance::Dark, false),
@@ -547,9 +591,7 @@ mod tests {
                         "the focus border needs 3:1 against the field (WCAG 1.4.11) ({app:?}, hc={hc})"
                     );
                 }
-                if app == Appearance::Dark {
-                    assert!(contrast(f, bg_stage()) >= 3.0);
-                }
+                assert!(contrast(f, bg_stage()) >= 3.0);
             });
         }
     }
@@ -576,12 +618,33 @@ mod tests {
                         "unset stars 3:1 ({app:?}, hc={hc})"
                     );
                 }
-                if app == Appearance::Dark {
-                    assert!(contrast(t1(), bg_stage()) >= 4.5);
-                    assert!(contrast(t2(), bg_stage()) >= 4.5);
-                    assert!(contrast(accent(), bg_stage()) >= 4.5);
+                // Viewer, Compare and Map draw their chrome on the stage
+                // and the photo's own placeholder or failure card on the
+                // canvas, in both appearances.
+                for bg in [bg_stage(), bg_canvas()] {
+                    assert!(
+                        contrast(t1(), bg) >= 4.5 && contrast(t2(), bg) >= 4.5,
+                        "text on the stage and canvas AA ({app:?}, hc={hc})"
+                    );
                 }
-                assert!(contrast(on_media(), bg_stage()) >= 4.5);
+                assert!(
+                    contrast(accent(), bg_stage()) >= 4.5,
+                    "accent on the stage AA ({app:?}, hc={hc})"
+                );
+                assert!(
+                    contrast(on_media(), bg_media()) >= 4.5,
+                    "text over media AA ({app:?}, hc={hc})"
+                );
+                for mark in [accent_on_media(), danger_on_media()] {
+                    assert!(
+                        contrast(mark, bg_media()) >= 4.5,
+                        "badges over media AA ({app:?}, hc={hc})"
+                    );
+                }
+                assert!(
+                    contrast(volume_track(), bg_stage()) >= 1.3,
+                    "the empty volume track must show on the transport ({app:?}, hc={hc})"
+                );
                 for bg in [bg_0(), bg_1(), bg_2(), bg_float()] {
                     assert!(
                         contrast(danger(), bg) >= 4.5,

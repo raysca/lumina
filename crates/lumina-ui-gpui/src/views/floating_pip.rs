@@ -162,7 +162,7 @@ impl Render for FloatingPipPlayerView {
                     .justify_center()
                     .items_center()
                     .text_size(theme::TEXT_BODY)
-                    .text_color(theme::t2())
+                    .text_color(theme::on_media().opacity(0.7))
                     .child(t("pip.main_window_closed"))
                     .into_any_element();
             }
@@ -362,7 +362,7 @@ impl Render for FloatingPipPlayerView {
                             .justify_center()
                             .items_center()
                             .text_size(theme::TEXT_SMALL)
-                            .text_color(theme::t2())
+                            .text_color(theme::on_media().opacity(0.7))
                             .child(t(if has_player {
                                 "pip.loading"
                             } else {
@@ -410,13 +410,17 @@ impl Render for FloatingPipPlayerView {
                             .flex_row()
                             .items_center()
                             .gap(px(4.0))
-                            .child(render_icon(Icon::Pip, theme::ICON_XS, theme::accent()))
+                            .child(render_icon(
+                                Icon::Pip,
+                                theme::ICON_XS,
+                                theme::accent_on_media(),
+                            ))
                             .child(
                                 div()
                                     .text_size(theme::TEXT_MICRO)
                                     .font_family(theme::FONT_SANS)
                                     .font_features(theme::tabular_figures())
-                                    .text_color(theme::accent())
+                                    .text_color(theme::accent_on_media())
                                     .child(t("pip.badge")),
                             ),
                     )

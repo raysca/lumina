@@ -46,6 +46,11 @@ stream's nominal frame rate, so variable-frame-rate clips can step approximately
 rather than to the adjacent presentation timestamp. See the [supported formats
 in the README](../README.md#supported-formats) for the platform comparison.
 
+Light or dark follows the desktop's colour scheme as reported by the XDG
+desktop portal, live. Without a portal (some bare X11 window managers) Lumina
+opens in Light; a dark desktop may show the first frame in Light while the
+portal answers.
+
 ## Internal Debian package
 
 Build the package with `./scripts/package_linux.sh`. It writes the `.deb` and

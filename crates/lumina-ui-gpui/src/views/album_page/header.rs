@@ -32,11 +32,12 @@ fn ghost_button(selector: &'static str, label: SharedString) -> Stateful<Div> {
         .gap(px(7.0))
         .rounded(theme::RADIUS_LG)
         .border_1()
-        .border_color(theme::line())
+        // Over the cover under `header_fade`, dark in both appearances.
+        .border_color(theme::on_media().opacity(0.3))
         .hover(|s| s.bg(theme::media_scrim()))
         .cursor_pointer()
         .text_size(theme::TEXT_SMALL)
-        .text_color(theme::t1())
+        .text_color(theme::on_media())
 }
 
 /// A 32×32 icon-only [`ghost_button`]: `label` is its accessible name and
@@ -58,7 +59,7 @@ fn ghost_icon_button(
         .relative()
         .when(on, |button| button.bg(theme::media_scrim()))
         .tooltip(theme::tooltip_label(tooltip))
-        .child(render_icon(icon, theme::ICON_SM, theme::t1()))
+        .child(render_icon(icon, theme::ICON_SM, theme::on_media()))
 }
 
 /// The page header's Downloads, Add filter, Sort and Info, as ghost

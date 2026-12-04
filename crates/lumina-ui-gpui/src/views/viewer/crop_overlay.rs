@@ -53,7 +53,7 @@ pub fn render(this: &LuminaApp, cx: &mut Context<LuminaApp>) -> Option<AnyElemen
             ))
             .absolute()
             .size(px(HANDLE))
-            .bg(theme::t1())
+            .bg(theme::on_media())
             .rounded(theme::RADIUS_XS)
             .cursor(CursorStyle::Crosshair)
             .on_mouse_down(
@@ -96,7 +96,7 @@ pub fn render(this: &LuminaApp, cx: &mut Context<LuminaApp>) -> Option<AnyElemen
                 .w(relative(r.w))
                 .h(relative(r.h))
                 .border_1()
-                .border_color(theme::t1()),
+                .border_color(theme::on_media()),
         )
         .children(handles);
 

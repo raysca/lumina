@@ -144,7 +144,7 @@ fn render_navigator(this: &LuminaApp, cx: &mut Context<LuminaApp>) -> Option<Any
                 .font_family(theme::FONT_SANS)
                 .font_features(theme::tabular_figures())
                 .text_size(theme::TEXT_CAPTION)
-                .text_color(theme::t1())
+                .text_color(theme::on_media())
                 .child(this.viewer_state.zoom_label()),
         );
     Some(

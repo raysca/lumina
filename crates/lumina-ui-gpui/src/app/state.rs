@@ -743,6 +743,12 @@ impl LuminaApp {
     pub fn new_in_window(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let app = Self::new(cx);
         window.focus(&app.focus_handle, cx);
+        // The palette follows the system appearance as it changes (Auto
+        // switches at dusk); main.rs set the one it opened with.
+        cx.observe_window_appearance(window, |this, window, cx| {
+            this.apply_system_appearance(window.appearance().into(), cx);
+        })
+        .detach();
         // GPUI's macOS default leaves the process running when the last window
         // closes. The main window is the app: its close button goes through
         // the same quit path as ⌘Q (download confirmation, config save,

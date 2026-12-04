@@ -403,7 +403,8 @@ states; no feature blocks the UI thread.
 
 ## 9. Everyday interaction and UX polish
 
-**Current:** dark theme with a single amber accent, status-bar feedback, error
+**Current:** dark and light themes that follow the system appearance live, a
+single amber accent, status-bar feedback, error
 banner, a full-window Settings page (General, Library, Downloads, Storage,
 About), native menus, command palette, tooltips, shortcut
 sheet, persisted window/layout/sort, Back/Forward history, and a restored

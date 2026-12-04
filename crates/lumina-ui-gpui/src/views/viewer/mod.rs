@@ -246,6 +246,9 @@ impl MediaViewer {
                     .child(
                         div()
                             .id("viewer-hud-top")
+                            // Over the black immersive backdrop: the bar
+                            // takes the stage colour, as the transport does.
+                            .bg(theme::bg_stage())
                             .absolute()
                             .top_0()
                             .left_0()
@@ -260,7 +263,7 @@ impl MediaViewer {
                             .bottom_0()
                             .left_0()
                             .right(transport_right)
-                            .bg(theme::bg_media())
+                            .bg(theme::bg_stage())
                             .child(transport),
                     )
             });

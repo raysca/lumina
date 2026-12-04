@@ -4,6 +4,10 @@ The complete feature reference. For the overview, see the [README](../README.md)
 
 ## Features
 
+- **Light and dark** — Lumina follows the system appearance, including a
+  change while it runs (macOS Auto switching at dusk, or the desktop's colour
+  scheme on Linux). Photos and videos keep a black letterbox in full-screen,
+  Picture-in-Picture and slideshows.
 - **SQLite catalog with FTS5** — filename, folder, camera/lens, location, tags,
   and captions are all searchable; timeline buckets (year/month/day) are
   pre-aggregated for instant scrubbing. Keywords can be paths

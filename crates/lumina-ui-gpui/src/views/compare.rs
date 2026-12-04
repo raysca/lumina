@@ -213,7 +213,7 @@ fn pane(
         .flex_col()
         .rounded(theme::RADIUS_LG)
         .overflow_hidden()
-        .bg(theme::bg_media())
+        .bg(theme::bg_canvas())
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, e: &MouseDownEvent, _w, cx| {

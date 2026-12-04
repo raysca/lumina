@@ -118,7 +118,7 @@ pub(super) fn card(
                 .flex_1()
                 .flex_basis(px(PHOTO_MIN_HEIGHT))
                 .min_h(px(PHOTO_MIN_HEIGHT))
-                .bg(theme::bg_media())
+                .bg(theme::bg_canvas())
                 .flex()
                 .items_center()
                 .justify_center()

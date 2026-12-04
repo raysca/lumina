@@ -97,7 +97,12 @@ fn main() {
                     inactive_frame_interval: None,
                     ..Default::default()
                 },
-                |window, cx| cx.new(|cx| LuminaApp::new_in_window(window, cx)),
+                |window, cx| {
+                    // The palette starts on the system appearance; the
+                    // app follows it from here (`apply_system_appearance`).
+                    theme::set_appearance(window.appearance().into());
+                    cx.new(|cx| LuminaApp::new_in_window(window, cx))
+                },
             ) {
                 Ok(_) => log::info!("main window opened"),
                 Err(e) => log::error!("failed to open main window: {e:?}"),
