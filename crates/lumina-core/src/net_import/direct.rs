@@ -81,6 +81,10 @@ pub fn inspect_direct_url(url: &str, cancel: &AtomicBool) -> Result<NetworkMedia
     let output = run_captured(
         Command::new("curl")
             .args([
+                // -q first: ignore ~/.curlrc; -g: [] and {} in a URL are
+                // literal, not a glob.
+                "-q",
+                "-g",
                 "-sS",
                 "-I",
                 "-L",
@@ -162,6 +166,10 @@ pub fn download_direct_url(
     let mut command = Command::new("curl");
     command
         .args([
+            // -q first: ignore ~/.curlrc; -g: [] and {} in a URL are
+            // literal, not a glob.
+            "-q",
+            "-g",
             "-sS",
             "-f",
             "-L",

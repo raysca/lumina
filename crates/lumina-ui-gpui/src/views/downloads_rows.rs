@@ -49,7 +49,7 @@ pub(crate) fn title_of(entry: &DownloadEntry) -> SharedString {
         .row
         .title
         .clone()
-        .unwrap_or_else(|| entry.row.url.clone())
+        .unwrap_or_else(|| lumina_core::net_import::without_userinfo(&entry.row.url))
         .into()
 }
 

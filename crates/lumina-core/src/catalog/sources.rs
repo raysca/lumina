@@ -18,8 +18,10 @@ pub struct PriorDownload {
 
 impl Catalog {
     /// The item Lumina downloaded from `source_url`, if it is still in the
-    /// library. Sources that only came from a sidecar never match.
+    /// library. Sources that only came from a sidecar never match. Sources
+    /// are stored without credentials, so the link is compared without them.
     pub fn find_prior_download(&self, source_url: &str) -> Result<Option<PriorDownload>> {
+        let source_url = crate::net_import::without_userinfo(source_url);
         let conn = self.conn.lock();
         let mut stmt = conn.prepare_cached(
             "SELECT m.id, m.file_path, s.imported_epoch_ms
@@ -28,7 +30,7 @@ impl Catalog {
              ORDER BY s.imported_epoch_ms DESC LIMIT 1;",
         )?;
         let prior = stmt
-            .query_row(params![source_url], |row| {
+            .query_row(params![&source_url], |row| {
                 Ok(PriorDownload {
                     media_id: MediaId(row.get::<_, i64>(0)? as u64),
                     path: super::paths::decode(&row.get::<_, String>(1)?),
@@ -156,6 +158,21 @@ mod tests {
         assert_eq!(prior.media_id, inserted.id);
         assert_eq!(prior.path, PathBuf::from("/lib/Imports/2026/a.mp4"));
         assert!(prior.imported_epoch_ms > 0, "the download date is kept");
+    }
+
+    #[test]
+    fn a_link_with_credentials_still_finds_its_earlier_download() {
+        let catalog = Catalog::open_in_memory().unwrap();
+        let link = "https://me:secret@example.com/v.mp4";
+        // As the import stores it: without the credentials.
+        let stored = crate::net_import::without_userinfo(link);
+        catalog
+            .insert_with_source(&item("/lib/Imports/2026/v.mp4"), &stored, None)
+            .unwrap();
+        assert!(
+            catalog.find_prior_download(link).unwrap().is_some(),
+            "pasting the same credentialed link again finds the earlier import"
+        );
     }
 
     #[test]

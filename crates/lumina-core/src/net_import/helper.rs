@@ -115,6 +115,16 @@ pub fn find_ffmpeg() -> Option<PathBuf> {
     find_tool("ffmpeg")
 }
 
+/// The message for a failure with no better explanation, most often a
+/// website that changed how it serves video: a newer downloader fixes it.
+#[cfg(not(target_os = "linux"))]
+const COULD_NOT_DOWNLOAD: &str = "Lumina couldn't download this video. \
+    If the website changed recently, updating Lumina may fix it.";
+/// On Linux the downloader comes from the system packages.
+#[cfg(target_os = "linux")]
+const COULD_NOT_DOWNLOAD: &str = "Lumina couldn't download this video. \
+    If the website changed recently, updating Lumina or your system's packages may fix it.";
+
 /// A plain sentence for a failed yt-dlp run. The raw stderr goes to the log;
 /// the user never sees tool or extractor names.
 fn yt_dlp_error(stderr: &[u8]) -> String {
@@ -151,7 +161,7 @@ fn yt_dlp_error(stderr: &[u8]) -> String {
     {
         "The website didn't respond. Check your connection and try again."
     } else {
-        "Lumina couldn't download this video."
+        COULD_NOT_DOWNLOAD
     };
     friendly.to_string()
 }
@@ -361,6 +371,11 @@ mod tests {
         );
         let unknown = b"ERROR: [generic] Unsupported URL: https://example.com\n";
         let message = yt_dlp_error(unknown);
+        let changed = yt_dlp_error(b"ERROR: [youtube] abc: Unable to extract nsig function\n");
+        assert!(
+            changed.ends_with("may fix it."),
+            "a site change says what may fix it: {changed}"
+        );
         assert!(
             !message.contains("generic") && !message.contains("yt-dlp"),
             "tool and extractor names stay out of user messages: {message}"

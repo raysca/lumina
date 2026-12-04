@@ -225,7 +225,17 @@ fn newest_release(body: &str) -> Result<Release> {
 fn fetch_body(url: &str, cancel: &AtomicBool) -> Result<String> {
     let output = run_captured(
         Command::new("curl")
-            .args(["-sS", "-f", "-L", "--proto", "=https", "--max-time", "20"])
+            // -q first: ~/.curlrc must not change the request or -w output.
+            .args([
+                "-q",
+                "-sS",
+                "-f",
+                "-L",
+                "--proto",
+                "=https",
+                "--max-time",
+                "20",
+            ])
             .args(["-H", "Accept: application/vnd.github+json"])
             .args(["-A", "Lumina"])
             // The status, even when curl fails: 404 says "no release", not

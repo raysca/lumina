@@ -13,6 +13,10 @@ fn fetch(url: &str, cancel: &AtomicBool) -> Result<String> {
     let output = run_captured(
         Command::new("curl")
             .args([
+                // -q first: ignore ~/.curlrc; -g: [] and {} in a URL are
+                // literal, not a glob.
+                "-q",
+                "-g",
                 "-sS",
                 "-f",
                 "-L",

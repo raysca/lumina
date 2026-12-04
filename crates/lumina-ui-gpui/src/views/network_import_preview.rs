@@ -17,7 +17,11 @@ pub(crate) fn size_label(bytes: u64) -> String {
 /// The host part of a URL ("www.youtube.com"), for status text.
 pub(crate) fn host_of(url: &str) -> &str {
     let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
-    rest.split(['/', '?', '#']).next().unwrap_or(rest)
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or(rest);
+    // Never show a `user:password@` part.
+    authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, host)| host)
 }
 
 /// A div showing `text`, with its cfg(test) text marker.
