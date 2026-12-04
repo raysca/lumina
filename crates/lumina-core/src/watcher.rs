@@ -9,7 +9,8 @@
 //! * file or folder deleted / moved away -> rows marked missing (metadata
 //!   kept) -> EngineEvent::ItemsMissing; a rename reconnects through the
 //!   upsert (same inode) or a fold
-//! * notify error (events were lost) -> the error hook, which rescans
+//! * notify error, or an event queue overflow (events were lost) -> the
+//!   error hook, which rescans
 //!
 //! The watcher runs on its own thread so filesystem events never block the UI
 //! thread. Dropping the last LibraryWatcher handle signals the thread to
@@ -17,8 +18,12 @@
 
 use anyhow::Result;
 use crossbeam_channel::Sender;
-use notify_debouncer_mini::notify::RecommendedWatcher;
-use notify_debouncer_mini::{new_debouncer, notify::RecursiveMode, DebounceEventResult, Debouncer};
+use notify_debouncer_mini::notify::{
+    self, Event, EventHandler, RecommendedWatcher, Watcher, WatcherKind,
+};
+use notify_debouncer_mini::{
+    new_debouncer_opt, notify::RecursiveMode, Config, DebounceEventResult, Debouncer,
+};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -31,6 +36,50 @@ use crate::EngineEvent;
 
 /// Called when the OS watcher reports an error: events may have been lost.
 pub(crate) type ErrorHook = Box<dyn Fn() + Send + Sync>;
+
+/// The platform watcher, with an event queue overflow (notify's Rescan
+/// flag: fsevents dropped events, inotify `IN_Q_OVERFLOW`) turned into an
+/// error, which reaches the hook that rescans. inotify reports an overflow
+/// with no paths, and the debouncer keys its batches by path, so it
+/// vanished and every change in the lost events was missed; fsevents names
+/// a folder, whose walk found additions but never the deletions.
+struct OverflowAsError(RecommendedWatcher);
+
+impl Watcher for OverflowAsError {
+    fn new<F: EventHandler>(mut handler: F, config: notify::Config) -> notify::Result<Self> {
+        RecommendedWatcher::new(
+            move |event| handler.handle_event(overflow_as_error(event)),
+            config,
+        )
+        .map(Self)
+    }
+
+    fn watch(&mut self, path: &Path, mode: RecursiveMode) -> notify::Result<()> {
+        self.0.watch(path, mode)
+    }
+
+    fn unwatch(&mut self, path: &Path) -> notify::Result<()> {
+        self.0.unwatch(path)
+    }
+
+    fn configure(&mut self, config: notify::Config) -> notify::Result<bool> {
+        self.0.configure(config)
+    }
+
+    fn kind() -> WatcherKind {
+        RecommendedWatcher::kind()
+    }
+}
+
+/// `event` as [`OverflowAsError`] passes it on.
+fn overflow_as_error(event: notify::Result<Event>) -> notify::Result<Event> {
+    match event {
+        Ok(event) if event.need_rescan() => Err(notify::Error::generic(
+            "the event queue overflowed; changes were dropped",
+        )),
+        other => other,
+    }
+}
 
 /// Debounce window: coalesce bursts of filesystem events (create + write +
 /// chmod, editor temp-file dance, ...) into a single inspection pass.
@@ -192,13 +241,14 @@ fn build_debouncer(
     event_tx: Sender<EngineEvent>,
     stop: Arc<AtomicBool>,
     on_error: ErrorHook,
-) -> Result<Debouncer<RecommendedWatcher>> {
+) -> Result<Debouncer<OverflowAsError>> {
     // The scanner is only used for header/EXIF inspection here; it never
     // walks the tree from this instance.
     let scanner = Scanner::new(library_root.clone(), event_tx.clone());
     let handler_stop = stop;
 
-    let mut debouncer = new_debouncer(DEBOUNCE_WINDOW, move |result: DebounceEventResult| {
+    let config = Config::default().with_timeout(DEBOUNCE_WINDOW);
+    let mut debouncer = new_debouncer_opt(config, move |result: DebounceEventResult| {
         // Ignore any events that arrive after shutdown has been requested.
         if handler_stop.load(Ordering::SeqCst) {
             return;
@@ -435,6 +485,21 @@ mod tests {
                 .unwrap()
                 .id
         }
+    }
+
+    #[test]
+    fn an_event_queue_overflow_reaches_the_rescan_hook() {
+        use notify::event::{EventKind, Flag};
+        let overflow = Event::new(EventKind::Other).set_flag(Flag::Rescan);
+        assert!(
+            overflow_as_error(Ok(overflow)).is_err(),
+            "an overflow has no paths: unless it is an error the debouncer drops it and no rescan runs"
+        );
+        let change = Event::new(EventKind::Any).add_path(PathBuf::from("/lib/a.jpg"));
+        assert!(
+            overflow_as_error(Ok(change)).is_ok(),
+            "ordinary events still reach the batch handler"
+        );
     }
 
     #[test]
