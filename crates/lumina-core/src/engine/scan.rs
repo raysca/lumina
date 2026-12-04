@@ -203,6 +203,20 @@ impl LuminaEngine {
                 log::warn!("capture date backfill failed: {e:#}");
                 0
             });
+        let redated = redated
+            + self
+                .catalog
+                .backfill_wall_clock_dates(
+                    |path| {
+                        crate::decoder::catch_panic(path, || crate::scanner::capture_time(path))
+                            .flatten()
+                    },
+                    cancel_flag,
+                )
+                .unwrap_or_else(|e| {
+                    log::warn!("wall clock date backfill failed: {e:#}");
+                    0
+                });
         let resized = self
             .catalog
             .backfill_oriented_dims(

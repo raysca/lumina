@@ -243,7 +243,9 @@ pub(super) fn compile_rule(rule: &SmartAlbumRule, sorted: bool) -> Result<SqlPar
         RuleOperator::InTheLast => {
             // E.g. "30d", "7d", "1y", or integer days
             let ms_delta = parse_duration_ms(&rule.value)?;
-            let cutoff = crate::now_ms() - ms_delta;
+            // Capture times are wall clock (see `scanner::wall_clock_ms`),
+            // so "now" is too.
+            let cutoff = crate::scanner::wall_clock_ms(crate::now_ms()) - ms_delta;
             Ok((format!("{} >= ?", col), vec![cutoff.into()]))
         }
         RuleOperator::IsEmpty => Ok((format!("({} IS NULL OR {} = '')", col, col), Vec::new())),

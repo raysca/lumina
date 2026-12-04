@@ -2426,3 +2426,66 @@ fn cancelled_capture_date_backfill_changes_nothing_and_runs_again() {
         "a cancelled backfill runs again on the next scan"
     );
 }
+
+#[test]
+fn wall_clock_backfill_redates_videos_and_file_dated_rows_once() {
+    let (catalog, [download, exif, old, edited, gone, clip]) = capture_dates_catalog();
+    let before = |id| timestamp_of(&catalog, id);
+    let (exif_ts, edited_ts, gone_ts) = (before(exif), before(edited), before(gone));
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+
+    let fixed = catalog
+        .backfill_wall_clock_dates(
+            |path| match path.file_name()?.to_str()? {
+                "download.jpg" | "old.jpg" | "clip.mov" => Some(SHOT_MS),
+                "gone.jpg" => None,
+                // No camera data, so it is a candidate; its EXIF date
+                // measures the same and stays.
+                "exif.jpg" => Some(1_420_070_400_000),
+                other => panic!("an edited date is not re-read: {other}"),
+            },
+            &cancel,
+        )
+        .expect("backfill runs");
+    assert_eq!(fixed, 3, "the video and both file-dated photos move");
+    for id in [download, old, clip] {
+        assert_eq!(
+            timestamp_of(&catalog, id),
+            SHOT_MS,
+            "a UTC date becomes wall clock"
+        );
+    }
+    assert_eq!(
+        timestamp_of(&catalog, exif),
+        exif_ts,
+        "an EXIF date is kept"
+    );
+    assert_eq!(
+        timestamp_of(&catalog, edited),
+        edited_ts,
+        "an edited date is kept"
+    );
+    assert_eq!(
+        timestamp_of(&catalog, gone),
+        gone_ts,
+        "an unreadable file keeps its date"
+    );
+
+    let again = catalog
+        .backfill_wall_clock_dates(|_| panic!("the marker stops a second run"), &cancel)
+        .expect("second run is a no-op");
+    assert_eq!(again, 0);
+}
+
+#[test]
+fn a_new_catalog_skips_the_wall_clock_backfill() {
+    let (catalog, _) = capture_dates_catalog();
+    catalog
+        .mark_capture_dates_current()
+        .expect("mark dates current");
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let fixed = catalog
+        .backfill_wall_clock_dates(|_| panic!("a new catalog's dates are current"), &cancel)
+        .expect("no-op");
+    assert_eq!(fixed, 0);
+}

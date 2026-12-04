@@ -19,8 +19,14 @@ The complete feature reference. For the overview, see the [README](../README.md)
   The date taken is EXIF DateTimeOriginal, else DateTimeDigitized, else
   DateTime; a video's is its QuickTime creation time. With none, it is the
   file's creation time (its modification time when that is older), never the
-  day it was added. Libraries catalogued before this are re-dated once, after
-  a scan: only items whose date is the day they were added.
+  day it was added. Dates are the local wall clock, as EXIF dates are: a
+  video's and a file's UTC time is shown in this computer's time zone (the
+  zone it was in when scanned, not where it was shot), so a clip sits beside
+  the photos taken with it. Some cameras (many GoPro, DJI, Sony and Panasonic
+  models) write local time where the format wants UTC; their clips show
+  shifted by the zone's offset. Libraries catalogued before this are re-dated
+  once, after a scan: items whose date is the day they were added, then
+  videos and file-dated items.
 - **Smart albums** — 12 system albums plus a Photos-style builder (⌥⌘N or ⌘K):
   match all/any of conditions on kind, favorite, date (including "in the
   last N days/weeks/months"), tag, stars, pick/reject flag, color label,

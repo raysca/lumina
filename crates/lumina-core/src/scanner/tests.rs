@@ -149,8 +149,8 @@ fn video_is_dated_by_its_quicktime_creation_time() {
     write_mov(&clip, (SHOT_MS / 1000) as u32);
     assert_eq!(
         stored_capture_time(&dir.0, &clip),
-        SHOT_MS,
-        "a video takes its mvhd creation time, not its file dates"
+        wall_clock_ms(SHOT_MS),
+        "a video takes its mvhd creation time (as wall clock), not its file dates"
     );
 
     let unset = dir.0.join("unset.mov");
@@ -159,7 +159,7 @@ fn video_is_dated_by_its_quicktime_creation_time() {
     set_mtime(&unset, old);
     assert_eq!(
         stored_capture_time(&dir.0, &unset),
-        ms(old),
+        wall_clock_ms(ms(old)),
         "a video with no creation time falls back to its file dates"
     );
 }
@@ -174,8 +174,8 @@ fn no_embedded_date_uses_the_older_of_birth_and_modification_time() {
     set_mtime(&copied, old);
     assert_eq!(
         stored_capture_time(&dir.0, &copied),
-        ms(old),
-        "an mtime older than the birth time wins"
+        wall_clock_ms(ms(old)),
+        "an mtime older than the birth time wins (as wall clock)"
     );
 
     // Modified after it was created: the birth time is nearer the shot.
@@ -188,7 +188,7 @@ fn no_embedded_date_uses_the_older_of_birth_and_modification_time() {
         .map_or(ms(later), ms);
     assert_eq!(
         stored_capture_time(&dir.0, &touched),
-        birth,
+        wall_clock_ms(birth),
         "a birth time older than the mtime wins (mtime when birth is unknown)"
     );
     assert!(

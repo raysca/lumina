@@ -421,7 +421,7 @@ impl Scanner {
         }
 
         if media_type == MediaType::Video {
-            timestamp_epoch_ms = extract_video_created(path);
+            timestamp_epoch_ms = extract_video_created(path).map(wall_clock_ms);
         }
         let timestamp_epoch_ms =
             timestamp_epoch_ms.unwrap_or_else(|| file_capture_time(&metadata, mtime_epoch_ms));
@@ -524,7 +524,25 @@ fn file_capture_time(metadata: &std::fs::Metadata, mtime_epoch_ms: i64) -> i64 {
         .ok()
         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
         .map(|d| d.as_millis() as i64);
-    older_file_time(birth, mtime_epoch_ms)
+    wall_clock_ms(older_file_time(birth, mtime_epoch_ms))
+}
+
+/// A UTC instant (a file time, a video header) as this computer's wall
+/// clock at that instant, written as if it were UTC. Capture times are
+/// stored that way because EXIF dates are a camera's wall clock with no
+/// zone: a video and the photos shot beside it then read the same time.
+/// 0 (undated) stays 0.
+pub(crate) fn wall_clock_ms(utc_ms: i64) -> i64 {
+    use chrono::{Local, TimeZone};
+    if utc_ms == 0 {
+        return 0;
+    }
+    Local
+        .timestamp_millis_opt(utc_ms)
+        .single()
+        .map_or(utc_ms, |local| {
+            local.naive_local().and_utc().timestamp_millis()
+        })
 }
 
 /// The birth time when known and not after the modification time, else the
@@ -551,7 +569,7 @@ pub(crate) fn capture_time(path: &Path) -> Option<i64> {
         MediaType::Image | MediaType::Raw => {
             exif_read::read_exif(path).and_then(|exif| exif_capture_time(&exif))
         }
-        MediaType::Video => extract_video_created(path),
+        MediaType::Video => extract_video_created(path).map(wall_clock_ms),
     };
     Some(embedded.unwrap_or_else(|| file_capture_time(&metadata, mtime_epoch_ms)))
 }
