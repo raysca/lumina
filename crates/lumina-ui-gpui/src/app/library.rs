@@ -326,7 +326,10 @@ impl LuminaApp {
             let tx = self.ui_tx.clone();
             cx.spawn(async move |_this, _cx| {
                 if let Some(handle) = rfd::AsyncFileDialog::new()
-                    .set_title(format!("Export {} item(s)", selected.len()))
+                    .set_title(format!(
+                        "Export {}",
+                        crate::i18n::plural("header.items", selected.len())
+                    ))
                     .pick_folder()
                     .await
                 {

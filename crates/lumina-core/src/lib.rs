@@ -73,6 +73,16 @@ pub use xmp::{
     SidecarOutcome,
 };
 
+/// `("1 file", "is")` / `("3 files", "are")` for engine messages (core has
+/// no string catalog).
+fn files(n: usize) -> (String, &'static str) {
+    if n == 1 {
+        ("1 file".to_string(), "is")
+    } else {
+        (format!("{n} files"), "are")
+    }
+}
+
 /// Wall-clock milliseconds since the Unix epoch, as the catalog stores times.
 pub(crate) fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
@@ -998,12 +1008,12 @@ impl LuminaEngine {
         self.send_removed(outcome.deleted.iter().map(|item| item.id).collect());
 
         if !outcome.failed.is_empty() {
-            // The lazy count is fine here: the UI shows the banner, the
-            // successfully deleted items above are already cleaned up.
+            // The UI shows the banner; the successfully deleted items above
+            // are already cleaned up.
+            let (files, are) = files(outcome.failed.len());
             anyhow::bail!(
-                "{} file(s) could not be deleted and are still in your library or Trash. \
-                 Retry after fixing access to them.",
-                outcome.failed.len()
+                "{files} could not be deleted and {are} still in your library or Trash. \
+                 Retry after fixing access to them."
             );
         }
         Ok(outcome.deleted_count())
@@ -1024,10 +1034,8 @@ impl LuminaEngine {
         self.send_removed(outcome.deleted.iter().map(|item| item.id).collect());
 
         if !outcome.failed.is_empty() {
-            anyhow::bail!(
-                "{} file(s) in the Trash could not be deleted and are still there.",
-                outcome.failed.len()
-            );
+            let (files, are) = files(outcome.failed.len());
+            anyhow::bail!("{files} in the Trash could not be deleted and {are} still there.");
         }
         Ok(outcome.deleted_count())
     }

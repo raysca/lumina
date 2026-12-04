@@ -93,12 +93,15 @@ impl LuminaApp {
         match result {
             Ok(report) => {
                 let mut summary = format!(
-                    "Exported {} item(s) to {}",
-                    report.exported,
+                    "Exported {} to {}",
+                    crate::i18n::plural("header.items", report.exported),
                     folder.display()
                 );
                 if report.sidecars > 0 {
-                    summary.push_str(&format!(" ({} XMP sidecar(s))", report.sidecars));
+                    summary.push_str(&format!(
+                        " ({})",
+                        crate::i18n::plural("count.xmp_sidecars", report.sidecars)
+                    ));
                 }
                 let mut note = if edited {
                     "; the originals were exported without Lumina's edits or rotation".to_string()
@@ -124,7 +127,13 @@ impl LuminaApp {
                 summary.push_str(&note);
                 self.set_last_action(summary);
                 if report.failed.is_empty() {
-                    self.show_toast(format!("Exported {} item(s){note}", report.exported), cx);
+                    self.show_toast(
+                        format!(
+                            "Exported {}{note}",
+                            crate::i18n::plural("header.items", report.exported)
+                        ),
+                        cx,
+                    );
                 } else {
                     let details = report
                         .failed
@@ -134,7 +143,10 @@ impl LuminaApp {
                         .collect::<Vec<_>>()
                         .join("; ");
                     self.set_error(
-                        format!("{} export(s) failed: {details}", report.failed.len()),
+                        format!(
+                            "{} failed: {details}",
+                            crate::i18n::plural("count.exports", report.failed.len())
+                        ),
                         cx,
                     );
                 }
@@ -188,11 +200,15 @@ impl LuminaApp {
                     self.refresh_after_history(cx);
                 }
                 let mut summary = format!(
-                    "Imported XMP metadata: {} sidecar(s), {} updated",
-                    report.imported, report.updated
+                    "Imported XMP metadata: {}, {} updated",
+                    crate::i18n::plural("count.sidecars", report.imported),
+                    crate::i18n::count(report.updated)
                 );
                 if report.skipped > 0 {
-                    summary.push_str(&format!(", {} without sidecar", report.skipped));
+                    summary.push_str(&format!(
+                        ", {} without sidecar",
+                        crate::i18n::count(report.skipped)
+                    ));
                 }
                 self.set_last_action(summary);
                 if !report.failed.is_empty() {
@@ -205,16 +221,17 @@ impl LuminaApp {
                         .join("; ");
                     self.set_error(
                         format!(
-                            "{} sidecar import(s) failed: {details}",
-                            report.failed.len()
+                            "{} failed: {details}",
+                            crate::i18n::plural("count.sidecar_imports", report.failed.len())
                         ),
                         cx,
                     );
                 } else {
                     self.show_toast(
                         format!(
-                            "Imported {} sidecar(s), {} updated",
-                            report.imported, report.updated
+                            "Imported {}, {} updated",
+                            crate::i18n::plural("count.sidecars", report.imported),
+                            crate::i18n::count(report.updated)
                         ),
                         cx,
                     );

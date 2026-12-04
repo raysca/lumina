@@ -43,8 +43,8 @@ impl LuminaApp {
             self.update_batch_summary();
             self.set_error(
                 format!(
-                    "Could not apply title to {} item(s): {err:#}",
-                    changes.len()
+                    "Could not apply title to {}: {err:#}",
+                    crate::i18n::plural("header.items", changes.len())
                 ),
                 cx,
             );
@@ -60,9 +60,15 @@ impl LuminaApp {
         self.sync_metadata_sidecars(&ids, cx);
         self.update_batch_summary();
         let message = if value.is_some() {
-            format!("Title applied to {} item(s)", ids.len())
+            format!(
+                "Title applied to {}",
+                crate::i18n::plural("header.items", ids.len())
+            )
         } else {
-            format!("Title removed from {} item(s)", ids.len())
+            format!(
+                "Title removed from {}",
+                crate::i18n::plural("header.items", ids.len())
+            )
         };
         self.set_last_action(message.clone());
         self.show_undo_toast(message, cx);
@@ -109,8 +115,8 @@ impl LuminaApp {
             self.update_batch_summary();
             self.set_error(
                 format!(
-                    "Could not apply caption to {} item(s): {err:#}",
-                    changes.len()
+                    "Could not apply caption to {}: {err:#}",
+                    crate::i18n::plural("header.items", changes.len())
                 ),
                 cx,
             );
@@ -136,9 +142,15 @@ impl LuminaApp {
         self.refresh_counts_if_rules_use(lumina_core::RuleField::Query);
         self.update_batch_summary();
         let message = if value.is_some() {
-            format!("Caption applied to {} item(s)", ids.len())
+            format!(
+                "Caption applied to {}",
+                crate::i18n::plural("header.items", ids.len())
+            )
         } else {
-            format!("Caption removed from {} item(s)", ids.len())
+            format!(
+                "Caption removed from {}",
+                crate::i18n::plural("header.items", ids.len())
+            )
         };
         self.set_last_action(message.clone());
         self.show_undo_toast(message, cx);
@@ -193,7 +205,10 @@ impl LuminaApp {
         {
             self.update_batch_summary();
             self.set_error(
-                format!("Could not apply date to {} item(s): {err:#}", changes.len()),
+                format!(
+                    "Could not apply date to {}: {err:#}",
+                    crate::i18n::plural("header.items", changes.len())
+                ),
                 cx,
             );
             return;
@@ -205,7 +220,10 @@ impl LuminaApp {
         self.refresh_selected_item_from_engine();
         self.refresh_album_counts();
         self.update_batch_summary();
-        let message = format!("Date applied to {} item(s)", ids.len());
+        let message = format!(
+            "Date applied to {}",
+            crate::i18n::plural("header.items", ids.len())
+        );
         self.set_last_action(message.clone());
         self.show_undo_toast(message, cx);
     }
@@ -254,8 +272,8 @@ impl LuminaApp {
             self.update_batch_summary();
             self.set_error(
                 format!(
-                    "Could not apply location to {} item(s): {err:#}",
-                    changes.len()
+                    "Could not apply location to {}: {err:#}",
+                    crate::i18n::plural("header.items", changes.len())
                 ),
                 cx,
             );
@@ -269,9 +287,15 @@ impl LuminaApp {
         self.refresh_selected_item_from_engine();
         self.update_batch_summary();
         let message = if lat.is_some() {
-            format!("Location applied to {} item(s)", ids.len())
+            format!(
+                "Location applied to {}",
+                crate::i18n::plural("header.items", ids.len())
+            )
         } else {
-            format!("Location removed from {} item(s)", ids.len())
+            format!(
+                "Location removed from {}",
+                crate::i18n::plural("header.items", ids.len())
+            )
         };
         self.set_last_action(message.clone());
         self.show_undo_toast(message, cx);

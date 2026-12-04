@@ -172,7 +172,10 @@ impl LuminaApp {
             .collect();
         let recorded = self.push_tag_rows_undo("tag merge", combined, view_before, false, moves);
         if merged > 0 {
-            let message = format!("Merged {merged} tag(s) into \"{target}\"");
+            let message = format!(
+                "Merged {} into \"{target}\"",
+                crate::i18n::plural("count.tags", merged)
+            );
             self.tag_rows_toast(recorded, message, cx);
         }
         cx.notify();

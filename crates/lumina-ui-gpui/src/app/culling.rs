@@ -81,8 +81,8 @@ impl LuminaApp {
         self.refresh_counts_if_rules_use(lumina_core::RuleField::Flag);
         self.show_undo_toast(
             match new {
-                Flag::Pick => format!("Picked {count} item(s)"),
-                Flag::Reject => format!("Rejected {count} item(s)"),
+                Flag::Pick => format!("Picked {}", crate::i18n::plural("header.items", count)),
+                Flag::Reject => format!("Rejected {}", crate::i18n::plural("header.items", count)),
                 Flag::Unflagged => "Flag removed".to_string(),
             },
             cx,
@@ -187,7 +187,10 @@ impl LuminaApp {
             if new_r == 0 {
                 "Rating cleared".to_string()
             } else {
-                format!("Rated {} item(s)", changed.len())
+                format!(
+                    "Rated {}",
+                    crate::i18n::plural("header.items", changed.len())
+                )
             },
             cx,
         );

@@ -88,11 +88,17 @@ impl LuminaApp {
         let closed_pip = new_trashed && self.close_pip_for_removed(&ids, cx);
         let message = match (new_trashed, closed_pip) {
             (true, true) => format!(
-                "Moved {} item(s) to Trash · Picture-in-Picture closed",
-                ids.len()
+                "Moved {} to Trash · Picture-in-Picture closed",
+                crate::i18n::plural("header.items", ids.len())
             ),
-            (true, false) => format!("Moved {} item(s) to Trash", ids.len()),
-            _ => format!("Restored {} item(s)", ids.len()),
+            (true, false) => format!(
+                "Moved {} to Trash",
+                crate::i18n::plural("header.items", ids.len())
+            ),
+            _ => format!(
+                "Restored {}",
+                crate::i18n::plural("header.items", ids.len())
+            ),
         };
         self.set_last_action(message.clone());
         self.refresh_album_counts();
@@ -346,12 +352,18 @@ impl LuminaApp {
         let mut message = match st.intent {
             DeleteIntent::EmptyTrash => "Trash emptied".to_string(),
             _ if st.target == DeletionTarget::CatalogOnly => {
-                format!("Removed {} item(s) from Lumina", st.item_ids.len())
+                format!(
+                    "Removed {} from Lumina",
+                    crate::i18n::plural("header.items", st.item_ids.len())
+                )
             }
             DeleteIntent::DeleteSelected
             | DeleteIntent::LibrarySelection
             | DeleteIntent::Rejected => {
-                format!("Permanently deleted {} item(s)", st.item_ids.len())
+                format!(
+                    "Permanently deleted {}",
+                    crate::i18n::plural("header.items", st.item_ids.len())
+                )
             }
         };
         if closed_pip {
@@ -378,7 +390,10 @@ impl LuminaApp {
             return;
         };
         match result {
-            Ok(n) => self.show_toast(format!("Restored {n} item(s)"), cx),
+            Ok(n) => self.show_toast(
+                format!("Restored {}", crate::i18n::plural("header.items", n)),
+                cx,
+            ),
             // Restoring everything is idempotent, so Retry is safe here.
             Err(err) => self.set_error_with_retry(
                 format!("Could not restore items: {err:#}"),
@@ -412,7 +427,10 @@ impl LuminaApp {
             return;
         }
         self.push_undo(UndoAction::Trashed { changes });
-        let message = format!("Restored {} item(s)", ids.len());
+        let message = format!(
+            "Restored {}",
+            crate::i18n::plural("header.items", ids.len())
+        );
         self.set_last_action(message.clone());
         self.refresh_album_counts();
         self.show_undo_toast(message, cx);

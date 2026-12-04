@@ -11,7 +11,7 @@ fn toast_renders_with_message_and_dismiss_control() {
     let mut cx = crate::tests::TestApp::single();
     let (view, vcx) = app_with_library(&mut cx, engine);
 
-    view.update(vcx, |app, cx| app.show_toast("Exported 4 item(s)", cx));
+    view.update(vcx, |app, cx| app.show_toast("Exported 4 items", cx));
     render_ui(vcx);
 
     assert!(vcx.debug_bounds("toast").is_some(), "toast must be painted");
@@ -29,7 +29,7 @@ fn toast_renders_with_message_and_dismiss_control() {
     );
     view.update(vcx, |app, _| {
         let toast = app.toast.current().expect("toast state must be visible");
-        assert_eq!(toast.message, "Exported 4 item(s)");
+        assert_eq!(toast.message, "Exported 4 items");
         assert!(toast.action.is_none());
     });
 
@@ -127,7 +127,7 @@ fn toast_rating_and_tag_hooks_offer_undo() {
             .toast
             .current()
             .expect("rating must confirm with a toast");
-        assert_eq!(toast.message, "Rated 1 item(s)");
+        assert_eq!(toast.message, "Rated 1 item", "one item, not \"item(s)\"");
         assert!(toast.action.is_some(), "rating must offer Undo");
         assert_eq!(app.get_item_rating(&item), 4);
     });
