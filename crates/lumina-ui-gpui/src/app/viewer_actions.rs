@@ -361,6 +361,16 @@ impl LuminaApp {
         // The Back button or a removed item ends a slideshow too.
         self.drop_slideshow(cx);
         self.is_fullscreen_viewer = false;
+        // Back to what the grid shows (the detached Inspector draws it):
+        // the selection's cached thumbnail, as `select_item` sets. Keeping
+        // the viewer's image instead held the opened tile's texture past
+        // the close when the cache had already evicted it.
+        let thumb = self.selected_item.as_ref().and_then(|item| {
+            let state = self.grid_state.as_ref()?;
+            let cache = state.texture_cache.lock();
+            cache.peek(&item.id).map(|t| t.image.clone())
+        });
+        self.set_viewer_image(thumb);
         self.set_viewer_zoom_in(None);
         self.is_immersive_fullscreen = false;
         self.immersive_hud_visible = true;
