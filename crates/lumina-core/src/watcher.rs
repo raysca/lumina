@@ -488,6 +488,31 @@ mod tests {
     }
 
     #[test]
+    fn case_only_rename_keeps_one_row() {
+        let f = Fixture::new("watch_case_rename");
+        let a = f.add("IMG_1.JPG");
+        let b = f.add("trip/b.jpg");
+        std::fs::rename(f.root.join("IMG_1.JPG"), f.root.join("img_1.jpg")).unwrap();
+        std::fs::rename(f.root.join("trip"), f.root.join("Trip")).unwrap();
+        // Only the new spellings: on a case-insensitive volume the old ones
+        // still resolve, so nothing ever reports them gone.
+        f.batch(vec![f.root.join("img_1.jpg"), f.root.join("Trip")]);
+        assert_eq!(
+            f.catalog.total_count().unwrap(),
+            2,
+            "a case-only rename must not add a second row for the same file"
+        );
+        let a = f.catalog.get_item_by_id(a).unwrap().unwrap();
+        let b = f.catalog.get_item_by_id(b).unwrap().unwrap();
+        assert_eq!(a.path, f.root.join("img_1.jpg"), "the row follows its file");
+        assert_eq!(
+            b.path,
+            f.root.join("Trip/b.jpg"),
+            "the row follows its folder"
+        );
+    }
+
+    #[test]
     fn folder_move_reconnects_all_files() {
         let f = Fixture::new("watch_folder_move");
         let a = f.add("trip/a.jpg");

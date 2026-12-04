@@ -156,6 +156,34 @@ impl Catalog {
                 AND NOT EXISTS (SELECT 1 FROM media_items WHERE file_path = ?1);
                 "#,
             )?;
+            // A present row for this same file (inode and volume) whose path
+            // differs only by letter case: a case-only rename of the file or
+            // of a folder above it. On a case-insensitive volume the old
+            // spelling still resolves, so the row is never marked missing and
+            // the reconnect above cannot adopt it; without this the file gets
+            // a second row, and deleting one "duplicate" deletes the file.
+            // ponytail: case only. A rename that changes only the Unicode
+            // normalization still gets a second row; compare normalized
+            // paths if that shows up. And on a case-sensitive volume, two
+            // hard links whose paths differ only by case share one row.
+            let mut aliases = tx.prepare_cached(
+                r#"
+                SELECT m.id, m.file_path FROM media_file_state s
+                JOIN media_items m ON m.id = s.media_id
+                WHERE s.missing_since_epoch_ms IS NULL
+                  AND s.file_inode = ?1
+                  AND (s.volume_id IS NULL OR s.volume_id = ?2)
+                  AND m.file_path <> ?3;
+                "#,
+            )?;
+            let mut respell = tx.prepare_cached(
+                r#"
+                UPDATE media_items SET file_path = ?1, parent_dir = ?2, file_name = ?3,
+                       root_id = ?4, rel_path = ?5, rel_parent = ?6
+                WHERE id = ?7
+                  AND NOT EXISTS (SELECT 1 FROM media_items WHERE file_path = ?1);
+                "#,
+            )?;
             let mut mark_present = tx.prepare_cached(
                 r#"
                 INSERT INTO media_file_state (media_id, file_inode, volume_id, missing_since_epoch_ms)
@@ -189,6 +217,26 @@ impl Catalog {
                         rel_path,
                         rel_parent,
                     ])?;
+                    let folded = path_str.to_lowercase();
+                    let alias = aliases
+                        .query_map(params![*inode as i64, volume_id, path_str], |row| {
+                            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+                        })?
+                        .collect::<rusqlite::Result<Vec<_>>>()?;
+                    let alias = alias
+                        .into_iter()
+                        .find(|(_, stored)| stored.to_lowercase() == folded);
+                    if let Some((id, _)) = alias {
+                        respell.execute(params![
+                            path_str,
+                            item.parent_dir,
+                            item.file_name,
+                            root_id,
+                            rel_path,
+                            rel_parent,
+                            id,
+                        ])?;
+                    }
                 }
 
                 let mut updated = item.clone();
