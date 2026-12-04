@@ -1,0 +1,146 @@
+{
+  "version": 1,
+  "title": "Lumina — product page redesign",
+  "kind": "prototype",
+  "description": "Redesign of the Lumina product page: shorter, image-led, with privacy and zero telemetry as the headline instead of a feature tour. Three directions for the opening screen (Poster, Statement, Split) plus the gallery, privacy and download screens. No maps on the page. Same Safelight palette as the app: graphite surfaces, one amber accent.",
+  "artboards": [
+    {
+      "id": "home-poster",
+      "title": "Home — Poster",
+      "file": "home-poster.html",
+      "width": 1440,
+      "height": 900,
+      "group": "home",
+      "x": 0,
+      "y": 0
+    },
+    {
+      "id": "home-statement",
+      "title": "Home — Statement",
+      "file": "home-statement.html",
+      "width": 1440,
+      "height": 900,
+      "group": "home",
+      "x": 1520,
+      "y": 0
+    },
+    {
+      "id": "home-split",
+      "title": "Home — Split",
+      "file": "home-split.html",
+      "width": 1440,
+      "height": 900,
+      "group": "home",
+      "x": 3040,
+      "y": 0
+    },
+    {
+      "id": "gallery",
+      "title": "Gallery — the app, in pictures",
+      "file": "gallery.html",
+      "width": 1440,
+      "height": 900,
+      "x": 0,
+      "y": 1000
+    },
+    {
+      "id": "privacy",
+      "title": "Privacy — nothing leaves your computer",
+      "file": "privacy.html",
+      "width": 1440,
+      "height": 900,
+      "x": 1520,
+      "y": 1000
+    },
+    {
+      "id": "download",
+      "title": "Download",
+      "file": "download.html",
+      "width": 1440,
+      "height": 900,
+      "x": 3040,
+      "y": 1000
+    },
+    {
+      "id": "mobile",
+      "title": "Home — phone",
+      "file": "mobile.html",
+      "width": 390,
+      "height": 844,
+      "x": 0,
+      "y": 2000
+    }
+  ],
+  "tweaks": [
+    {
+      "id": "accent",
+      "label": "Accent",
+      "var": "--amber",
+      "type": "color",
+      "default": "#E9A23B"
+    },
+    {
+      "id": "canvas",
+      "label": "Canvas",
+      "var": "--bg",
+      "type": "color",
+      "default": "#0A0A0C"
+    },
+    {
+      "id": "measure",
+      "label": "Page width",
+      "var": "--max",
+      "type": "range",
+      "min": 1000,
+      "max": 1400,
+      "step": 20,
+      "unit": "px",
+      "default": 1240
+    },
+    {
+      "id": "scale",
+      "label": "Headline size",
+      "var": "--h1",
+      "type": "range",
+      "min": 40,
+      "max": 110,
+      "step": 2,
+      "unit": "px",
+      "default": 84
+    },
+    {
+      "id": "radius",
+      "label": "Corner radius",
+      "var": "--radius",
+      "type": "range",
+      "min": 0,
+      "max": 24,
+      "step": 1,
+      "unit": "px",
+      "default": 12
+    },
+    {
+      "id": "gap",
+      "label": "Spacing",
+      "var": "--gap",
+      "type": "range",
+      "min": 4,
+      "max": 32,
+      "step": 1,
+      "unit": "px",
+      "default": 14
+    },
+    {
+      "id": "wallcols",
+      "label": "Picture wall",
+      "var": "--wall-cols",
+      "type": "select",
+      "options": [
+        { "label": "Two columns", "value": "2" },
+        { "label": "Three columns", "value": "3" },
+        { "label": "Four columns", "value": "4" }
+      ],
+      "default": "3"
+    }
+  ]
+}

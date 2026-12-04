@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Lumina — Download</title>
+<link rel="stylesheet" href="assets/site.css">
+<link rel="stylesheet" href="tweaks.css">
+<style>
+  .get { padding: 84px 0 0; }
+
+  .get__head { max-width: 760px; }
+  .get__head h2 { font-size: 62px; max-width: 12ch; }
+
+  .get__cta {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    margin-top: 30px;
+  }
+
+  .get__cta .note { max-width: 300px; }
+
+  .get__platforms { margin-top: 40px; }
+
+  /* One line of source, not a block of it. */
+  .get__source {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 26px;
+    padding: 12px 16px;
+    border-radius: max(0px, calc(var(--radius) - 2px));
+    background: var(--bg-1);
+    border: 1px solid var(--line);
+    font-family: var(--font-mono);
+    font-size: 13px;
+    color: var(--text-2);
+    white-space: nowrap;
+    overflow: hidden;
+  }
+
+  .get__source .ic { --sz: 14px; color: var(--amber); }
+
+  /* The closer: the library, one folder away. */
+  .get__strip {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 8px;
+    margin-top: 40px;
+  }
+
+  .get__strip img {
+    width: 100%;
+    height: 108px;
+    object-fit: cover;
+    border-radius: max(0px, calc(var(--radius) - 4px));
+    display: block;
+  }
+
+  .get__foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+    margin-top: 22px;
+    padding-top: 18px;
+    border-top: 1px solid var(--line);
+    color: var(--text-3);
+    font-size: 14px;
+  }
+</style>
+</head>
+<body>
+<div class="screen" data-dc-id="screen">
+  <div class="wrap get">
+
+    <div class="get__head">
+      <p class="eyebrow eyebrow--amber" data-dc-id="eyebrow">Get it</p>
+      <h2 data-dc-id="headline">Download Lumina.</h2>
+      <p class="lede" data-dc-id="lede">Free and open source. Nothing to sign up for.</p>
+    </div>
+
+    <div class="get__cta" data-dc-id="cta-row">
+      <a class="btn btn-primary btn--lg" href="#" data-download data-dc-id="btn-download"><i class="ic ic-download" style="--sz:18px"></i><span data-download-label>Download for macOS</span></a>
+      <p class="note" data-dc-id="download-note">Current release v0.2.0. Verify it with <code>SHA256SUMS.txt</code> on the release page.</p>
+    </div>
+
+    <div class="platforms get__platforms" data-dc-id="platforms">
+      <div class="platform" data-os="mac" data-dc-id="platform-macos">
+        <h3>macOS</h3>
+        <p>12 or newer, Apple silicon and Intel. Signed and notarised.</p>
+        <a class="btn btn-ghost btn-sm" href="#">Download .dmg</a>
+      </div>
+      <div class="platform" data-os="linux" data-dc-id="platform-linux">
+        <h3>Linux</h3>
+        <p>x86_64, Ubuntu 24.04 or newer. .deb or Flatpak.</p>
+        <a class="btn btn-ghost btn-sm" href="#">Download .deb</a>
+      </div>
+      <div class="platform" data-dc-id="platform-windows">
+        <h3>Windows</h3>
+        <p>On the roadmap.</p>
+        <a class="btn btn-ghost btn-sm" href="#">Follow progress</a>
+      </div>
+    </div>
+
+    <div class="get__source" data-dc-id="source">
+      <i class="ic ic-link"></i>
+      <span>git clone https://github.com/raysca/lumina &amp;&amp; cargo run -p lumina-ui-gpui</span>
+    </div>
+
+    <div class="get__strip" data-dc-id="strip">
+      <img src="assets/photos/beach.jpg" alt="">
+      <img src="assets/photos/mountains.jpg" alt="">
+      <img src="assets/photos/lighthouse.jpg" alt="">
+      <img src="assets/photos/crowd.jpg" alt="">
+      <img src="assets/photos/castle.jpg" alt="">
+      <img src="assets/photos/snowpeak.jpg" alt="">
+      <img src="assets/photos/fortress.jpg" alt="">
+    </div>
+
+    <div class="get__foot" data-dc-id="foot">
+      <span class="no-track">This site has no analytics, cookies or third-party requests.</span>
+      <span class="row gap-12" style="display:inline-flex;align-items:center;gap:12px">
+        MIT licence · <a href="#" style="display:inline-flex;align-items:center;gap:7px"><i class="ic ic-github" style="--sz:15px"></i>GitHub</a> · <a href="#">Credits</a>
+      </span>
+    </div>
+
+  </div>
+</div>
+<script src="assets/site.js" defer></script>
+</body>
+</html>

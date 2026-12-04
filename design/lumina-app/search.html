@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="en" data-artboard="search">
+<head>
+<meta charset="utf-8">
+<title>Lumina — Search and filters</title>
+<link rel="stylesheet" href="assets/app.css">
+<link rel="stylesheet" href="tweaks.css">
+<style>
+  .searchbar {
+    flex: none;
+    padding: 12px 16px 10px;
+    background: var(--bg-0);
+    border-bottom: 1px solid var(--line);
+  }
+
+  .searchbar__field {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 40px;
+    padding: 0 12px;
+    background: var(--bg-2);
+    border: 1px solid var(--line-2);
+    border-radius: var(--r-lg);
+  }
+
+  .searchbar__field .ic-search {
+    --sz: 17px;
+    color: var(--t3);
+  }
+
+  .searchbar__field input {
+    flex: 1;
+    min-width: 0;
+    background: none;
+    border: 0;
+    outline: none;
+    font-size: var(--t-large);
+    font-family: var(--font-mono);
+    color: var(--t1);
+  }
+
+  /* The parsed query: every term named, so nothing is a mystery. */
+  .readout {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 9px;
+  }
+
+  .readout__term {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 6px;
+    font-size: var(--t-caption);
+    color: var(--t3);
+  }
+
+  .readout__term b {
+    color: var(--t1);
+    font-weight: 500;
+  }
+
+  .facet {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 26px;
+    padding: 0 8px;
+    border-radius: var(--r-md);
+    font-size: var(--t-small);
+    color: var(--t2);
+  }
+
+  .facet:hover {
+    background: var(--bg-2);
+    color: var(--t1);
+  }
+
+  .facet__count {
+    margin-left: auto;
+    color: var(--t3);
+    font-size: var(--t-caption);
+  }
+</style>
+</head>
+<body>
+<div class="window" data-dc-id="window">
+  <div class="row grow" style="align-items:stretch">
+
+    <aside class="sidebar" style="width:264px" data-dc-id="sidebar">
+      <div class="traffic"><i></i><i></i><i></i></div>
+
+      <div class="sidebar__top" style="padding-left:84px">
+        <span class="sidebar__brand"><i class="ic ic-aperture"></i>Lumina</span>
+      </div>
+
+      <div class="sidebar__scroll scroller">
+        <div class="navgroup" data-dc-id="saved-searches">
+          <div class="navgroup__head"><span class="section-label">Saved Searches</span></div>
+          <div class="navrow navrow--on"><i class="ic ic-search"></i>Current query<span class="navrow__count">21</span></div>
+          <div class="navrow"><i class="ic ic-star"></i>Picks, 2022<span class="navrow__count">34</span></div>
+          <div class="navrow"><i class="ic ic-x"></i>Rejects<span class="navrow__count">7</span></div>
+          <div class="navrow"><i class="ic ic-file-image"></i>Has RAW<span class="navrow__count">19</span></div>
+          <div class="navrow"><i class="ic ic-video"></i>Videos<span class="navrow__count">2</span></div>
+        </div>
+
+        <div class="navgroup" data-dc-id="facets">
+          <div class="navgroup__head"><span class="section-label">Refine</span></div>
+
+          <div class="navgroup__head" style="height:22px">
+            <span class="section-label" style="font-size:9px">Camera</span>
+          </div>
+          <div class="facet" data-dc-id="facet-camera-sony"><i class="ic ic-camera" style="--sz:13px"></i>Sony<span class="facet__count">18</span></div>
+          <div class="facet" data-dc-id="facet-camera-nikon"><i class="ic ic-camera" style="--sz:13px"></i>Nikon<span class="facet__count">31</span></div>
+          <div class="facet" data-dc-id="facet-camera-apple"><i class="ic ic-camera" style="--sz:13px"></i>Apple<span class="facet__count">12</span></div>
+
+          <div class="navgroup__head" style="height:22px;margin-top:10px">
+            <span class="section-label" style="font-size:9px">Place</span>
+          </div>
+          <div class="facet" data-dc-id="facet-place-kyoto"><i class="ic ic-map-pin" style="--sz:13px"></i>Kyoto<span class="facet__count">22</span></div>
+          <div class="facet" data-dc-id="facet-place-quebec"><i class="ic ic-map-pin" style="--sz:13px"></i>Quebec City<span class="facet__count">9</span></div>
+
+          <div class="navgroup__head" style="height:22px;margin-top:10px">
+            <span class="section-label" style="font-size:9px">Rating</span>
+          </div>
+          <div class="facet" data-dc-id="facet-rating-5"><i class="ic ic-star-fill" style="--sz:13px;color:var(--accent)"></i>5 stars<span class="facet__count">14</span></div>
+          <div class="facet" data-dc-id="facet-rating-4"><i class="ic ic-star-fill" style="--sz:13px;color:var(--accent)"></i>4 stars<span class="facet__count">21</span></div>
+        </div>
+
+        <div class="navgroup" data-dc-id="recent">
+          <div class="navgroup__head"><span class="section-label">Recent</span></div>
+          <div class="navrow"><i class="ic ic-clock"></i>is:pick rating:5</div>
+          <div class="navrow"><i class="ic ic-clock"></i>tag:places/europe</div>
+        </div>
+      </div>
+    </aside>
+
+    <div class="grow stack" style="min-width:0;min-height:0">
+
+      <!-- The query gets the room it deserves. -->
+      <div class="searchbar" data-dc-id="searchbar">
+        <div class="row gap-10" style="margin-bottom:10px">
+          <div class="searchbar__field grow" data-dc-id="query-field">
+            <i class="ic ic-search"></i>
+            <input type="text" value="camera:Sony iso:&gt;800 city:Kyoto rating:&gt;=4 is:pick" aria-label="Search query">
+            <span class="kbd">⌘F</span>
+          </div>
+          <div class="segmented" data-dc-id="view-switcher">
+            <button aria-pressed="true"><i class="ic ic-layers"></i>Mosaic</button>
+            <button aria-pressed="false"><i class="ic ic-grid"></i>Grid</button>
+            <button aria-pressed="false"><i class="ic ic-map"></i>Map</button>
+          </div>
+        </div>
+
+        <!-- The same query, read back in words. -->
+        <div class="readout" data-dc-id="query-readout">
+          <span class="readout__term">Camera <b>Sony</b></span>
+          <span style="color:var(--line-2)">·</span>
+          <span class="readout__term">ISO <b>&gt; 800</b></span>
+          <span style="color:var(--line-2)">·</span>
+          <span class="readout__term">Place <b>Kyoto</b></span>
+          <span style="color:var(--line-2)">·</span>
+          <span class="readout__term">Rating <b>≥ 4</b></span>
+          <span style="color:var(--line-2)">·</span>
+          <span class="readout__term">Mark <b>Pick</b></span>
+          <div class="grow"></div>
+          <span class="caption" data-dc-id="result-count">21 results · 3.1 ms</span>
+        </div>
+      </div>
+
+      <div class="row gap-8" data-dc-id="filter-bar"
+           style="height:44px;flex:none;padding:0 16px;border-bottom:1px solid var(--line)">
+        <span class="chip chip--accent"><i class="ic ic-star-fill"></i>Rated 4+<span class="chip__x"><i class="ic ic-x" style="--sz:11px"></i></span></span>
+        <span class="chip"><i class="ic ic-map-pin"></i>Kyoto<span class="chip__x"><i class="ic ic-x" style="--sz:11px"></i></span></span>
+        <span class="chip"><i class="ic ic-camera"></i>Sony<span class="chip__x"><i class="ic ic-x" style="--sz:11px"></i></span></span>
+        <button class="chip chip--add"><i class="ic ic-plus"></i>Add filter</button>
+        <div class="grow"></div>
+        <button class="btn btn--ghost" data-dc-id="btn-save-search"><i class="ic ic-bookmark-plus"></i>Save this search</button>
+      </div>
+
+      <main class="stage" data-dc-id="stage" style="padding:4px">
+        <div class="mosaic" data-cols="5" data-dc-id="results" style="height:100%;overflow:hidden">
+
+          <figure class="tile" data-cols="1" data-dc-id="result-1">
+            <img src="assets/photos/snowstreet.jpg" alt="Snow falling on a street lined with bare trees">
+            <div class="tile__marks"><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i></div>
+            <span class="tile__pick"><i class="ic ic-check" style="--sz:10px"></i>PICK</span>
+          </figure>
+          <figure class="tile" data-cols="1" data-dc-id="result-2">
+            <img src="assets/photos/street.jpg" alt="Yellow townhouses on a sloping street">
+            <div class="tile__marks"><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i></div>
+            <span class="tile__pick"><i class="ic ic-check" style="--sz:10px"></i>PICK</span>
+          </figure>
+          <figure class="tile" data-cols="1" data-dc-id="result-3">
+            <img src="assets/photos/peak.jpg" alt="Snow peaks on a pale horizon">
+            <div class="tile__marks"><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i></div>
+          </figure>
+          <figure class="tile" data-cols="1" data-dc-id="result-4">
+            <img src="assets/photos/lighthouse.jpg" alt="Lighthouse on a breakwater above a harbour">
+            <div class="tile__marks"><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i></div>
+            <span class="tile__flag" style="background:var(--label-green)"></span>
+          </figure>
+          <figure class="tile" data-cols="1" data-dc-id="result-5">
+            <img src="assets/photos/harbour.jpg" alt="Harbour town with a domed church at dusk">
+            <div class="tile__marks"><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i></div>
+          </figure>
+          <figure class="tile" data-cols="1" data-dc-id="result-6">
+            <img src="assets/photos/ruins.jpg" alt="Ancient ruins under a bright moon">
+            <div class="tile__marks"><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i></div>
+          </figure>
+          <figure class="tile" data-cols="1" data-dc-id="result-7">
+            <img src="assets/photos/frontenac.jpg" alt="Château Frontenac lit up at dusk">
+            <div class="tile__marks"><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i></div>
+            <span class="tile__pick"><i class="ic ic-check" style="--sz:10px"></i>PICK</span>
+          </figure>
+          <figure class="tile" data-cols="1" data-dc-id="result-8">
+            <img src="assets/photos/crowd.jpg" alt="Crowd of people walking under cherry blossom">
+            <div class="tile__marks"><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i></div>
+          </figure>
+          <figure class="tile" data-cols="1" data-dc-id="result-9">
+            <img src="assets/photos/foxwinter.jpg" alt="A red fox walking through snow">
+            <div class="tile__marks"><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i></div>
+          </figure>
+          <figure class="tile" data-cols="1" data-dc-id="result-10">
+            <img src="assets/photos/goose.jpg" alt="A goose walking over grass">
+            <div class="tile__marks"><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i></div>
+            <span class="tile__flag" style="background:var(--label-blue)"></span>
+          </figure>
+          <figure class="tile" data-cols="1" data-dc-id="result-11">
+            <img src="assets/photos/snowpeak.jpg" alt="A skier on a snow ridge">
+            <div class="tile__marks"><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i></div>
+          </figure>
+          <figure class="tile" data-cols="1" data-dc-id="result-12">
+            <img src="assets/photos/autumn.jpg" alt="A road through autumn forest">
+            <div class="tile__marks"><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i></div>
+          </figure>
+          <figure class="tile" data-cols="1" data-dc-id="result-13">
+            <img src="assets/photos/cathedral.jpg" alt="A cathedral spire above a town at night">
+            <div class="tile__marks"><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i></div>
+          </figure>
+          <figure class="tile" data-cols="1" data-dc-id="result-14">
+            <img src="assets/photos/horses.jpg" alt="A herd of horses on open ground">
+            <div class="tile__marks"><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i></div>
+          </figure>
+          <figure class="tile" data-cols="1" data-dc-id="result-15">
+            <img src="assets/photos/lakeroad.jpg" alt="A path along a lake shore">
+            <div class="tile__marks"><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i></div>
+          </figure>
+          <figure class="tile" data-cols="1" data-dc-id="result-16">
+            <img src="assets/photos/castle.jpg" alt="A castle with coloured lights at dusk">
+            <div class="tile__marks"><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i></div>
+            <span class="tile__pick"><i class="ic ic-check" style="--sz:10px"></i>PICK</span>
+          </figure>
+          <figure class="tile" data-cols="1" data-dc-id="result-17">
+            <img src="assets/photos/hawk.jpg" alt="A hawk in flight over water">
+            <div class="tile__marks"><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i></div>
+          </figure>
+          <figure class="tile" data-cols="1" data-dc-id="result-18">
+            <img src="assets/photos/greece.jpg" alt="A Greek cove and island in the Aegean">
+            <div class="tile__marks"><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i></div>
+          </figure>
+          <figure class="tile" data-cols="1" data-dc-id="result-19">
+            <img src="assets/photos/santorini.jpg" alt="Boats moored in a Greek harbour">
+            <div class="tile__marks"><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i></div>
+          </figure>
+          <figure class="tile" data-cols="1" data-dc-id="result-20">
+            <img src="assets/photos/cabins.jpg" alt="Red cabins on a rocky hillside">
+            <div class="tile__marks"><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i></div>
+          </figure>
+          <figure class="tile" data-cols="1" data-dc-id="result-21">
+            <img src="assets/photos/greenhills.jpg" alt="Green hills under low cloud">
+            <div class="tile__marks"><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i></div>
+          </figure>
+          <figure class="tile" data-cols="1" data-dc-id="result-22">
+            <img src="assets/photos/snowcity.jpg" alt="A town seen from a snowy hillside">
+            <div class="tile__marks"><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i></div>
+          </figure>
+          <figure class="tile" data-cols="1" data-dc-id="result-23">
+            <img src="assets/photos/beach.jpg" alt="Rows of beach umbrellas on a wide sand beach">
+            <div class="tile__marks"><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i></div>
+          </figure>
+          <figure class="tile" data-cols="1" data-dc-id="result-24">
+            <img src="assets/photos/mountains.jpg" alt="Snowy mountain ridge above a dark valley">
+            <div class="tile__marks"><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i></div>
+          </figure>
+
+        </div>
+      </main>
+
+      <footer class="statusbar">
+        <span>21 results · 0 selected</span>
+        <div class="statusbar__spacer"></div>
+        <span>Indexed in 3.1 ms</span>
+      </footer>
+    </div>
+  </div>
+</div>
+
+<script type="module" src="assets/app.js"></script>
+</body>
+</html>
