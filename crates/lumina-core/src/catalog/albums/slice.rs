@@ -84,7 +84,7 @@ impl Catalog {
         let library: i64 = conn
             .prepare_cached("SELECT COALESCE(MAX(id), 0) FROM media_items;")?
             .query_row([], |row| row.get(0))?;
-        let sql = if walk_is_cheaper(members, library, offset + limit) {
+        let sql = if walk_is_cheaper(members, library) {
             Self::album_walk_sql(sort)
         } else {
             Self::album_slice_sql(sort)
@@ -94,21 +94,19 @@ impl Catalog {
     }
 }
 
-/// Whether walking the media index reaches row `end` of the album sooner
-/// than sorting the album. The walk passes about `end * library / members`
-/// index entries, each cheap (covering index, membership probe); the sort
-/// reads every member's sort keys, measured at about twice the cost per row.
-/// So walk when `end * library / members < 2 * members`.
+/// Whether walking the media index beats sorting the album's members.
+///
+/// Members are not spread evenly through the sort order (a trip album is
+/// one date range), so the walk may pass the whole active index before it
+/// fills a page. Walk only when the album holds at least half the library:
+/// then even that worst case passes at most twice as many (cheap, covering)
+/// index entries as the sort would read members. A smaller album sorts.
 ///
 /// Benchmark (25k library, debug build): a 20k-member album's first page
 /// went from 10.1 ms to 0.9 ms and its page at 19,000 from 17.6 ms to
 /// 11.1 ms; the 500-member album keeps the member sort.
 /// ponytail: a dense album's last pages still walk most of the index; walking
 /// from the far end needs the exact active-member count, add if they matter.
-pub(super) fn walk_is_cheaper(members: i64, library: i64, end: usize) -> bool {
-    if members <= 0 {
-        return false;
-    }
-    let (members, library, end) = (members as i128, library as i128, end as i128);
-    end * library < 2 * members * members
+pub(super) fn walk_is_cheaper(members: i64, library: i64) -> bool {
+    members > 0 && members as i128 * 2 >= library as i128
 }

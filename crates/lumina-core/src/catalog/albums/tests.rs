@@ -656,31 +656,31 @@ fn walk_and_member_sort_plans_return_the_same_pages() {
 }
 
 #[test]
-fn dense_albums_walk_the_index_and_sparse_ones_sort_members() {
+fn only_albums_holding_half_the_library_walk_the_index() {
     use super::slice::walk_is_cheaper;
-    // The benchmark's shapes: 25k-item library, 20k- and 500-member albums.
+    // The benchmark's shapes: a 25k-item library with 20k- and 500-member albums.
     assert!(
-        walk_is_cheaper(20_000, 25_000, 50),
-        "a dense album's first page walks"
+        walk_is_cheaper(20_000, 25_000),
+        "an album of most of the library walks"
     );
     assert!(
-        walk_is_cheaper(20_000, 25_000, 19_050),
-        "a dense album's last page walks"
+        !walk_is_cheaper(500, 25_000),
+        "a small album sorts its members"
+    );
+    // Regression: a trip album is one date range, not spread through the
+    // order. 3k old items in a 200k library walked nearly the whole index
+    // before its first member (30.8 ms against 0.7 ms sorted).
+    assert!(
+        !walk_is_cheaper(3_000, 200_000),
+        "a clustered mid-size album sorts"
+    );
+    assert!(walk_is_cheaper(5, 10), "exactly half the library walks");
+    assert!(
+        !walk_is_cheaper(0, 0),
+        "an empty album in an empty library sorts"
     );
     assert!(
-        !walk_is_cheaper(500, 25_000, 50),
-        "a sparse album's first page sorts"
-    );
-    assert!(
-        !walk_is_cheaper(500, 25_000, 500),
-        "a sparse album's last page sorts"
-    );
-    assert!(
-        !walk_is_cheaper(0, 25_000, 50),
-        "an empty album sorts (nothing to walk to)"
-    );
-    assert!(
-        !walk_is_cheaper(i64::MAX, i64::MAX, usize::MAX),
-        "the largest inputs compute in i128 without overflowing"
+        walk_is_cheaper(i64::MAX, i64::MAX),
+        "the largest inputs compute without overflowing"
     );
 }
