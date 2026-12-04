@@ -100,6 +100,46 @@ fn escape_and_cancel_close_without_changes() {
     assert!(!engine.get_item_by_id(item.id).unwrap().is_trashed);
 }
 
+/// Regression: the grid's right-click menu let keys through, so ⌘⌫ or an
+/// arrow changed or deleted the items it was about to act on.
+#[core::prelude::v1::test]
+fn an_open_grid_menu_absorbs_keys_until_escape() {
+    let (_dir, engine) = seed_library("del_menu_keys", 3);
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, engine.clone());
+    let item = first(&view, vcx);
+    right_click(vcx, leak(format!("media-card-{}", item.id.0)));
+    render_ui(vcx);
+    let selected = view.update(vcx, |app, _| {
+        assert!(app.context_menu_state.is_some(), "the menu is open");
+        app.selected_item.as_ref().map(|i| i.id)
+    });
+
+    keystrokes(vcx, "secondary-backspace down f");
+
+    assert!(
+        target(&view, vcx).is_none(),
+        "⌘⌫ does not open Delete under a menu"
+    );
+    view.update(vcx, |app, _| {
+        assert_eq!(
+            app.selected_item.as_ref().map(|i| i.id),
+            selected,
+            "↓ does not move the selection the menu acts on"
+        );
+        assert!(app.context_menu_state.is_some(), "the menu stays open");
+    });
+    assert!(
+        !engine.get_item_by_id(item.id).unwrap().is_favorite,
+        "F does not favorite under a menu"
+    );
+
+    keystrokes(vcx, "escape");
+    view.update(vcx, |app, _| {
+        assert!(app.context_menu_state.is_none(), "Escape closes the menu")
+    });
+}
+
 #[core::prelude::v1::test]
 fn context_menu_opens_dialog_and_remove_from_library_keeps_the_file() {
     let (_dir, engine) = seed_library("del_menu", 2);

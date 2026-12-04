@@ -170,9 +170,10 @@ impl LuminaApp {
             return;
         }
 
-        // The viewer's right-click menu is modal: Escape closes it and every
-        // other key (⌘A, ⌘Z, ]…) is absorbed so nothing changes what it acts on.
-        if self.viewer_shown() && self.context_menu_state.is_some() {
+        // A right-click menu (grid or viewer) is modal: Escape closes it and
+        // every other key (⌫, arrows, ⌘A, ⌘Z…) is absorbed so nothing
+        // changes or deletes what it acts on.
+        if self.context_menu_state.is_some() {
             if key == "escape" {
                 self.close_context_menu(cx);
             }

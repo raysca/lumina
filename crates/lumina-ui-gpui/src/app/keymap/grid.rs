@@ -170,10 +170,6 @@ impl LuminaApp {
         }
 
         if key == "escape" {
-            if self.context_menu_state.is_some() {
-                self.close_context_menu(cx);
-                return;
-            }
             if self.selected_indices.len() > 1 {
                 self.clear_selection(cx);
             } else if self.inspector_open {
