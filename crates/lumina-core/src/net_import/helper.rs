@@ -184,6 +184,7 @@ pub fn inspect_url_helper(
     }
     let json: Value = serde_json::from_slice(&output.stdout)
         .context("Lumina couldn't read this video's details")?;
+    refuse_live(&json)?;
     let text = |key: &str| json.get(key).and_then(Value::as_str).map(str::to_string);
 
     Ok(NetworkMediaInfo {
@@ -198,6 +199,20 @@ pub fn inspect_url_helper(
             .and_then(Value::as_u64),
         extension: "mp4",
     })
+}
+
+/// A live broadcast (or one not started yet) has no end: downloading it
+/// would record until the disk fills. Recorded videos only, as for HLS.
+fn refuse_live(json: &Value) -> Result<()> {
+    let live = json.get("is_live").and_then(Value::as_bool) == Some(true)
+        || matches!(
+            json.get("live_status").and_then(Value::as_str),
+            Some("is_live" | "is_upcoming")
+        );
+    if live {
+        bail!("This is a live broadcast. Only recorded videos can be imported.");
+    }
+    Ok(())
 }
 
 /// One `--progress-template` line: `downloaded|total|speed|vcodec`.
@@ -243,6 +258,10 @@ pub fn download_yt_dlp(
             "30",
             "--newline",
             "--no-playlist",
+            // A download started from stored details (no fresh inspect)
+            // still skips a broadcast that went live.
+            "--match-filter",
+            "!is_live",
         ])
         .args(["--progress-template", PROGRESS_TEMPLATE])
         .arg("-o")
@@ -303,6 +322,23 @@ pub fn download_yt_dlp(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn live_broadcasts_are_refused() {
+        for json in [
+            serde_json::json!({"title": "Now", "is_live": true}),
+            serde_json::json!({"title": "Soon", "live_status": "is_upcoming"}),
+        ] {
+            let err = refuse_live(&json).expect_err("a live broadcast has no end to download");
+            assert!(err.to_string().contains("live broadcast"), "{err}");
+        }
+        for json in [
+            serde_json::json!({"title": "Clip"}),
+            serde_json::json!({"title": "Replay", "is_live": false, "live_status": "was_live"}),
+        ] {
+            assert!(refuse_live(&json).is_ok(), "a recording downloads: {json}");
+        }
+    }
 
     #[test]
     fn progress_lines_parse_and_label_the_stream() {

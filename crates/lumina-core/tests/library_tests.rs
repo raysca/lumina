@@ -116,7 +116,7 @@ fn test_import_sidecars_applies_title_caption_rating_and_tags() {
         &SidecarMetadata {
             title: Some("Imported title".to_string()),
             caption: Some("Imported caption".to_string()),
-            rating: 5,
+            rating: Some(5),
             color_label: 4,
             tags: vec!["imported".to_string()],
             ..Default::default()
@@ -205,6 +205,36 @@ fn import_never_clears_rights() {
     );
     let again = engine.import_sidecars(&[item.id]).unwrap();
     assert_eq!(again.updated, 0, "an unchanged sidecar is not an update");
+
+    drop(engine);
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+}
+
+#[test]
+fn import_of_a_sidecar_without_a_rating_keeps_the_stars() {
+    let (tmp_dir, _db_path, engine, _rx) = scanned_library("xmp_no_rating");
+    let item = engine.get_item_slice(0..1).remove(0);
+    engine.catalog().set_rating(item.id, 3).unwrap();
+    // Another app's sidecar: a title, no rating.
+    std::fs::write(
+        lumina_core::xmp::sidecar_path(&item.path),
+        r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF><rdf:Description
+            xmlns:dc="http://purl.org/dc/elements/1.1/">
+            <dc:title><rdf:Alt><rdf:li xml:lang="x-default">Harbour</rdf:li></rdf:Alt></dc:title>
+            </rdf:Description></rdf:RDF></x:xmpmeta>"#,
+    )
+    .unwrap();
+    engine.import_sidecars(&[item.id]).unwrap();
+    assert_eq!(
+        engine.catalog().get_rating(item.id).unwrap(),
+        3,
+        "a sidecar that names no rating must not reset the stars to zero"
+    );
+    assert_eq!(
+        engine.get_item_by_id(item.id).unwrap().title.as_deref(),
+        Some("Harbour"),
+        "the fields it does name are imported"
+    );
 
     drop(engine);
     let _ = std::fs::remove_dir_all(&tmp_dir);
@@ -390,7 +420,7 @@ fn test_export_items_copies_files_and_writes_xmp_sidecars() {
     let metadata = read_sidecar(&copied)
         .expect("sidecar read")
         .expect("sidecar should exist");
-    assert_eq!(metadata.rating, 4);
+    assert_eq!(metadata.rating, Some(4));
     assert_eq!(metadata.caption.as_deref(), Some("Golden hour in Kyoto"));
     assert_eq!(metadata.tags, vec!["travel".to_string()]);
     assert_eq!(metadata.color_label, 5, "the color label is exported");
@@ -541,7 +571,7 @@ fn a_label_alone_gets_a_sidecar_and_a_labelless_sidecar_keeps_the_label() {
     write_sidecar(
         &item.path,
         &SidecarMetadata {
-            rating: 1,
+            rating: Some(1),
             ..Default::default()
         },
     )

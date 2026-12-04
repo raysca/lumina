@@ -57,8 +57,8 @@ impl LuminaEngine {
     }
 
     /// Imports XMP sidecars for the given items. Only values present in the
-    /// sidecar are applied (ratings always, title/caption/color label, each
-    /// rights field, the date and the GPS position when set, tags merged),
+    /// sidecar are applied (rating, title/caption/color label, each rights
+    /// field, the date and the GPS position when set, tags merged),
     /// so importing never clears metadata that the sidecar does not mention.
     pub fn import_sidecars(&self, ids: &[MediaId]) -> Result<ImportReport> {
         let before = self.edits_snapshot(ids)?;
@@ -139,8 +139,12 @@ impl LuminaEngine {
                         self.catalog.set_title(*id, metadata.title.as_deref())?;
                         changed = true;
                     }
-                    if metadata.rating != now.rating && now.rating == then.rating {
-                        self.catalog.set_rating(*id, metadata.rating)?;
+                    // A sidecar that names no rating keeps the catalog's.
+                    if let Some(rating) = metadata
+                        .rating
+                        .filter(|&rating| rating != now.rating && now.rating == then.rating)
+                    {
+                        self.catalog.set_rating(*id, rating)?;
                         changed = true;
                     }
                     // Sidecars from before labels were written carry none; that
@@ -294,7 +298,7 @@ impl LuminaEngine {
         Ok(SidecarMetadata {
             title,
             caption: captions.get(&id).cloned(),
-            rating: ratings.get(&id).copied().unwrap_or(0),
+            rating: Some(ratings.get(&id).copied().unwrap_or(0)),
             color_label: labels.get(&id).copied().unwrap_or(0),
             tags,
             source_url,
@@ -342,7 +346,7 @@ mod tests {
             &SidecarMetadata {
                 title: Some("Sidecar title".into()),
                 caption: Some("Sidecar caption".into()),
-                rating: 5,
+                rating: Some(5),
                 color_label: 4,
                 rights: crate::catalog::Rights {
                     creator: Some("Sidecar creator".into()),

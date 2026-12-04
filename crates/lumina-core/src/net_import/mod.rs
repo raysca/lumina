@@ -465,7 +465,7 @@ impl LuminaEngine {
         let sidecar = crate::xmp::SidecarMetadata {
             title: inserted.title.clone(),
             caption: None,
-            rating: 0,
+            rating: Some(0),
             color_label: 0,
             tags: Vec::new(),
             source_url: Some(info.url.clone()),

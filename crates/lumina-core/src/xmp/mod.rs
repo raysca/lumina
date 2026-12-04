@@ -26,7 +26,10 @@ pub use render::render_xmp;
 pub struct SidecarMetadata {
     pub title: Option<String>,
     pub caption: Option<String>,
-    pub rating: u8,
+    /// Stars 0..=5. `None`: the sidecar names no rating (or one Lumina
+    /// cannot read, such as -1), so an import keeps the catalog's. Lumina
+    /// always writes one.
+    pub rating: Option<u8>,
     /// 0 = none, 1..=6 = [`LABEL_NAMES`] (the catalog's `color_label`).
     pub color_label: u8,
     pub tags: Vec<String>,
@@ -53,7 +56,7 @@ impl SidecarMetadata {
             && self.caption.as_deref().unwrap_or("").trim().is_empty()
             && self.source_url.as_deref().unwrap_or("").trim().is_empty()
             && self.credit.as_deref().unwrap_or("").trim().is_empty()
-            && self.rating == 0
+            && self.rating.unwrap_or(0) == 0
             && self.color_label == 0
             && self.tags.is_empty()
             && self.rights.is_empty()
@@ -194,11 +197,26 @@ mod tests {
     }
 
     #[test]
+    fn a_sidecar_without_a_rating_names_none_and_the_element_form_is_read() {
+        assert_eq!(
+            parse_xmp(r#"<x xmp:Label="Red"/>"#).rating,
+            None,
+            "no rating in the sidecar must not read as zero stars"
+        );
+        assert_eq!(
+            parse_xmp("<rdf:Description><xmp:Rating>3</xmp:Rating></rdf:Description>").rating,
+            Some(3),
+            "the element form other editors write is read"
+        );
+        assert_eq!(parse_xmp(r#"<x xmp:Rating="0"/>"#).rating, Some(0));
+    }
+
+    #[test]
     fn render_and_parse_roundtrip() {
         let metadata = SidecarMetadata {
             title: Some("A & B <title>".to_string()),
             caption: Some("Golden hour & <Kyoto>".to_string()),
-            rating: 4,
+            rating: Some(4),
             color_label: 2,
             tags: vec!["travel".to_string(), "japan & kyoto".to_string()],
             source_url: Some("https://example.com/video.mp4?a=1&b=2".to_string()),
@@ -241,7 +259,7 @@ mod tests {
         let metadata = SidecarMetadata {
             title: Some("A title".to_string()),
             caption: Some("A caption".to_string()),
-            rating: 3,
+            rating: Some(3),
             color_label: 0,
             tags: vec!["one".to_string(), "two".to_string()],
             ..Default::default()
@@ -278,7 +296,7 @@ mod tests {
         let media = temp_media("hidden");
         fs::write(&media, b"jpeg").unwrap();
         let metadata = SidecarMetadata {
-            rating: 4,
+            rating: Some(4),
             ..Default::default()
         };
         let sidecar = written(write_library_sidecar(&media, &metadata));
@@ -288,7 +306,7 @@ mod tests {
         write_library_sidecar(
             &media,
             &SidecarMetadata {
-                rating: 5,
+                rating: Some(5),
                 ..metadata
             },
         )
@@ -298,7 +316,7 @@ mod tests {
         let exported = written(write_sidecar(
             &media,
             &SidecarMetadata {
-                rating: 2,
+                rating: Some(2),
                 ..Default::default()
             },
         ));
@@ -324,7 +342,7 @@ mod tests {
     #[test]
     fn rights_roundtrip_through_xmp() {
         let metadata = SidecarMetadata {
-            rating: 2,
+            rating: Some(2),
             tags: vec!["travel".to_string()],
             rights: full_rights(),
             ..Default::default()
@@ -377,7 +395,7 @@ mod tests {
     #[test]
     fn edited_date_roundtrips_through_xmp() {
         let metadata = SidecarMetadata {
-            rating: 1,
+            rating: Some(1),
             date_taken: Some(wall_time("2024-05-01 10:00:07")),
             ..Default::default()
         };
@@ -391,7 +409,7 @@ mod tests {
         }
         assert_eq!(parse_xmp(&xml), metadata, "the date reads back as written");
         let plain = render_xmp(&SidecarMetadata {
-            rating: 1,
+            rating: Some(1),
             ..Default::default()
         });
         assert!(

@@ -39,10 +39,13 @@ fn extract_li_values(section: &str) -> Vec<String> {
 
 /// Parses the subset of XMP that Lumina writes. Missing sections are tolerated.
 pub fn parse_xmp(xml: &str) -> SidecarMetadata {
+    // Attribute form (what Lumina and Lightroom write) or element form
+    // (other editors); absent means the sidecar says nothing about stars.
+    // XMP's -1 ("rejected") reads as no rating.
     let rating = between(xml, "xmp:Rating=\"", "\"")
+        .or_else(|| between(xml, "<xmp:Rating>", "</xmp:Rating>"))
         .and_then(|value| value.trim().parse::<u8>().ok())
-        .unwrap_or(0)
-        .min(5);
+        .map(|stars| stars.min(5));
 
     // Unknown names (a custom Lightroom label set) read as no label.
     let color_label = between(xml, "xmp:Label=\"", "\"")

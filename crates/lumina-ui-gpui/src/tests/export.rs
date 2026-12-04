@@ -170,7 +170,7 @@ fn ui_automation_export_writes_originals_and_sidecars() {
     let sidecar = lumina_core::read_sidecar(&copied)
         .unwrap()
         .expect("export should write a sidecar for annotated items");
-    assert_eq!(sidecar.rating, 5);
+    assert_eq!(sidecar.rating, Some(5));
     assert_eq!(sidecar.caption.as_deref(), Some("Export caption"));
     assert!(sidecar.tags.contains(&"exported".to_string()));
     view.update(vcx, |app, _| {
