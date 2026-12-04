@@ -231,3 +231,57 @@ fn trash_view_keeps_the_macos_trash_meaning() {
     // ponytail: not confirmed here, it would move a file to the real ~/.Trash.
     keystrokes(vcx, "escape");
 }
+
+#[core::prelude::v1::test]
+fn move_to_trash_takes_the_items_the_dialog_named_not_the_current_positions() {
+    let (_dir, engine) = seed_library("del_named_items", 4);
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, engine.clone());
+    let rows = view.update(vcx, |app, cx| {
+        let rows = app.get_active_slice(0..4);
+        app.select_item_at(rows[0].clone(), 0, cx);
+        app.selected_indices = [0, 1].into_iter().collect();
+        app.prompt_delete_selected(cx);
+        // Rows arrive while the dialog is open (a scan, the watcher): the
+        // marked positions now name the other two photos.
+        app.select_item_at(rows[2].clone(), 2, cx);
+        app.selected_indices = [2, 3].into_iter().collect();
+        app.execute_confirmed_deletion(cx);
+        rows
+    });
+    let trashed: Vec<bool> = rows
+        .iter()
+        .map(|row| engine.get_item_by_id(row.id).unwrap().is_trashed)
+        .collect();
+    assert_eq!(
+        trashed,
+        [true, true, false, false],
+        "Move to Trash must trash the two items the dialog showed, whatever the grid has selected by then"
+    );
+}
+
+#[core::prelude::v1::test]
+fn move_to_trash_still_works_when_the_selection_was_cleared_under_the_dialog() {
+    let (_dir, engine) = seed_library("del_cleared_selection", 3);
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, engine.clone());
+    let rows = view.update(vcx, |app, cx| {
+        let rows = app.get_active_slice(0..3);
+        app.select_item_at(rows[0].clone(), 0, cx);
+        app.selected_indices = [0, 1].into_iter().collect();
+        app.prompt_delete_selected(cx);
+        // A watcher batch clears a multi-selection while the dialog is open.
+        app.clear_selection(cx);
+        app.execute_confirmed_deletion(cx);
+        rows
+    });
+    let trashed: Vec<bool> = rows
+        .iter()
+        .map(|row| engine.get_item_by_id(row.id).unwrap().is_trashed)
+        .collect();
+    assert_eq!(
+        trashed,
+        [true, true, false],
+        "confirming must trash the items the dialog showed, not silently do nothing"
+    );
+}

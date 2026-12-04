@@ -234,12 +234,31 @@ impl LuminaApp {
         if let Some(st) = self.delete_confirm_state.as_ref().filter(|st| {
             st.intent == DeleteIntent::LibrarySelection && st.target == DeletionTarget::SystemTrash
         }) {
-            let single = st.item_count == 1;
+            let ids = st.item_ids.clone();
             self.delete_confirm_state = None;
-            if single {
+            // The dialog named these items. The selection is positions, which
+            // a scan or watcher batch may have moved or cleared since, so
+            // only the still-shown single item takes the selection path.
+            let shown = self.selected_item.as_ref().map(|item| item.id);
+            if ids.len() == 1 && shown == ids.first().copied() {
                 self.trash_or_restore_selected(cx);
-            } else {
-                self.batch_trash_or_restore(cx);
+            } else if !self.delete_busy(cx) {
+                // Read the before-state for undo: a search can list items
+                // that are already trashed.
+                let rows = match self.grid_state.as_ref() {
+                    Some(state) => state.engine.catalog().get_items_by_ids(&ids),
+                    None => return,
+                };
+                match rows {
+                    Ok(rows) => {
+                        let changes = rows
+                            .iter()
+                            .map(|item| (item.id, item.is_trashed, true))
+                            .collect();
+                        self.apply_trash(ids, changes, true, cx);
+                    }
+                    Err(err) => self.set_error(format!("Could not update Trash: {err:#}"), cx),
+                }
             }
             return;
         }

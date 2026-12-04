@@ -223,6 +223,9 @@ impl LuminaApp {
             .map(|item| (item.id, item.is_favorite, new_fav))
             .collect();
 
+        // In Favorites (or a favorite search) the items leave the view, and
+        // the old positions would name the next ones.
+        let held = self.hold_selection(&ids, ids.len());
         let result = if let Some(ref state) = self.grid_state {
             state.engine.batch_set_favorite(&ids, new_fav)
         } else {
@@ -237,6 +240,7 @@ impl LuminaApp {
                 }
                 self.push_undo(UndoAction::Favorite { changes });
                 self.refresh_album_counts();
+                self.reselect_held(held, cx);
                 self.show_undo_toast(
                     if new_fav {
                         format!("Added {} item(s) to favorites", ids.len())
