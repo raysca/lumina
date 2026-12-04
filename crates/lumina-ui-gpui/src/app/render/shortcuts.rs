@@ -16,6 +16,7 @@ const SHORTCUT_SECTIONS: [(&str, &[(&str, &str)]); 12] = [
             ("⌘F", "Focus search"),
             ("⌘O", "Open library…"),
             ("⇧⌘I", "Import…"),
+            ("⌥⌘U", "Import video from URL…"),
             ("⌘,", "Settings"),
             ("↑ / ↓ in Settings", "Previous / next category"),
             (
@@ -175,6 +176,7 @@ const SHORTCUT_SECTIONS: [(&str, &[(&str, &str)]); 12] = [
             ("M", "Mute"),
             ("↑ / ↓", "Volume up / down"),
             ("⌥P", "Picture-in-Picture on / off"),
+            ("⇧⌘T", "Set the frame as the video's thumbnail"),
         ],
     ),
     (
@@ -314,6 +316,17 @@ mod tests {
             .flat_map(|(_, rows)| rows.iter())
             .find(|(k, _)| *k == keys)
             .map(|r| r.1)
+    }
+
+    /// Regression: two shortcuts the menus and tooltips name were missing.
+    #[core::prelude::v1::test]
+    fn the_sheet_lists_url_import_and_video_thumbnail() {
+        assert_eq!(says("⌥⌘U"), Some("Import video from URL…"), "⌥⌘U is listed");
+        assert_eq!(
+            says("⇧⌘T"),
+            Some("Set the frame as the video's thumbnail"),
+            "⇧⌘T is listed"
+        );
     }
 
     /// Regression: the sheet listed "Z / O" for 1:1 zoom, but O opens the
