@@ -142,13 +142,14 @@ pub enum UiMessage {
     #[cfg_attr(test, allow(dead_code))]
     FolderPicked(PathBuf),
     // Only the real folder dialog sends this outside tests.
-    ExportFolderPicked(PathBuf, lumina_core::ExportPreset),
+    ExportFolderPicked(PathBuf, ExportRequest),
     /// The folder chosen for "Import into New Library…": open it, then ask
     /// for the photos to copy in once its first scan is done.
     NewLibraryPicked(PathBuf),
     /// The file chosen to reconnect a missing item. (Tests skip the picker.)
     #[cfg_attr(test, allow(dead_code))]
-    LocatePicked(lumina_core::MediaId, PathBuf),
+    /// The `u64` is the library generation the picker was opened in.
+    LocatePicked(lumina_core::MediaId, PathBuf, u64),
     /// Folders chosen in the Import… picker. (Tests skip the picker.)
     #[cfg_attr(test, allow(dead_code))]
     ImportPicked(Vec<PathBuf>),
@@ -433,4 +434,15 @@ mod format_bytes_tests {
             "a 2 TB drive reads in TB, not 1862.6 GB"
         );
     }
+}
+
+/// What an export folder picker was opened for. The dialog is not modal, so
+/// its answer exports these items, not whatever is selected when it closes,
+/// and is dropped if another library opened meanwhile (ids restart per
+/// library).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ExportRequest {
+    pub preset: lumina_core::ExportPreset,
+    pub ids: Vec<MediaId>,
+    pub library: u64,
 }

@@ -3,6 +3,7 @@
 use super::helpers::{
     app_with_library, click, keystrokes, leak, render_ui, right_click, seed_library,
 };
+use crate::app::types::UiMessage;
 use crate::views::sidebar::AlbumSelection;
 use crate::*;
 use lumina_core::SystemAlbum;
@@ -415,6 +416,36 @@ fn locate_outside_library_shows_banner() {
             "a file outside the library is refused with a reason, got {error:?}"
         );
         assert!(app.missing_items.contains(&id), "the item stays missing");
+    });
+    drop(view);
+    let _ = std::fs::remove_file(&outside);
+}
+
+/// Regression: the Locate picker is not modal; a file picked after another
+/// library opened reconnected that library's row with the same id.
+#[core::prelude::v1::test]
+fn a_locate_picked_after_a_library_switch_is_dropped() {
+    let (temp_dir, engine) = seed_library("missing_locate_stale", 1);
+    let gone = temp_dir.join("photo_00.jpg");
+    std::fs::remove_file(&gone).unwrap();
+    let id = engine.catalog().mark_missing_under(&gone).unwrap().missing[0];
+    let outside = std::env::temp_dir().join(format!("lumina_stale_{}.jpg", std::process::id()));
+    std::fs::write(&outside, b"elsewhere").unwrap();
+
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, engine);
+    view.update(vcx, |app, cx| {
+        let opened_in = app.library_generation;
+        app.library_generation += 1;
+        app.handle_ui_message(UiMessage::LocatePicked(id, outside.clone(), opened_in), cx);
+    });
+    vcx.run_until_parked();
+
+    view.update(vcx, |app, _| {
+        assert_eq!(
+            app.error_message, None,
+            "a pick from the previous library is not applied (it would be refused here)"
+        );
     });
     drop(view);
     let _ = std::fs::remove_file(&outside);

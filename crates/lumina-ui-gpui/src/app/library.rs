@@ -318,9 +318,14 @@ impl LuminaApp {
             self.set_error("Select at least one item to export", cx);
             return;
         }
+        let request = crate::app::types::ExportRequest {
+            preset,
+            ids: selected,
+            library: self.library_generation,
+        };
         // Tests record the request instead of opening a real dialog.
         #[cfg(test)]
-        EXPORT_PICKS.with(|picks| picks.borrow_mut().push(preset));
+        EXPORT_PICKS.with(|picks| picks.borrow_mut().push(request));
         #[cfg(not(test))]
         {
             let tx = self.ui_tx.clone();
@@ -328,14 +333,14 @@ impl LuminaApp {
                 if let Some(handle) = rfd::AsyncFileDialog::new()
                     .set_title(format!(
                         "Export {}",
-                        crate::i18n::plural("header.items", selected.len())
+                        crate::i18n::plural("header.items", request.ids.len())
                     ))
                     .pick_folder()
                     .await
                 {
                     let _ = tx.send_blocking(UiMessage::ExportFolderPicked(
                         handle.path().to_path_buf(),
-                        preset,
+                        request,
                     ));
                 }
             })
@@ -591,7 +596,7 @@ impl LuminaApp {
 thread_local! {
     /// Folder pickers the app asked to open on this test thread.
     pub(crate) static FOLDER_PICKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-    /// Export folder pickers asked for on this thread, by preset.
-    pub(crate) static EXPORT_PICKS: std::cell::RefCell<Vec<ExportPreset>> =
+    /// Export folder pickers asked for on this thread.
+    pub(crate) static EXPORT_PICKS: std::cell::RefCell<Vec<crate::app::types::ExportRequest>> =
         const { std::cell::RefCell::new(Vec::new()) };
 }

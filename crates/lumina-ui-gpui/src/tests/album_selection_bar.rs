@@ -113,7 +113,7 @@ fn album_selection_bar_actions() {
     EXPORT_PICKS.with(|picks| picks.borrow_mut().clear());
     click(vcx, "album-bar-export");
     assert_eq!(
-        EXPORT_PICKS.with(|picks| picks.borrow().clone()),
+        EXPORT_PICKS.with(|picks| picks.borrow().iter().map(|p| p.preset).collect::<Vec<_>>()),
         vec![ExportPreset::Originals],
         "Export… asks for a folder to export the originals"
     );

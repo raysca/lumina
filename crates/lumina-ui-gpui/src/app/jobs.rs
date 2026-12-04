@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use gpui::*;
-use lumina_core::{ExportPreset, ExportReport, ImportReport};
+use lumina_core::{ExportPreset, ExportReport, ImportReport, MediaId};
 
 use crate::app::LuminaApp;
 use crate::i18n::t;
@@ -35,20 +35,32 @@ impl ForegroundJobs {
 }
 
 impl LuminaApp {
-    /// Exports the selection into `folder` as `preset` in the background:
-    /// originals with XMP sidecars, or edited JPEGs. A second export while
-    /// one runs is refused.
-    pub fn export_to_folder(
+    /// Exports the selection, as the picker's answer would (tests skip it).
+    #[cfg(test)]
+    pub(crate) fn export_to_folder(
         &mut self,
         folder: PathBuf,
         preset: ExportPreset,
+        cx: &mut Context<Self>,
+    ) {
+        let ids = self.get_selected_ids();
+        self.export_items_to_folder(folder, preset, ids, cx);
+    }
+
+    /// Exports `ids` (of the open library) into `folder` as `preset` in the
+    /// background: originals with XMP sidecars, or edited JPEGs. A second
+    /// export while one runs is refused.
+    pub(crate) fn export_items_to_folder(
+        &mut self,
+        folder: PathBuf,
+        preset: ExportPreset,
+        ids: Vec<MediaId>,
         cx: &mut Context<Self>,
     ) {
         if self.jobs.export.is_some() {
             self.show_warning_toast(t("jobs.export_running"), cx);
             return;
         }
-        let ids = self.get_selected_ids();
         if ids.is_empty() {
             return;
         }

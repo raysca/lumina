@@ -390,11 +390,17 @@ impl LuminaApp {
                 self.import.import_after_open = (self.welcome.retry_generation != ticket)
                     .then_some(self.welcome.retry_generation);
             }
-            UiMessage::ExportFolderPicked(folder, preset) => {
-                self.export_to_folder(folder, preset, cx);
+            // The pickers are not modal: another library may have opened
+            // while one was up, and its ids name other files.
+            UiMessage::ExportFolderPicked(folder, request) => {
+                if request.library == self.library_generation {
+                    self.export_items_to_folder(folder, request.preset, request.ids, cx);
+                }
             }
-            UiMessage::LocatePicked(id, path) => {
-                self.apply_locate(id, path, cx);
+            UiMessage::LocatePicked(id, path, library) => {
+                if library == self.library_generation {
+                    self.apply_locate(id, path, cx);
+                }
             }
             UiMessage::ImportPicked(paths) => {
                 self.begin_import(paths, cx);
