@@ -52,6 +52,9 @@ install -Dm644 LICENSE "$PKG_ROOT/usr/share/doc/lumina/copyright"
 # About > MIT License / Acknowledgements open these (app/preferences.rs).
 install -Dm644 LICENSE "$PKG_ROOT/usr/share/lumina/LICENSE"
 install -Dm644 THIRD_PARTY_NOTICES.md "$PKG_ROOT/usr/share/lumina/THIRD_PARTY_NOTICES.md"
+# The licence texts of the Rust crates built in (THIRD_PARTY_NOTICES.md).
+python3 scripts/crate_licenses.py target/CRATE_LICENSES.txt
+install -Dm644 target/CRATE_LICENSES.txt "$PKG_ROOT/usr/share/lumina/CRATE_LICENSES.txt"
 # The bundled fonts and icon set ship beside the app; their licenses must
 # travel with them.
 for license in resources/fonts/Inter-LICENSE.txt \

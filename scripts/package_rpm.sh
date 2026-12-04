@@ -54,6 +54,9 @@ install -Dm644 LICENSE "$PAYLOAD/usr/share/licenses/lumina/LICENSE"
 # About > MIT License / Acknowledgements open these (app/preferences.rs).
 install -Dm644 LICENSE "$PAYLOAD/usr/share/lumina/LICENSE"
 install -Dm644 THIRD_PARTY_NOTICES.md "$PAYLOAD/usr/share/lumina/THIRD_PARTY_NOTICES.md"
+# The licence texts of the Rust crates built in (THIRD_PARTY_NOTICES.md).
+python3 scripts/crate_licenses.py target/CRATE_LICENSES.txt
+install -Dm644 target/CRATE_LICENSES.txt "$PAYLOAD/usr/share/lumina/CRATE_LICENSES.txt"
 for license in resources/fonts/Inter-LICENSE.txt \
     resources/fonts/InterTight-OFL.txt resources/fonts/JetBrainsMono-OFL.txt \
     resources/icons/LICENSE; do

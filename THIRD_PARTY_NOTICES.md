@@ -191,6 +191,8 @@ Lumina only runs the `ffmpeg` executable as a separate process.
 The UI framework is GPUI Kit (`gpui-kit`, `gpui-base`) and the GPUI snapshot
 it pins (`gpui-pre-*`), all Apache-2.0. Its optional component and icon-asset
 features are off, so no gpui-component code or Lucide icons are built in. The full dependency
-graph and versions are pinned in `Cargo.lock`. License
-texts for each crate are available from its publishing source (crates.io) and
-should be reviewed before redistribution.
+graph and versions are pinned in `Cargo.lock`. The licence texts the crates
+built into Lumina ship with their sources are beside this file as
+`CRATE_LICENSES.txt`, generated when the package is built
+(`scripts/crate_licenses.py`). A crate that ships no licence file is listed
+there with its SPDX licence and the authors its manifest names.

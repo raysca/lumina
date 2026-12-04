@@ -46,6 +46,8 @@ optdepends=(
 )
 makedepends=(
   'cargo'
+  # scripts/crate_licenses.py writes the crates' licence texts.
+  'python'
   'desktop-file-utils'
   'appstream'
   'pkgconf'
@@ -77,6 +79,9 @@ package() {
   # About > MIT License / Acknowledgements open these (app/preferences.rs).
   install -Dm644 LICENSE "$pkgdir/usr/share/lumina/LICENSE"
   install -Dm644 THIRD_PARTY_NOTICES.md "$pkgdir/usr/share/lumina/THIRD_PARTY_NOTICES.md"
+  # The licence texts of the Rust crates built in (THIRD_PARTY_NOTICES.md).
+  python3 scripts/crate_licenses.py target/CRATE_LICENSES.txt
+  install -Dm644 target/CRATE_LICENSES.txt "$pkgdir/usr/share/lumina/CRATE_LICENSES.txt"
   for _lic in resources/fonts/Inter-LICENSE.txt \
       resources/fonts/InterTight-OFL.txt resources/fonts/JetBrainsMono-OFL.txt \
       resources/icons/LICENSE; do

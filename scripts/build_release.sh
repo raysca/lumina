@@ -57,6 +57,9 @@ cp resources/Info.plist "$BUNDLE_DIR/Contents/Info.plist"
 cp resources/Lumina.icns "$BUNDLE_DIR/Contents/Resources/Lumina.icns"
 # About → MIT License / Acknowledgements open these.
 install -m 644 LICENSE THIRD_PARTY_NOTICES.md "$BUNDLE_DIR/Contents/Resources/"
+# The licence texts of the Rust crates built in (THIRD_PARTY_NOTICES.md).
+python3 scripts/crate_licenses.py target/CRATE_LICENSES.txt
+install -m 644 target/CRATE_LICENSES.txt "$BUNDLE_DIR/Contents/Resources/"
 
 # Bundle the pinned yt-dlp and ffmpeg (network import). The fetch scripts
 # verify their SHA-256 and fail the build on any error; LUMINA_BUNDLE_DEPS=0

@@ -32,7 +32,8 @@ DESKTOP="/usr/share/applications/${APP_ID}.desktop"
 METAINFO="/usr/share/metainfo/${APP_ID}.metainfo.xml"
 ICON="/usr/share/icons/hicolor/512x512/apps/${APP_ID}.png"
 for installed in "$DESKTOP" "$METAINFO" "$ICON" \
-    /usr/share/lumina/LICENSE /usr/share/lumina/THIRD_PARTY_NOTICES.md; do
+    /usr/share/lumina/LICENSE /usr/share/lumina/THIRD_PARTY_NOTICES.md \
+    /usr/share/lumina/CRATE_LICENSES.txt; do
     [[ -e "$installed" ]] || { echo "Package did not install $installed" >&2; exit 1; }
 done
 desktop-file-validate "$DESKTOP"

@@ -152,6 +152,9 @@ modules:
       # About > MIT License / Acknowledgements open these (app/preferences.rs).
       - install -Dm644 LICENSE /app/share/lumina/LICENSE
       - install -Dm644 THIRD_PARTY_NOTICES.md /app/share/lumina/THIRD_PARTY_NOTICES.md
+      # The licence texts of the Rust crates built in (THIRD_PARTY_NOTICES.md).
+      - python3 scripts/crate_licenses.py target/CRATE_LICENSES.txt --offline
+      - install -Dm644 target/CRATE_LICENSES.txt /app/share/lumina/CRATE_LICENSES.txt
       - install -Dm644 resources/fonts/Inter-LICENSE.txt /app/share/licenses/io.github.raysca.Lumina/Inter-LICENSE.txt
       - install -Dm644 resources/fonts/InterTight-OFL.txt /app/share/licenses/io.github.raysca.Lumina/InterTight-OFL.txt
       - install -Dm644 resources/fonts/JetBrainsMono-OFL.txt /app/share/licenses/io.github.raysca.Lumina/JetBrainsMono-OFL.txt
