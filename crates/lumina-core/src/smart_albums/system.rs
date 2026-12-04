@@ -96,7 +96,14 @@ impl SystemAlbum {
                 "(m.media_type = 'raw' OR m.file_name LIKE '%.arw' OR m.file_name LIKE '%.cr3' OR m.file_name LIKE '%.cr2' OR m.file_name LIKE '%.nef' OR m.file_name LIKE '%.dng' OR m.file_name LIKE '%.rw2' OR m.file_name LIKE '%.orf' OR m.file_name LIKE '%.raf') AND m.is_trashed = 0 AND m.is_hidden = 0"
             }
             SystemAlbum::Screenshots => {
-                "(m.file_name LIKE '%screen%' OR m.file_name LIKE '%Screen%' OR m.file_name LIKE '%Screenshot%' OR m.file_name LIKE '%Screen Shot%' OR (m.make IS NULL AND m.model IS NULL AND m.lens IS NULL AND m.focal_length IS NULL AND m.iso IS NULL AND m.width > 0 AND m.height > 0 AND ((CAST(m.width AS REAL)/m.height >= 1.5 AND CAST(m.width AS REAL)/m.height <= 2.4) OR (CAST(m.height AS REAL)/m.width >= 1.5 AND CAST(m.height AS REAL)/m.width <= 2.4)))) AND m.is_trashed = 0 AND m.is_hidden = 0"
+                // Images only (a screen recording is a video). A file named as
+                // macOS, Windows, GNOME and Android name screenshots, or an
+                // iPhone-style one: a PNG with no camera data in a phone's
+                // aspect. A camera-less JPEG at 16:9 is an export or a
+                // wallpaper, not a screenshot. The unary `+` keeps SQLite
+                // off idx_media_type, whose pick would sort every image on
+                // each page instead of walking the timeline index.
+                "+m.media_type = 'image' AND (m.file_name LIKE '%screenshot%' OR m.file_name LIKE 'screen shot%' OR (m.file_name LIKE '%.png' AND m.make IS NULL AND m.model IS NULL AND m.lens IS NULL AND m.focal_length IS NULL AND m.iso IS NULL AND m.width > 0 AND m.height > 0 AND ((CAST(m.width AS REAL)/m.height >= 1.5 AND CAST(m.width AS REAL)/m.height <= 2.4) OR (CAST(m.height AS REAL)/m.width >= 1.5 AND CAST(m.height AS REAL)/m.width <= 2.4)))) AND m.is_trashed = 0 AND m.is_hidden = 0"
             }
             SystemAlbum::LongExposures => {
                 "m.exposure_time IS NOT NULL AND m.exposure_time != '' AND m.exposure_time NOT LIKE '%/%' AND CAST(m.exposure_time AS REAL) >= 1.0 AND m.is_trashed = 0 AND m.is_hidden = 0"
