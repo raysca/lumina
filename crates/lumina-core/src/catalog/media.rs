@@ -141,6 +141,10 @@ impl Catalog {
                 "#,
             )?;
 
+            // A missing row with this file's inode, size and modification
+            // time is the same file, moved: a move keeps all three. Inodes
+            // are reused, so inode and size alone could hand a deleted
+            // photo's edits to an unrelated new file.
             let mut reconnect = tx.prepare_cached(
                 r#"
                 UPDATE media_items SET file_path = ?1, parent_dir = ?2, file_name = ?3,
@@ -150,6 +154,7 @@ impl Catalog {
                     JOIN media_items m ON m.id = s.media_id
                     WHERE s.missing_since_epoch_ms IS NOT NULL
                       AND s.file_inode = ?4 AND m.file_size = ?5
+                      AND m.mtime_epoch_ms = ?10
                       AND (s.volume_id IS NULL OR s.volume_id = ?6)
                     ORDER BY s.missing_since_epoch_ms DESC LIMIT 1
                 )
@@ -216,6 +221,7 @@ impl Catalog {
                         root_id,
                         rel_path,
                         rel_parent,
+                        item.mtime_epoch_ms,
                     ])?;
                     let folded = path_str.to_lowercase();
                     let alias = aliases

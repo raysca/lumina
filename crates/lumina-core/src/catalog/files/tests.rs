@@ -171,6 +171,34 @@ fn upsert_ignores_inode_match_with_different_size() {
     assert!(catalog.get_missing_ids().unwrap().contains(&item.id));
 }
 
+/// Regression: inodes are reused. A new file that got a deleted photo's
+/// inode and happened to share its size took over the deleted photo's row
+/// (tags, rating, edits). A move keeps the modification time; a new file
+/// does not.
+#[test]
+fn upsert_ignores_inode_match_with_different_mtime() {
+    let dir = TempDir::new("reconnect_mtime");
+    let path = dir.write("a.jpg", b"same bytes");
+    let catalog = Catalog::open_in_memory().unwrap();
+    let item = ingest(&catalog, &path);
+    set_missing(&catalog, item.id);
+
+    let new = dir.0.join("b.jpg");
+    std::fs::rename(&path, &new).unwrap();
+    let mut touched = item_at(&new);
+    touched.mtime_epoch_ms += 3_600_000;
+    let other = catalog
+        .insert_or_update_batch(&[touched])
+        .expect("upsert must succeed")
+        .remove(0);
+
+    assert_ne!(
+        other.id, item.id,
+        "same inode and size, new time is another file"
+    );
+    assert!(catalog.get_missing_ids().unwrap().contains(&item.id));
+}
+
 #[test]
 fn signatures_exclude_missing_rows() {
     let dir = TempDir::new("signatures");
@@ -267,6 +295,31 @@ fn split_rename_folds_new_row() {
         "the new row's edits merge"
     );
     assert!(catalog.get_missing_ids().unwrap().is_empty());
+}
+
+/// Regression: a new file that reused a just-deleted photo's inode (same
+/// size) was folded into it, taking over its edits. A move keeps the time.
+#[test]
+fn a_new_file_on_a_reused_inode_does_not_fold() {
+    let dir = TempDir::new("fold_mtime");
+    let old = dir.write("a.jpg", b"same");
+    let catalog = Catalog::open_in_memory().unwrap();
+    let a = ingest(&catalog, &old).id;
+    let new = dir.0.join("b.jpg");
+    std::fs::rename(&old, &new).unwrap();
+    let mut other = item_at(&new);
+    other.mtime_epoch_ms += 3_600_000;
+    let b = catalog
+        .insert_or_update_batch(&[other])
+        .expect("upsert must succeed")
+        .remove(0)
+        .id;
+    assert_ne!(a, b);
+
+    let change = catalog.mark_missing_under(&old).unwrap();
+
+    assert!(change.folded.is_empty(), "a different time is another file");
+    assert_eq!(change.missing, vec![a], "the deleted photo is missing");
 }
 
 #[test]

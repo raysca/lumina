@@ -78,24 +78,45 @@ impl Catalog {
 
         let mut conn = self.conn.lock();
         let tx = conn.transaction()?;
-        let gone: Vec<(i64, i64, Option<i64>, Option<String>)> = {
+        /// A row whose file just went, and what identifies that file.
+        struct Gone {
+            id: i64,
+            size: i64,
+            mtime: i64,
+            inode: Option<i64>,
+            volume: Option<String>,
+        }
+        let gone: Vec<Gone> = {
             let mut stmt = tx.prepare_cached(
                 r#"
-                SELECT m.id, m.file_size, s.file_inode, s.volume_id
+                SELECT m.id, m.file_size, m.mtime_epoch_ms, s.file_inode, s.volume_id
                 FROM media_items m LEFT JOIN media_file_state s ON s.media_id = m.id
                 WHERE (m.file_path = ?1 OR (m.file_path >= ?2 AND m.file_path < ?3))
                   AND s.missing_since_epoch_ms IS NULL;
                 "#,
             )?;
             let rows = stmt.query_map(params![exact, lower, upper], |row| {
-                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+                Ok(Gone {
+                    id: row.get(0)?,
+                    size: row.get(1)?,
+                    mtime: row.get(2)?,
+                    inode: row.get(3)?,
+                    volume: row.get(4)?,
+                })
             })?;
             rows.collect::<rusqlite::Result<_>>()?
         };
 
         let mut change = MissingChange::default();
         let root = self.root_context();
-        for (id, file_size, inode, gone_volume) in gone {
+        for Gone {
+            id,
+            size: file_size,
+            mtime,
+            inode,
+            volume: gone_volume,
+        } in gone
+        {
             let volume = gone_volume
                 .as_deref()
                 .or_else(|| root.as_ref().map(|root| root.volume_id.as_str()));
@@ -106,7 +127,10 @@ impl Catalog {
                         r#"
                         SELECT m.id FROM media_items m
                         JOIN media_file_state s ON s.media_id = m.id
+                        -- Same inode, size and time: a move keeps all three,
+                        -- a new file that reused the inode does not.
                         WHERE s.file_inode = ?1 AND m.file_size = ?2 AND m.id != ?3
+                          AND m.mtime_epoch_ms = ?9
                           AND s.missing_since_epoch_ms IS NULL
                           AND s.volume_id IS ?8
                           AND m.added_epoch_ms >= ?4
@@ -122,7 +146,8 @@ impl Catalog {
                             exact,
                             lower,
                             upper,
-                            volume
+                            volume,
+                            mtime
                         ],
                         |row| row.get::<_, i64>(0),
                     )
