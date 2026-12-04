@@ -242,10 +242,16 @@ all_true="{\"dry_run\":false,\"gates\":{$core,\"macos_signed\":true,\"macos_nota
 if [[ "$(verdict "$d" "$all_true")" == "publish" ]]; then pass "policy publishes a fully signed release"; else fail "policy publishes a fully signed release"; fi
 
 adhoc="{\"dry_run\":false,\"gates\":{$core,\"macos_signed\":false,\"macos_notarized\":false}}"
-if [[ "$(verdict "$d" "$adhoc")" == "draft-prerelease" ]]; then pass "policy keeps an ad-hoc build a pre-release draft"; else fail "policy keeps an ad-hoc build a pre-release draft"; fi
+if [[ "$(verdict "$d" "$adhoc")" == "publish" ]]; then pass "policy publishes an ad-hoc build that passes the core gates"; else fail "policy publishes an ad-hoc build that passes the core gates"; fi
 
 signed_only="{\"dry_run\":false,\"gates\":{$core,\"macos_signed\":true,\"macos_notarized\":false}}"
-if [[ "$(verdict "$d" "$signed_only")" == "draft-prerelease" ]]; then pass "policy keeps a signed-only build a pre-release draft"; else fail "policy keeps a signed-only build a pre-release draft"; fi
+if [[ "$(verdict "$d" "$signed_only")" == "publish" ]]; then pass "policy publishes a signed-only build that passes the core gates"; else fail "policy publishes a signed-only build that passes the core gates"; fi
+
+absent="{\"dry_run\":false,\"gates\":{\"version_match\":true,\"tag_plain_semver\":true,\"on_main\":true,\"tag_is_new\":true,\"linux_signed\":true,\"manifest_signed\":true,\"macos_signed\":false,\"macos_notarized\":false}}"
+if [[ "$(verdict "$d" "$absent")" == "draft" ]]; then pass "policy drafts when a core gate is absent"; else fail "policy drafts when a core gate is absent"; fi
+
+adhoc_off_main="{\"dry_run\":false,\"gates\":{\"version_match\":true,\"tag_plain_semver\":true,\"on_main\":false,\"ci_green\":true,\"tag_is_new\":true,\"linux_signed\":true,\"manifest_signed\":true,\"macos_signed\":false,\"macos_notarized\":false}}"
+if [[ "$(verdict "$d" "$adhoc_off_main")" == "draft" ]]; then pass "policy drafts an ad-hoc build with a failed core gate"; else fail "policy drafts an ad-hoc build with a failed core gate"; fi
 
 no_manifest="{\"dry_run\":false,\"gates\":{\"version_match\":true,\"tag_plain_semver\":true,\"on_main\":true,\"ci_green\":true,\"tag_is_new\":true,\"linux_signed\":true,\"manifest_signed\":false,\"macos_signed\":true,\"macos_notarized\":true}}"
 if [[ "$(verdict "$d" "$no_manifest")" == "draft" ]]; then pass "policy drafts without a manifest"; else fail "policy drafts without a manifest"; fi

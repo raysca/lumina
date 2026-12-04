@@ -292,17 +292,18 @@ hdiutil verify target/release/bundle/osx/Lumina-*.dmg
 cd target/release/bundle/osx && shasum -a 256 -c SHA256SUMS.txt
 ```
 
-A pushed `v*` tag runs the release workflow, which publishes only a fully signed
-build automatically and otherwise leaves a draft. The release-script logic is
+A pushed `v*` tag means the build is tested and ready: the release workflow
+publishes it as a normal release, marked latest, when the core gates pass, and
+otherwise leaves a draft. The release-script logic is
 covered by `scripts/tests/*` (run by the `release-scripts` CI job) and by the
 `release.yml` dry run (`gh workflow run release.yml -f dry_run=true`).
 
-Unsigned/ad-hoc artifacts are for local testing only and must not be published
-as a normal release. The one exception is the documented ad-hoc **preview**
-release (before a Developer ID exists): it is published as a GitHub
-pre-release, its notes carry the Gatekeeper approval steps, and it is never
-presented as a supported or self-updating release. See `RELEASING.md`.
-Signing requires certificates and secrets described in `RELEASING.md`.
+Until a Developer ID exists, macOS release builds are ad-hoc signed. They
+publish as normal releases like any other tag; their notes carry the
+Gatekeeper approval steps and never claim notarization. Locally built
+unsigned artifacts are for testing only and are never uploaded by hand. See
+`RELEASING.md`. Signing requires certificates and secrets described in
+`RELEASING.md`.
 
 ## 9. Independent agent reviews
 
@@ -411,11 +412,13 @@ data safety, or required documentation. Those are part of the feature.
   tag. Pushing a `v*` tag runs `.github/workflows/release.yml`, whose
   `preflight` gates require the tag to be plain semver, match every version
   file, sit on `main`, and have a green `ci.yml` run before anything builds.
-- The release auto-publishes only a fully signed build: Developer ID signed and
-  notarized macOS, a signed Linux package, and a signed `update.json`. Anything
-  less stays a draft (a pre-release when macOS is ad-hoc or signed-only). Never
-  publish an unsigned or unnotarized build as a normal release. See
-  `RELEASING.md`.
+- The release publishes itself as a normal release, marked latest, when the
+  core gates pass: version files match the tag, plain semver, on `main`, green
+  `ci.yml`, a new tag, a signed Linux package, and a signed `update.json`. A
+  failed core gate leaves a draft. macOS signing and notarization do not
+  decide it; an un-notarized build's notes carry the Gatekeeper steps. Never
+  publish a release whose update manifest is unsigned or whose core gates
+  failed. The update trust rules in §5.4 are unchanged. See `RELEASING.md`.
 - `make release-dry-run` and `gh workflow run release.yml -f dry_run=true` check
   the gates and build without creating a tag or release.
 
@@ -437,18 +440,17 @@ A change is done only when all applicable items are true:
 
 - Semantic/AI search is not implemented in this tree; do not describe it as
   complete.
-- The updater has nothing to offer yet: the only published release is a
-  pre-release, so a signed build (or Linux, which follows the stable
-  channel) finds no full release. A preview build reads the whole release
-  list and does find it, so the preview channel is exercisable; the stable
-  channel's notarization half is not, and needs Developer ID signing, which
-  the project does not have.
+- The updater has nothing to offer until the next tag publishes: the only
+  published release (v0.2.0) is a pre-release, which the stable channel (and
+  Linux) skips. Tagged releases now publish as normal releases, so every
+  channel finds the next one. The stable channel's notarization half is still
+  unexercised: it needs Developer ID signing, which the project does not have.
 - OS-level UI interaction tests require Accessibility permission; skip explicitly.
 - AccessKit roles cover the text fields and many controls but not all, and
   the element tree has not been checked with VoiceOver; native menus and the
   palette are the current accessible paths.
-- Signing/notarization requires Apple credentials; CI release artifacts are
-  drafts until verified and published.
+- Signing/notarization requires Apple credentials; until then macOS releases
+  are ad-hoc signed and users approve the first launch in System Settings.
 - DMG creation may be blocked in sandboxed sessions; use `LUMINA_SKIP_DMG=1`
   only for local verification, not as a release substitute.
 - Windows is a planned release target. On Linux, HEIC and RAW preview decoding

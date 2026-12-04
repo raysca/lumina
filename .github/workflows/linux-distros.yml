@@ -100,7 +100,10 @@ jobs:
         run: xvfb-run -a ./scripts/live_ui_smoke.sh
 
       - name: Build and verify Arch package
+        # makepkg runs as builder, who cannot see root's rustup toolchain, so
+        # it needs Arch's cargo (the PKGBUILD makedepends) installed up front.
         run: |
+          pacman -S --noconfirm --needed rust
           useradd -m builder
           chown -R builder:builder "$GITHUB_WORKSPACE"
           su - builder -c "cd '$GITHUB_WORKSPACE/packaging/arch' && makepkg -s --noconfirm"

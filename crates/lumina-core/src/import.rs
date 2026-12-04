@@ -369,14 +369,11 @@ fn copy_file(
 /// [`io::ErrorKind::Unsupported`], leaving macOS's `ENOTSUP` (45) as
 /// `Uncategorized`. Both `fcopyfile` and `link` return `ENOTSUP` on macOS.
 fn is_unsupported(err: &io::Error) -> bool {
-    if err.kind() == io::ErrorKind::Unsupported {
-        return true;
-    }
     #[cfg(target_os = "macos")]
     if err.raw_os_error() == Some(libc::ENOTSUP) {
         return true;
     }
-    false
+    err.kind() == io::ErrorKind::Unsupported
 }
 
 /// Copies the bytes of `source` to `destination`.

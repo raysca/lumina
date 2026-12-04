@@ -51,8 +51,11 @@ VERSION := 0.2.0
 EOF
     printf '#!/bin/sh\nexit 0\n' > "$dir/bin/cargo"
     chmod +x "$dir/bin/cargo"
-    ( cd "$dir" && git init -q && git add -A \
-        && git -c user.email=t@t -c user.name=t commit -qm init )
+    # A repo-local identity: `version.sh tag` makes an annotated tag, which
+    # needs a tagger, and CI runners have no global git identity to fall
+    # back on.
+    ( cd "$dir" && git init -q && git config user.email t@t && git config user.name t \
+        && git add -A && git commit -qm init )
     echo "$dir"
 }
 
