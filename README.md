@@ -153,7 +153,7 @@ Download the latest build from [GitHub Releases](https://github.com/raysca/lumin
 | Platform | Status | Package | Notes |
 | --- | --- | --- | --- |
 | **macOS 12+** (Apple silicon & Intel) | Supported (preview builds) | `.dmg` / `.zip` | Ad-hoc signed; see Gatekeeper note below |
-| **Linux** (`x86_64`, Ubuntu 24.04+) | In development | `.deb` | HEIC and RAW previews are macOS-only for now ([Linux notes](docs/linux.md)) |
+| **Linux** (`x86_64`, Ubuntu 24.04+) | Supported (preview builds) | `.deb` | HEIC and RAW previews are macOS-only for now ([Linux notes](docs/linux.md)) |
 | **Windows** | Planned | — | Track progress in [ROADMAP.md](ROADMAP.md) |
 
 > [!WARNING]
