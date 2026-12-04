@@ -918,6 +918,22 @@ fn primary_q_quits_from_the_welcome_screen() {
     });
 }
 
+/// Regression: a Dock quit, logout or shutdown reaches only GPUI's quit
+/// observers, and they stopped the player without saving the session.
+#[core::prelude::v1::test]
+fn any_quit_saves_the_session() {
+    let mut cx = crate::tests::TestApp::single();
+    let _ = welcome_with_recents(&mut cx, Vec::new());
+    let saves = crate::app::state::SAVE_COUNT.with(|c| c.get());
+
+    cx.quit();
+
+    assert!(
+        crate::app::state::SAVE_COUNT.with(|c| c.get()) > saves,
+        "every quit writes the config (a test-only no-op save, AGENTS §2)"
+    );
+}
+
 /// Regression: Ctrl+Q was checked after the dialog key handler, so an open
 /// dialog swallowed it; and ⌘Q was not handled on macOS at all.
 #[core::prelude::v1::test]

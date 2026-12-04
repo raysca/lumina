@@ -996,8 +996,14 @@ impl LuminaApp {
         // and shutdown reach GPUI's quit observers (applicationWillTerminate).
         // After `request_quit` already installed it, this is a no-op.
         cx.on_app_quit(|app: &mut Self, cx| {
-            // As in `request_quit`: no player may outlive the app.
+            // As in `request_quit`: no player may outlive the app, and the
+            // session changed since the last debounced save is written (a
+            // Dock quit, logout or shutdown never passes `request_quit`).
             app.stop_video_player();
+            if !app.save_config() {
+                // No banner is seen after quit; the log keeps it.
+                log::error!("{}", app.error_message.clone().unwrap_or_default());
+            }
             app.install_update_on_quit(cx);
             async {}
         })
