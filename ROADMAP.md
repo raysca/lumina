@@ -66,8 +66,8 @@ exercised with real signing/notarization credentials.
 **Known gaps at this baseline:** no light theme; no subtitles; no on-device
 semantic search; no in-app update mechanism; many controls now carry AccessKit
 roles and labels, but none has been checked with VoiceOver; Windows is planned
-and Linux is in development (native CI build and tests, an internal unsigned
-`.deb`, a GStreamer player), and neither is supported. Deferred features are
+and Linux was in development (native CI build and tests, an internal unsigned
+`.deb`, a GStreamer player); Linux is now supported (see §13). Deferred features are
 listed under [Deferred and open items](#deferred-and-open-items).
 
 ## The Grade A quality bar
@@ -529,12 +529,12 @@ mode (seek <1 ms, query <5 ms, smart album <8 ms).
 
 ## 13. Platform and release
 
-**Current:** macOS 12+ is the only supported platform; universal build,
-signing, notarization, DMG/zip and tag-driven release workflow are implemented
-but not yet exercised with real credentials, and no release has been tagged.
-Linux is in development: CI builds and tests it natively and builds an
-internal unsigned `.deb`, and video plays through GStreamer. Windows is
-planned. See [RELEASING.md](RELEASING.md#windows-planned-linux-in-development)
+**Current:** macOS 12+ and Linux (x86_64) are supported. The universal macOS
+build, DMG/zip and tag-driven release workflow run; macOS builds are ad-hoc
+signed until a Developer ID exists, so notarization is unexercised. Linux
+ships a signed `.deb` (Flatpak in draft), CI builds and tests it natively, and
+video plays through GStreamer; its manual desktop pass is not yet recorded.
+Windows is planned. See [RELEASING.md](RELEASING.md#windows-planned-linux-release-checks)
 and [docs/linux.md](docs/linux.md).
 
 **Target:**
@@ -647,7 +647,7 @@ credentials, and see no secrets in config, database, logs or diagnostics.
 | P1 | Mid | Light/system theme, accent, density, motion settings | 0.7 | UX-4 consistency. |
 | P1 | Mid | Accessibility bridge, focus order, reduced motion | 0.7 | Grade A requirement. |
 | P1 | Mid | Locale catalog (one non-English locale) | 0.7 | i18n proof. |
-| P2 | Lower | Windows/Linux port | 0.8 | Large; follow RELEASING plan. Linux in development (CI build/tests, internal `.deb`, GStreamer player); Windows not started. |
+| P2 | Lower | Windows/Linux port | 0.8 | Large; follow RELEASING plan. Linux supported (CI build/tests, signed `.deb`, GStreamer player; manual desktop pass not yet recorded); Windows not started. |
 | P2 | Lower | In-app updates and release notes | 0.7+ | Requires feed/signing infrastructure. |
 | P2 | Lower | Diagnostics bundle and health check | 0.7 | Support quality. |
 | P2 | Lower | Custom keyboard shortcuts | 0.7+ | Power-user polish. |

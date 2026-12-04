@@ -104,8 +104,7 @@ Three layers of UI coverage live alongside the unit tests:
   UI smoke and the OS-level UI harness on macOS (both skip cleanly on headless
   runners).
 - **linux**: native Ubuntu 24.04 build with rustfmt, clippy, workspace tests,
-  and X11 and Wayland live smokes under Xvfb (Linux is in development, not
-  supported).
+  and X11 and Wayland live smokes under Xvfb.
 - **package-linux**: builds the unsigned amd64 `.deb`, installs, launches and
   removes it, and keeps it as a 14-day internal workflow artifact.
 - **bundle-macos**: builds an ad-hoc signed arm64 `Lumina.app` zip as a 14-day

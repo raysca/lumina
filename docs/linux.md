@@ -1,13 +1,14 @@
-# Linux development status
+# Linux status
 
-Linux support is in development and is not a supported release. CI's
-`package-linux` job builds an unsigned `.deb` on pushes to main and on pull
-requests and keeps it as a 14-day workflow artifact for internal verification
-only; that CI artifact is never attached to a release. The release workflow
-attaches its own versioned, signed copy only when the Linux release key is
-configured. The release checklist in
-[`RELEASING.md`](../RELEASING.md#windows-planned-linux-in-development) lists
-the remaining acceptance work.
+Linux (x86_64) is a supported platform. Each release attaches a versioned
+`.deb` with checksums signed by the Linux release key; a release without that
+signed package stays a draft. CI's `package-linux` job also builds an unsigned
+`.deb` on pushes to main and on pull requests, kept as a 14-day workflow
+artifact for internal verification only and never attached to a release.
+The manual desktop pass ([`linux-release-qa.md`](linux-release-qa.md)) has
+not been recorded yet, and HEIC/HEIF and RAW previews are not available.
+[`RELEASING.md`](../RELEASING.md#windows-planned-linux-release-checks) lists
+the verification still owed.
 
 ## Current test environment
 
@@ -83,11 +84,10 @@ under `${XDG_DATA_HOME:-~/.local/share}/lumina/Sample Library`. These paths
 remain after package removal. This behavior has been checked in an isolated
 package install; broader distribution and upgrade testing remains open.
 
-This package is still not a supported release. With the Linux release key
-configured, CI also publishes it on the draft GitHub release as
+With the Linux release key configured, the release workflow publishes it as
 `Lumina-vX.Y.Z-linux-amd64.deb` with `SHA256SUMS-linux.txt`, a detached
-signature over those checksums and the public key. Without the key it stays an
-internal workflow artifact. See [Release signing](#release-signing).
+signature over those checksums and the public key. Without the key the
+release stays a draft. See [Release signing](#release-signing).
 
 ## Fedora / RPM and Arch Linux (internal verification)
 
@@ -129,7 +129,7 @@ that the checksums and the key agree, not who owns the key. A signed apt
 repository (signed `Release`/`InRelease`) is the next step if Lumina is
 delivered through `apt`; Flathub signs the Flatpak build on its side.
 
-The manual desktop pass required before Linux is called supported lives in
+The manual desktop pass for each release lives in
 [`linux-release-qa.md`](linux-release-qa.md). It is not a substitute for the
 automated checks above, and it has not been run yet.
 
