@@ -51,6 +51,10 @@ makedepends=(
   'pkgconf'
   'vulkan-headers'
 )
+# makepkg's default lto option adds -flto to CFLAGS, which turns the bundled
+# SQLite (rusqlite) into GCC LTO bytecode the Rust link step cannot resolve
+# ("undefined symbol: sqlite3_reset").
+options=('!lto')
 _app_id="io.github.raysca.Lumina"
 
 build() {
