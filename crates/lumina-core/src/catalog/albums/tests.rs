@@ -2,7 +2,7 @@ use super::*;
 use crate::catalog::files::tests::TempDir;
 use crate::catalog::tests_support::{album_members, video_item};
 use crate::smart_albums::MatchMode;
-use crate::{DeletionTarget, SortDirection, SortField, SCHEMA_VERSION};
+use crate::{DeletionTarget, MediaItem, SortDirection, SortField, SortSpec, SCHEMA_VERSION};
 
 fn plain(catalog: &Catalog, path: &str) -> MediaId {
     catalog.insert_or_update_batch(&[video_item(path)]).unwrap()[0].id
@@ -588,5 +588,99 @@ fn album_contains_reports_membership() {
     assert!(
         !catalog.album_contains(album.id, a).unwrap(),
         "a removed item is no longer a member"
+    );
+}
+
+/// Runs one of the album page plans directly, bypassing the density check.
+fn plan_page(catalog: &Catalog, sql: &str, album: i64, limit: i64, offset: i64) -> Vec<MediaId> {
+    let conn = catalog.conn.read();
+    let mut stmt = conn.prepare(sql).unwrap();
+    ids(Catalog::map_query_rows(&mut stmt, rusqlite::params![album, limit, offset]).unwrap())
+}
+
+#[test]
+fn walk_and_member_sort_plans_return_the_same_pages() {
+    let catalog = Catalog::open_in_memory().unwrap();
+    // Repeating keys so ties page by id; every fourth item is not a member.
+    let items: Vec<MediaItem> = (0..40)
+        .map(|i| {
+            let mut item = video_item(&format!("/lib/{}{i}.mp4", ["b", "A", "c"][i % 3]));
+            item.timestamp_epoch_ms = 1_000 * (i as i64 % 7);
+            item.file_size = 10 * (i as u64 % 5);
+            item
+        })
+        .collect();
+    let all = ids(catalog.insert_or_update_batch(&items).unwrap());
+    let ratings: Vec<(MediaId, u8)> = all.iter().map(|id| (*id, (id.0 % 6) as u8)).collect();
+    catalog.set_ratings(&ratings).unwrap();
+    let members: Vec<MediaId> = all.iter().copied().filter(|id| id.0 % 4 != 0).collect();
+    let album = catalog.create_album("Mixed").unwrap();
+    catalog.add_to_album(album.id, &members).unwrap();
+    catalog.batch_set_trashed(&members[..3], true).unwrap();
+    catalog
+        .conn
+        .lock()
+        .execute(
+            "UPDATE media_items SET is_hidden = 1 WHERE id IN (?1, ?2);",
+            rusqlite::params![members[5].0 as i64, members[9].0 as i64],
+        )
+        .unwrap();
+
+    for field in [
+        SortField::DateTaken,
+        SortField::FileName,
+        SortField::FileSize,
+        SortField::Rating,
+    ] {
+        for direction in [SortDirection::Descending, SortDirection::Ascending] {
+            let sort = SortSpec { field, direction };
+            let (walk, member_sort) = (
+                Catalog::album_walk_sql(sort),
+                Catalog::album_slice_sql(sort),
+            );
+            let everything = plan_page(&catalog, &member_sort, album.id, 100, 0);
+            assert_eq!(
+                everything.len(),
+                members.len() - 5,
+                "{sort:?}: active members only"
+            );
+            for (limit, offset) in [(100, 0), (7, 0), (7, 7), (7, 21), (7, 25)] {
+                assert_eq!(
+                    plan_page(&catalog, &walk, album.id, limit, offset),
+                    plan_page(&catalog, &member_sort, album.id, limit, offset),
+                    "{sort:?} limit {limit} offset {offset}: both plans return the same page"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn dense_albums_walk_the_index_and_sparse_ones_sort_members() {
+    use super::slice::walk_is_cheaper;
+    // The benchmark's shapes: 25k-item library, 20k- and 500-member albums.
+    assert!(
+        walk_is_cheaper(20_000, 25_000, 50),
+        "a dense album's first page walks"
+    );
+    assert!(
+        walk_is_cheaper(20_000, 25_000, 19_050),
+        "a dense album's last page walks"
+    );
+    assert!(
+        !walk_is_cheaper(500, 25_000, 50),
+        "a sparse album's first page sorts"
+    );
+    assert!(
+        !walk_is_cheaper(500, 25_000, 500),
+        "a sparse album's last page sorts"
+    );
+    assert!(
+        !walk_is_cheaper(0, 25_000, 50),
+        "an empty album sorts (nothing to walk to)"
+    );
+    assert!(
+        !walk_is_cheaper(i64::MAX, i64::MAX, usize::MAX),
+        "the largest inputs compute in i128 without overflowing"
     );
 }

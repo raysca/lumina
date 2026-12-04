@@ -1,5 +1,5 @@
 //! Hand-picked albums: one `albums` row per album and one `album_items` row
-//! per member. Members follow the view's [`SortSpec`]; there is no manual
+//! per member. Members follow the view's [`SortSpec`](crate::SortSpec); there is no manual
 //! position. Both sides of `album_items` cascade, so
 //! purging media or deleting an album never leaves orphan rows. Trash is a
 //! flag, so a trashed member keeps its membership and returns with it.
@@ -10,7 +10,7 @@ use rusqlite::{params, OptionalExtension};
 use super::Catalog;
 use crate::now_ms;
 use crate::text::{clean_text, MAX_NAME_CHARS};
-use crate::{MediaId, MediaItem, SortSpec};
+use crate::MediaId;
 
 /// A hand-picked album. Its members live in `album_items`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -378,50 +378,6 @@ impl Catalog {
         Ok(removed)
     }
 
-    /// The SQL [`Self::query_album_sorted`] runs: `?1` album id, `?2` limit,
-    /// `?3` offset. Public so the query plan can be checked.
-    ///
-    /// The members are found through the album's primary key, so no media
-    /// index can give the order and every page sorts the whole album. The
-    /// subquery sorts only ids and sort keys, and full rows are read for
-    /// the one page. For a 20k-member album (release build) that took the
-    /// first page from 11.4 ms to 2.6 ms, and 4.7 ms near the last page,
-    /// against the 8 ms album gate.
-    /// ponytail: the sort is still per page, O(members); a big album needs
-    /// seek pagination (last row's sort key) if it outgrows the gate.
-    pub fn album_slice_sql(sort: SortSpec) -> String {
-        format!(
-            r#"
-            SELECT {columns}
-            FROM media_items m
-            WHERE m.id IN (
-                SELECT am.id FROM album_items ai
-                JOIN media_items am ON am.id = ai.media_id
-                WHERE ai.album_id = ?1 AND am.is_trashed = 0 AND am.is_hidden = 0
-                ORDER BY {inner}
-                LIMIT ?2 OFFSET ?3
-            )
-            ORDER BY {outer};
-            "#,
-            columns = crate::sql::media_columns("m."),
-            inner = sort.order_by("am."),
-            outer = sort.order_by("m.")
-        )
-    }
-
-    /// A page of an album's active members in `sort` order.
-    pub fn query_album_sorted(
-        &self,
-        id: i64,
-        limit: usize,
-        offset: usize,
-        sort: SortSpec,
-    ) -> Result<Vec<MediaItem>> {
-        let conn = self.conn.read();
-        let mut stmt = conn.prepare_cached(&Self::album_slice_sql(sort))?;
-        Self::map_query_rows(&mut stmt, params![id, limit as i64, offset as i64])
-    }
-
     /// How many active members an album has.
     pub fn query_album_count(&self, id: i64) -> Result<usize> {
         let conn = self.conn.read();
@@ -497,5 +453,6 @@ impl Catalog {
     }
 }
 
+mod slice;
 #[cfg(test)]
 mod tests;

@@ -1610,6 +1610,35 @@ fn album_query_plan_uses_membership_index() {
                 !rows.iter().any(|row| row.starts_with("SCAN ")),
                 "{sort:?}: the album query must scan neither media_items nor album_items, got: {plan}"
             );
+            // The dense-album plan walks the sort's own index instead: it
+            // must read that index alone (covering), probe membership by the
+            // album's primary key, and sort only the final page.
+            let walk = Catalog::album_walk_sql(sort)
+                .replace("?1", "?")
+                .replace("?2", "?")
+                .replace("?3", "?");
+            let rows = catalog
+                .explain_query_plan(&inline_sql_params(&walk, &params))
+                .expect("explain the album walk");
+            let plan = rows.join(" | ");
+            assert!(
+                rows.iter()
+                    .any(|row| row.starts_with("SCAN w USING COVERING INDEX idx_media_")),
+                "{sort:?}: the walk must read a sort index alone, got: {plan}"
+            );
+            assert!(
+                rows.iter()
+                    .any(|row| row.starts_with("SEARCH ai USING PRIMARY KEY")
+                        && row.contains("album_id=? AND media_id=?")),
+                "{sort:?}: the walk must probe membership by the album key, got: {plan}"
+            );
+            assert_eq!(
+                rows.iter()
+                    .filter(|row| row.contains("USE TEMP B-TREE FOR ORDER BY"))
+                    .count(),
+                1,
+                "{sort:?}: the walk sorts only the final page, never the members, got: {plan}"
+            );
         }
     }
 }
