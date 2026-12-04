@@ -1,0 +1,63 @@
+name: Bug Report
+description: Report a crash, UI glitch, metadata issue, or unexpected behavior
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting an issue! Please check [Known Issues](https://github.com/raysca/lumina/blob/main/BUGS.md) first to see if it is already tracked.
+  - type: input
+    id: version
+    attributes:
+      label: Lumina version
+      description: Found in Settings › About (or the release tag / commit hash if built from source)
+      placeholder: e.g. v0.2.0 or commit abc1234
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - macOS (Apple silicon)
+        - macOS (Intel)
+        - Linux (Ubuntu / Debian)
+        - Linux (Other)
+    validations:
+      required: true
+  - type: input
+    id: os_version
+    attributes:
+      label: OS version
+      placeholder: e.g. macOS 15.2, Ubuntu 24.04
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the bug clearly, including any error banner message.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: How can we reproduce the problem?
+      placeholder: |
+        1. Open library with...
+        2. Select...
+        3. Press...
+    validations:
+      required: true
+  - type: input
+    id: format
+    attributes:
+      label: Media format (if applicable)
+      placeholder: e.g. HEIC, Sony ARW, MP4 (H.264), MKV
+  - type: textarea
+    id: logs
+    attributes:
+      label: Additional context or logs
+      description: Screenshots, console output, or details about your setup.
