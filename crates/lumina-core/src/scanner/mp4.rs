@@ -107,11 +107,70 @@ fn parse_tkhd_size(data: &[u8]) -> Option<(u32, u32)> {
     None
 }
 
-/// Runs `parse` over the head of a movie file, then over its tail, where
-/// non-faststart MP4/MOV files keep the `moov` atom.
+/// Largest `moov` box read whole. A two-hour recording's sample tables are
+/// a few MiB; anything far past that is not a real header.
+const MOOV_MAX: u64 = 64 * 1024 * 1024;
+
+/// Most top-level boxes walked looking for `moov`. Real files have a
+/// handful (ftyp, mdat, moov, free); a fragmented one keeps moov near the
+/// start. Bounds the walk over a file that is not a box tree.
+const TOP_LEVEL_BOXES_MAX: usize = 4096;
+
+/// The body of an MP4/MOV's `moov` box, found by walking the top-level
+/// boxes. A long recording keeps it after gigabytes of `mdat`, where no
+/// fixed head or tail window reaches. None when the file is not a box tree
+/// or the box is over [`MOOV_MAX`].
+fn read_moov(file: &mut std::fs::File) -> Option<Vec<u8>> {
+    use std::io::{Read, Seek, SeekFrom};
+    let len = file.metadata().ok()?.len();
+    let mut at = 0u64;
+    for _ in 0..TOP_LEVEL_BOXES_MAX {
+        if at.checked_add(8)? > len {
+            return None;
+        }
+        file.seek(SeekFrom::Start(at)).ok()?;
+        let mut header = [0u8; 16];
+        file.read_exact(&mut header[..8]).ok()?;
+        let (size, header_len) = match u32::from_be_bytes(header[..4].try_into().ok()?) {
+            // A 64-bit size follows the type.
+            1 => {
+                file.read_exact(&mut header[8..]).ok()?;
+                (u64::from_be_bytes(header[8..].try_into().ok()?), 16)
+            }
+            // The box runs to the end of the file.
+            0 => (len - at, 8),
+            n => (u64::from(n), 8),
+        };
+        if size < header_len {
+            return None;
+        }
+        if &header[4..8] == b"moov" {
+            let body = size - header_len;
+            if body > MOOV_MAX || at + size > len {
+                return None;
+            }
+            let mut moov = vec![0u8; usize::try_from(body).ok()?];
+            file.read_exact(&mut moov).ok()?;
+            return Some(moov);
+        }
+        at = at.checked_add(size)?;
+    }
+    None
+}
+
+/// Runs `parse` over the movie's `moov` box, else over the head of the file
+/// and then its tail (where non-faststart MP4/MOV files keep `moov`), for a
+/// file the box walk cannot follow.
 fn scan_movie_header<T>(path: &Path, parse: impl Fn(&[u8]) -> Option<T>) -> Option<T> {
     use std::io::{Read, Seek, SeekFrom};
     let mut file = std::fs::File::open(path).ok()?;
+    // A moov that was found is the header: without the value there, the
+    // head and tail windows hold only media bytes, where a chance "mvhd"
+    // would read as a garbage date or duration.
+    if let Some(moov) = read_moov(&mut file) {
+        return parse(&moov);
+    }
+    file.seek(SeekFrom::Start(0)).ok()?;
     let mut head = vec![0u8; 128 * 1024]; // 128 KiB head check
     if let Ok(n) = file.read(&mut head) {
         if let Some(res) = parse(&head[..n]) {
@@ -230,6 +289,44 @@ mod tests {
             parse_mvhd_created(&v0[..10]),
             None,
             "a truncated box is unknown"
+        );
+    }
+
+    /// A box: big-endian size, type, body.
+    fn mp4_box(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
+        let mut out = ((body.len() + 8) as u32).to_be_bytes().to_vec();
+        out.extend_from_slice(kind);
+        out.extend_from_slice(body);
+        out
+    }
+
+    #[test]
+    fn moov_between_large_media_boxes_is_still_read() {
+        // 2021-06-01T12:00:00Z, 90 s at a 600 timescale.
+        let unix: u64 = 1_622_548_800;
+        let mut mvhd = vec![0u8; 100];
+        mvhd[4..8].copy_from_slice(&((unix + QUICKTIME_EPOCH_OFFSET_SECS) as u32).to_be_bytes());
+        mvhd[12..16].copy_from_slice(&600u32.to_be_bytes());
+        mvhd[16..20].copy_from_slice(&(90u32 * 600).to_be_bytes());
+        let mut file = mp4_box(b"ftyp", b"isom\0\0\0\0");
+        // Media on both sides, each past the 128 KiB head and 256 KiB tail
+        // windows, as a long recording that was edited in place.
+        file.extend(mp4_box(b"mdat", &vec![0u8; 1024 * 1024]));
+        file.extend(mp4_box(b"moov", &mp4_box(b"mvhd", &mvhd)));
+        file.extend(mp4_box(b"free", &vec![0u8; 1024 * 1024]));
+        let dir = crate::catalog::files::tests::TempDir::new("moov-middle");
+        let path = dir.0.join("long.mp4");
+        std::fs::write(&path, file).unwrap();
+
+        assert_eq!(
+            extract_video_created(&path),
+            Some(unix as i64 * 1000),
+            "the date is in moov wherever it sits"
+        );
+        assert_eq!(
+            scan_movie_header(&path, parse_mvhd_duration).map(|(ms, _)| ms),
+            Some(90_000),
+            "so is the duration"
         );
     }
 

@@ -342,8 +342,8 @@ impl Catalog {
     /// other column (a full re-insert would overwrite edited dates and
     /// places). Files are measured with the catalog lock released.
     /// Only MP4/MOV/M4V files carry the headers `measure` reads.
-    /// ponytail: one whose `moov` lies outside the scanned head/tail windows is
-    /// re-read on every scan; walk the box tree if that shows up in profiles.
+    /// ponytail: one with no visual track (or no readable `moov`) is re-read
+    /// on every scan; store a "measured" flag if that shows up in profiles.
     pub fn fill_video_sizes(
         &self,
         measure: impl Fn(&std::path::Path) -> Option<(u32, u32)>,
