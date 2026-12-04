@@ -88,6 +88,56 @@ pub fn is_supported_media(path: &Path) -> bool {
     Scanner::classify_media_extension(path).is_some()
 }
 
+/// Folders the scan was not allowed to read. Without a word, a library the
+/// system will not let Lumina open (macOS privacy settings, or folder
+/// permissions) looks empty.
+#[derive(Default)]
+struct Unreadable {
+    root: bool,
+    folders: usize,
+}
+
+impl Unreadable {
+    fn note(&mut self, err: &walkdir::Error) {
+        if err.io_error().map(std::io::Error::kind) != Some(std::io::ErrorKind::PermissionDenied) {
+            return;
+        }
+        if err.depth() == 0 {
+            self.root = true;
+        } else {
+            self.folders += 1;
+        }
+    }
+
+    /// The error banner's "Title: detail", or None when all was read.
+    fn message(&self, root: &Path) -> Option<String> {
+        // macOS privacy protects Desktop, Documents, Downloads and other
+        // drives; elsewhere it is the folder's own permissions.
+        #[cfg(target_os = "macos")]
+        const ALLOW: &str = "if it is in Desktop, Documents or Downloads or on another drive, \
+            allow Lumina in System Settings › Privacy & Security › Files and Folders; \
+            otherwise check the folder's permissions. Then rescan (⌘R).";
+        #[cfg(not(target_os = "macos"))]
+        const ALLOW: &str = "check that you have permission to open it, then rescan (⌘R).";
+        let name = root.file_name().map_or_else(
+            || root.display().to_string(),
+            |n| n.to_string_lossy().into_owned(),
+        );
+        if self.root {
+            return Some(format!("Lumina can't open “{name}”: To fix it, {ALLOW}"));
+        }
+        match self.folders {
+            0 => None,
+            1 => Some(format!(
+                "A folder could not be read: 1 folder in “{name}” is not readable, so its photos and videos are not shown. To fix it, {ALLOW}"
+            )),
+            n => Some(format!(
+                "Some folders could not be read: {n} folders in “{name}” are not readable, so their photos and videos are not shown. To fix them, {ALLOW}"
+            )),
+        }
+    }
+}
+
 const BATCH_SIZE: usize = 256;
 /// Files between progress events inside a batch.
 const PROGRESS_EVERY: usize = 32;
@@ -197,6 +247,7 @@ impl Scanner {
         };
         progress(0, 0, false, None);
         let mut last_fast_progress = std::time::Instant::now();
+        let mut unreadable = Unreadable::default();
 
         for entry in self.walk() {
             if self.cancel_flag.load(Ordering::Relaxed) {
@@ -205,7 +256,10 @@ impl Scanner {
 
             let entry = match entry {
                 Ok(e) => e,
-                Err(_) => continue,
+                Err(err) => {
+                    unreadable.note(&err);
+                    continue;
+                }
             };
 
             let file_type = entry.file_type();
@@ -274,6 +328,10 @@ impl Scanner {
             progress(total_found, skipped, false, last);
         }
 
+        if let Some(message) = unreadable.message(&self.library_root) {
+            log::warn!("{message}");
+            let _ = self.event_tx.send(EngineEvent::Error(message));
+        }
         progress(total_found, skipped, true, None);
         let _ = self.event_tx.send(EngineEvent::ScanComplete {
             total_items: total_found,

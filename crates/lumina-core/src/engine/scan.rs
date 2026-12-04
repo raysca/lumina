@@ -132,6 +132,11 @@ impl LuminaEngine {
                     progress @ EngineEvent::ScanProgress { .. } => {
                         let _ = event_tx.send(progress);
                     }
+                    // The scanner's unreadable-folder notice; a save
+                    // failure's banner matters more and stays.
+                    error @ EngineEvent::Error(_) if !save_failure_reported => {
+                        let _ = event_tx.send(error);
+                    }
                     EngineEvent::ScanComplete { .. } => {
                         break;
                     }
