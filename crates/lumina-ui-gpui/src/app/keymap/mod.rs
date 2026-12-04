@@ -37,11 +37,11 @@ impl LuminaApp {
             return;
         }
 
-        // Linux desktop environments do not provide macOS's application
-        // menu shortcut, so expose the standard Ctrl+Q quit path in-app.
-        // Before the dialogs: like the macOS menu's ⌘Q, a dialog must not
-        // swallow it.
-        #[cfg(target_os = "linux")]
+        // ⌘Q (Ctrl+Q on Linux) quits through the normal quit path. Handled
+        // here on both platforms: the menu bar has no key equivalents (GPUI
+        // takes them from key bindings, and the app's keys are handled in
+        // this function), so on macOS nothing else catches ⌘Q. Before the
+        // dialogs: a dialog must not swallow it.
         if cmd_or_ctrl
             && !keystroke.modifiers.alt
             && !keystroke.modifiers.shift
