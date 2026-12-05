@@ -1,9 +1,19 @@
 # Linux release QA
 
-Linux is **not supported** until the acceptance criteria in
-[`RELEASING.md`](../RELEASING.md#acceptance-criteria-before-calling-windowslinux-supported)
-pass on real desktops. This page is the manual pass; copy it into the release
-PR or issue, fill it in on each session, and keep the result with the release.
+Linux is supported; this manual pass is the verification still owed on real
+desktops ([`RELEASING.md`](../RELEASING.md#acceptance-criteria-for-a-platform)).
+Copy this page into the release PR or issue, fill it in on each session, and
+keep the result with the release.
+
+## Where to run it
+
+- **The shipped amd64 `.deb`:** `scripts/cloud_qa_linux.sh up` creates a
+  throwaway Hetzner Ubuntu 24.04 desktop (XFCE over Remote Desktop, through an
+  SSH tunnel) with the package from the latest green CI run on `main`
+  installed; `down` deletes it. No GPU, so judge behaviour, not speed.
+- **GNOME, Wayland, sound, USB:** a local VM. On an arm64 host, build the
+  package inside it with `scripts/package_linux.sh` and record "arm64, built
+  from source".
 
 `Xvfb` smokes in CI prove the window opens and a fixture library renders. They
 do **not** replace this page: they cannot see audio output, a real compositor,
