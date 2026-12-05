@@ -238,6 +238,7 @@ jobs:
             scripts/merge_gates.sh \
             scripts/verify_macos_release.sh \
             scripts/release_notes.sh \
+            scripts/cloud_qa_linux.sh \
             scripts/tests/version_test.sh \
             scripts/tests/release_gates_test.sh \
             scripts/tests/signing_test.sh \
