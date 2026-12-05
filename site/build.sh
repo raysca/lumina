@@ -21,11 +21,11 @@ cp "$root/resources/brand/lumina-icon.svg" "$root/resources/brand/lumina-mark.sv
 cp "$root"/docs/assets/screenshots/*.webp "$root"/docs/assets/screenshots/*.jpg "$out/assets/screenshots/"
 # Icon tiles and the sidecar diagram are shared with the README.
 mkdir -p "$out/assets/readme"
-cp "$root"/docs/assets/readme/icon-*.png "$root/docs/assets/readme/files-dark.png" "$root/docs/assets/readme/hero.jpg" "$out/assets/readme/"
+cp "$root"/docs/assets/readme/hero.jpg "$out/assets/readme/"
 cp "$root"/docs/assets/library/*.jpg "$out/assets/library/"
 # The page draws its Lucide glyphs as masks, so only the ones it uses are
 # copied. Keep this list in step with the icon classes in assets/style.css.
-for icon in download chevron-down shield-check zap search film folder-open; do
+for icon in download chevron-down shield-check zap search film folder-open bookmark picture-in-picture-2 repeat git-compare-arrows layers sparkles sliders-horizontal; do
   cp "$root/resources/icons/$icon.svg" "$out/assets/icons/$icon.svg"
 done
 # Download links name the release files directly: GitHub's /releases/latest
