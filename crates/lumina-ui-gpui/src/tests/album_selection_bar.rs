@@ -113,7 +113,7 @@ fn album_selection_bar_actions() {
     EXPORT_PICKS.with(|picks| picks.borrow_mut().clear());
     click(vcx, "album-bar-export");
     assert_eq!(
-        EXPORT_PICKS.with(|picks| picks.borrow().clone()),
+        EXPORT_PICKS.with(|picks| picks.borrow().iter().map(|p| p.preset).collect::<Vec<_>>()),
         vec![ExportPreset::Originals],
         "Export… asks for a folder to export the originals"
     );
@@ -193,7 +193,10 @@ fn album_selection_bar_collapses_to_icons_when_narrow() {
     vcx.run_until_parked();
     render_ui(vcx);
     assert!(
-        vcx.debug_bounds("tooltip-Add to Album… (⇧⌘A)").is_some(),
+        vcx.debug_bounds(super::helpers::leak(crate::i18n::keys(
+            "tooltip-Add to Album… (⇧⌘A)"
+        )))
+        .is_some(),
         "an icon-only button names its action in a tooltip"
     );
 }

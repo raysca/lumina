@@ -188,19 +188,54 @@ pub fn ago(elapsed: std::time::Duration) -> String {
     }
 }
 
-/// LICENSE / THIRD_PARTY_NOTICES.md: the bundle's Resources, else the repo
-/// root (dev builds).
+/// LICENSE / THIRD_PARTY_NOTICES.md: the macOS bundle's Resources, the
+/// Linux packages' `share/lumina` (`/usr` or Flatpak's `/app`), else the
+/// repo root (dev builds).
 pub fn bundled_doc(name: &str) -> Option<PathBuf> {
-    let bundled = std::env::current_exe()
+    let installed = std::env::current_exe()
         .ok()
-        .and_then(|exe| Some(exe.parent()?.parent()?.join("Resources").join(name)));
+        .map(|exe| doc_candidates(&exe, name))
+        .unwrap_or_default();
     let repo = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
         .join(name);
-    bundled
+    installed
         .into_iter()
         .chain([repo])
         .find(|path| path.is_file())
+}
+
+/// Where an installed build keeps `name`, beside the executable `exe`.
+fn doc_candidates(exe: &Path, name: &str) -> Vec<PathBuf> {
+    let Some(prefix) = exe.parent().and_then(Path::parent) else {
+        return Vec::new();
+    };
+    vec![
+        prefix.join("Resources").join(name),
+        prefix.join("share/lumina").join(name),
+    ]
+}
+
+#[cfg(test)]
+mod doc_tests {
+    use super::*;
+
+    #[core::prelude::v1::test]
+    fn linux_packages_find_their_licence_files() {
+        for (exe, expected) in [
+            ("/usr/bin/lumina", "/usr/share/lumina/LICENSE"),
+            ("/app/bin/lumina", "/app/share/lumina/LICENSE"),
+            (
+                "/Applications/Lumina.app/Contents/MacOS/Lumina",
+                "/Applications/Lumina.app/Contents/Resources/LICENSE",
+            ),
+        ] {
+            assert!(
+                doc_candidates(Path::new(exe), "LICENSE").contains(&PathBuf::from(expected)),
+                "About must look for the licence where the package installs it: {expected}"
+            );
+        }
+    }
 }
 
 #[cfg(test)]

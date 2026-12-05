@@ -237,11 +237,11 @@ pub(crate) fn badge(item_id: u64) -> Stateful<Div> {
         .font_family(theme::FONT_SANS)
         .font_features(theme::tabular_figures())
         .text_size(theme::TEXT_MICRO)
-        .text_color(theme::accent())
+        .text_color(theme::accent_on_media())
         .child(render_icon(
             Icon::StarFilled,
             theme::ICON_XS,
-            theme::accent(),
+            theme::accent_on_media(),
         ))
         .child(label)
 }

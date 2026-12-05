@@ -243,6 +243,55 @@ fn a_segmented_controls_pill_glides_to_the_new_choice() {
     assert_eq!(to.origin.x, relative(five));
 }
 
+/// Closing the viewer puts back the selection's grid thumbnail, which the
+/// detached Inspector draws, rather than the viewer's full image.
+#[core::prelude::v1::test]
+fn closing_the_viewer_shows_the_selections_thumbnail_again() {
+    let (_dir, engine) = seed_library("motion_viewer_close_thumb", 2);
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, engine);
+    view.update(vcx, |app, cx| {
+        for id in [lumina_core::MediaId(1), lumina_core::MediaId(2)] {
+            app.handle_ui_message(
+                crate::UiMessage::ThumbnailLoaded {
+                    id,
+                    generation: app.library_generation,
+                    frame: super::helpers::tiny_decoded_frame(id),
+                    requested_size: crate::views::grid::THUMBNAIL_SIZE_MAX,
+                },
+                cx,
+            );
+        }
+    });
+    keystrokes(vcx, "home");
+    render_ui(vcx);
+    view.update(vcx, |app, cx| {
+        let item = app.selected_item.clone().expect("home selects");
+        let thumb_of = |app: &crate::LuminaApp, id| {
+            let state = app.grid_state.as_ref().unwrap();
+            let cache = state.texture_cache.lock();
+            cache.peek(&id).map(|t| t.image.id)
+        };
+        let other = if item.id.0 == 1 { 2 } else { 1 };
+        app.open_viewer(item.clone(), cx);
+        // The full decode lands: some image other than the tile.
+        let full = {
+            let state = app.grid_state.as_ref().unwrap();
+            let cache = state.texture_cache.lock();
+            cache
+                .peek(&lumina_core::MediaId(other))
+                .map(|t| t.image.clone())
+        };
+        app.set_viewer_image(full);
+        app.close_viewer(cx);
+        assert_eq!(
+            app.viewer_image.as_ref().map(|image| image.id),
+            thumb_of(app, item.id),
+            "the detached Inspector shows the selection's thumbnail after the viewer closes"
+        );
+    });
+}
+
 #[core::prelude::v1::test]
 fn the_viewer_grows_out_of_the_tile_it_opens_from() {
     crate::motion::REDUCE_MOTION.with(|on| on.set(false));
@@ -286,12 +335,17 @@ fn the_viewer_grows_out_of_the_tile_it_opens_from() {
     // Stepping inside the viewer does not zoom again; closing drops it and
     // retires its GPU texture if the grid cache already evicted it.
     view.update(vcx, |app, cx| {
-        let zoom_image_id = app
+        let thumb = app
             .grid_state
             .as_ref()
             .and_then(|s| s.texture_cache.lock().pop(&item.id))
-            .map(|t| t.image.id)
             .expect("opened tile is in texture_cache");
+        let zoom_image_id = thumb.image.id;
+        // Regression (flaky on CI): the full decode has not landed, so the
+        // viewer still shows the tile's thumbnail, a second holder that
+        // close_viewer kept. Set here so the slow case runs every time.
+        app.set_viewer_image(Some(thumb.image.clone()));
+        drop(thumb);
         app.retired_images.clear();
         app.close_viewer(cx);
         assert!(

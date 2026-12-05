@@ -51,6 +51,8 @@ Desktop.ini
 # Generated screenshots (stale; regenerate with the app)
 /screenshots/
 design-studio
+# Local design prototypes (not shipped)
+/design/
 .agents
 update.key
 _site/

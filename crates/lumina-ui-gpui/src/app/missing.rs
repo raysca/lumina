@@ -224,9 +224,10 @@ impl LuminaApp {
         let start = item.path.parent().map(PathBuf::from).unwrap_or(root);
         let tx = self.ui_tx.clone();
         let id = item.id;
+        let library = self.library_generation;
         #[cfg(test)]
         {
-            let _ = (start, tx);
+            let _ = (start, tx, library);
             LOCATE_REQUESTS.with(|r| r.borrow_mut().push(id));
         }
         #[cfg(not(test))]
@@ -237,7 +238,11 @@ impl LuminaApp {
                 .pick_file()
                 .await
             {
-                let _ = tx.send_blocking(UiMessage::LocatePicked(id, handle.path().to_path_buf()));
+                let _ = tx.send_blocking(UiMessage::LocatePicked(
+                    id,
+                    handle.path().to_path_buf(),
+                    library,
+                ));
             }
         })
         .detach();

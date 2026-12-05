@@ -2,10 +2,56 @@
 
 use anyhow::{Context, Result};
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::*;
 
+/// `app_config` key: "1" on a new catalog until its first scan has read
+/// back the sidecars Lumina wrote before (the catalog was lost or deleted).
+/// Until then the write pass leaves existing sidecars alone, so an edit
+/// made before the read-back cannot overwrite the only copy of that
+/// metadata; the read-back then rewrites them with both.
+pub(crate) const SIDECAR_RECOVERY_KEY: &str = "sidecar_recovery";
+
 impl LuminaEngine {
+    /// Once per new catalog, after its first full scan: imports every
+    /// sidecar Lumina wrote (another app's are left to File > Import XMP).
+    /// The marker is cleared when done; a cancelled scan leaves it, so the
+    /// next scan tries again. Returns how many items changed.
+    pub(crate) fn recover_library_sidecars(&self, cancel: &AtomicBool) -> Result<usize> {
+        if self.catalog.get_config(SIDECAR_RECOVERY_KEY)?.as_deref() != Some("1") {
+            return Ok(0);
+        }
+        // ponytail: one read per present file, once per catalog; a stat-only
+        // prefilter if huge libraries notice the first scan's tail.
+        let ids: Vec<MediaId> = self
+            .catalog
+            .present_item_paths()?
+            .into_iter()
+            .take_while(|_| !cancel.load(Ordering::Relaxed))
+            .filter(|(_, path)| xmp::has_library_sidecar(path))
+            .map(|(id, _)| id)
+            .collect();
+        if cancel.load(Ordering::Relaxed) {
+            return Ok(0);
+        }
+        let report = self.import_sidecars(&ids)?;
+        if let Some((path, err)) = report.failed.first() {
+            log::warn!(
+                "could not read {} sidecar(s) back, first {path:?}: {err}",
+                report.failed.len()
+            );
+        }
+        self.catalog.set_config(SIDECAR_RECOVERY_KEY, "0")?;
+        // Edits made while the key was set skipped these sidecars; write
+        // them now with the recovered fields and those edits together.
+        let written = self.write_metadata_sidecars(&ids)?;
+        if let Some((path, err)) = written.failed.first() {
+            log::warn!("could not rewrite recovered sidecar {path:?}: {err}");
+        }
+        Ok(report.updated)
+    }
+
     /// Writes/updates XMP sidecars next to the original files (metadata-only
     /// export). Safe to call from any thread; passes run one at a time.
     /// A sidecar another app wrote is never rewritten or deleted: it is
@@ -33,19 +79,35 @@ impl LuminaEngine {
             .edited_flags(ids)
             .context("could not read edited dates and places")?;
         let mut report = SidecarWriteReport::default();
+        let recovering = self.catalog.get_config(SIDECAR_RECOVERY_KEY)?.as_deref() == Some("1");
         for id in ids {
             let Some(item) = self.catalog.get_item_by_id(*id)? else {
                 continue;
             };
+            // Not read back yet: it may hold metadata this catalog lacks.
+            if recovering && xmp::sidecar_path(&item.path).exists() {
+                continue;
+            }
             let metadata =
                 self.sidecar_metadata_for(*id, &captions, &ratings, &labels, &rights, &edited)?;
-            match xmp::write_library_sidecar(&item.path, &metadata)? {
-                SidecarOutcome::Written(_) => report.written += 1,
-                SidecarOutcome::SkippedForeign => {
+            // A catalog read failing above aborts the pass (writing would
+            // drop a field); one file that cannot be written does not.
+            match xmp::write_library_sidecar(&item.path, &metadata) {
+                Ok(SidecarOutcome::Written(_)) => report.written += 1,
+                Ok(SidecarOutcome::SkippedForeign) => {
                     report.skipped_foreign.push(xmp::sidecar_path(&item.path))
                 }
-                SidecarOutcome::Removed | SidecarOutcome::Unchanged => {}
+                Ok(SidecarOutcome::Removed | SidecarOutcome::Unchanged) => {}
+                Err(err) => report
+                    .failed
+                    .push((xmp::sidecar_path(&item.path), format!("{err:#}"))),
             }
+        }
+        if let Some((first, err)) = report.failed.first() {
+            log::warn!(
+                "could not write {} XMP sidecar(s), first {first:?}: {err}",
+                report.failed.len()
+            );
         }
         if let Some(first) = report.skipped_foreign.first() {
             log::warn!(
@@ -57,8 +119,8 @@ impl LuminaEngine {
     }
 
     /// Imports XMP sidecars for the given items. Only values present in the
-    /// sidecar are applied (ratings always, title/caption/color label, each
-    /// rights field, the date and the GPS position when set, tags merged),
+    /// sidecar are applied (rating, title/caption/color label, each rights
+    /// field, the date and the GPS position when set, tags merged),
     /// so importing never clears metadata that the sidecar does not mention.
     pub fn import_sidecars(&self, ids: &[MediaId]) -> Result<ImportReport> {
         let before = self.edits_snapshot(ids)?;
@@ -139,8 +201,12 @@ impl LuminaEngine {
                         self.catalog.set_title(*id, metadata.title.as_deref())?;
                         changed = true;
                     }
-                    if metadata.rating != now.rating && now.rating == then.rating {
-                        self.catalog.set_rating(*id, metadata.rating)?;
+                    // A sidecar that names no rating keeps the catalog's.
+                    if let Some(rating) = metadata
+                        .rating
+                        .filter(|&rating| rating != now.rating && now.rating == then.rating)
+                    {
+                        self.catalog.set_rating(*id, rating)?;
                         changed = true;
                     }
                     // Sidecars from before labels were written carry none; that
@@ -294,7 +360,7 @@ impl LuminaEngine {
         Ok(SidecarMetadata {
             title,
             caption: captions.get(&id).cloned(),
-            rating: ratings.get(&id).copied().unwrap_or(0),
+            rating: Some(ratings.get(&id).copied().unwrap_or(0)),
             color_label: labels.get(&id).copied().unwrap_or(0),
             tags,
             source_url,
@@ -325,6 +391,73 @@ mod tests {
     use crate::tests::{temp_library, TEST_WAIT};
     use std::fs;
 
+    /// Regression: on a new catalog, an edit made before the read-back
+    /// rewrote the old sidecar from the near-empty catalog, losing its
+    /// caption and keywords for good. Now the sidecar waits, and the
+    /// read-back writes the recovered fields with the edit.
+    #[test]
+    fn an_edit_before_the_read_back_keeps_the_old_sidecar() {
+        let dir = temp_library("sidecar_recovery_race");
+        fs::write(dir.join("a.jpg"), b"test-jpeg-content").expect("fixture writes");
+        let (engine, rx) = LuminaEngine::open_with_paths(dir.clone(), dir.join("catalog.db"), None)
+            .expect("engine opens");
+        while let Ok(event) = rx.recv_timeout(TEST_WAIT) {
+            if let EngineEvent::ScanComplete { .. } = event {
+                break;
+            }
+        }
+        let item = engine.get_item_slice(0..1).remove(0);
+        // The state right after a catalog was lost: an old sidecar, and the
+        // read-back still to run.
+        write_sidecar(
+            &item.path,
+            &SidecarMetadata {
+                caption: Some("only in the sidecar".into()),
+                tags: vec!["harbour".into()],
+                rating: Some(5),
+                ..Default::default()
+            },
+        )
+        .expect("old sidecar writes");
+        engine
+            .catalog
+            .set_config(SIDECAR_RECOVERY_KEY, "1")
+            .expect("marker sets");
+
+        // The user labels the photo before the read-back runs.
+        engine
+            .catalog
+            .set_color_label(item.id, 2)
+            .expect("label saves");
+        engine
+            .write_metadata_sidecars(&[item.id])
+            .expect("write pass runs");
+        let kept = read_sidecar(&item.path)
+            .expect("reads")
+            .expect("still there");
+        assert_eq!(
+            kept.caption.as_deref(),
+            Some("only in the sidecar"),
+            "the old sidecar is not rewritten before it is read back"
+        );
+
+        engine
+            .recover_library_sidecars(&AtomicBool::new(false))
+            .expect("read-back runs");
+        let merged = read_sidecar(&item.path)
+            .expect("reads")
+            .expect("still there");
+        assert_eq!(merged.caption.as_deref(), Some("only in the sidecar"));
+        assert_eq!(merged.rating, Some(5), "the recovered rating is kept");
+        assert_eq!(
+            merged.color_label, 2,
+            "and the edit made meanwhile is written too"
+        );
+        assert_eq!(engine.catalog.get_color_label(item.id).unwrap(), 2);
+        drop(engine);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn xmp_import_keeps_a_field_the_user_edited_while_it_ran() {
         let dir = temp_library("xmp_edit_race");
@@ -342,7 +475,7 @@ mod tests {
             &SidecarMetadata {
                 title: Some("Sidecar title".into()),
                 caption: Some("Sidecar caption".into()),
-                rating: 5,
+                rating: Some(5),
                 color_label: 4,
                 rights: crate::catalog::Rights {
                     creator: Some("Sidecar creator".into()),

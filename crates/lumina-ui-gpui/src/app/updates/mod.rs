@@ -387,7 +387,9 @@ impl LuminaApp {
             }
             Err(err) => {
                 log::error!("installing update {}: {err:#}", staged.version);
-                self.error_message = Some(err.to_string());
+                self.error_message = Some(crate::app::render::error_banner::plain_causes(
+                    &err.to_string(),
+                ));
                 // The staged update survives, so it can be retried.
                 self.set_update_phase(UpdatePhase::Ready(staged), cx);
             }

@@ -12,8 +12,12 @@ use crate::views::page_header::text_marker;
 impl LuminaApp {
     /// Shows the error banner for a recoverable failure. "Title: detail"
     /// splits into a title line and a description.
+    /// The full message goes to the log; the banner shows it with
+    /// [`plain_causes`] applied.
     pub fn set_error(&mut self, message: impl Into<String>, cx: &mut Context<Self>) {
-        self.error_message = Some(message.into());
+        let message = message.into();
+        log::warn!("{message}");
+        self.error_message = Some(crate::i18n::keys(&plain_causes(&message)));
         self.error_retry = None;
         cx.notify();
     }
@@ -86,6 +90,55 @@ fn banner_parts(message: &str) -> (String, Option<String>) {
         rest = tail;
     }
     (title.to_string(), Some(rest.to_string()))
+}
+
+/// Says the usual low-level causes in plain words: an OS error's code
+/// ("Permission denied (os error 13)") and SQLite's phrasing. Matched by
+/// text because the message is already formatted; an unknown cause is
+/// shown as it is.
+pub(crate) fn plain_causes(message: &str) -> String {
+    const PLAIN: &[(&str, &str)] = &[
+        (
+            "database is locked",
+            "the library is busy; try again in a moment",
+        ),
+        ("database or disk is full", "the disk is full"),
+        (
+            "attempt to write a readonly database",
+            "the library can't be written to",
+        ),
+        (
+            "database disk image is malformed",
+            "the library's catalog is damaged",
+        ),
+        ("file is not a database", "the library's catalog is damaged"),
+        (
+            "Permission denied",
+            "Lumina isn't allowed to use this file or folder",
+        ),
+        ("Read-only file system", "the disk is read-only"),
+        ("No space left on device", "the disk is full"),
+        (
+            "No such file or directory",
+            "the file or folder is no longer there",
+        ),
+    ];
+    let mut out = String::with_capacity(message.len());
+    let mut rest = message;
+    // Drop every " (os error N)".
+    while let Some(start) = rest.find(" (os error ") {
+        out.push_str(&rest[..start]);
+        rest = &rest[start..];
+        match rest.find(')') {
+            Some(end) => rest = &rest[end + 1..],
+            None => break,
+        }
+    }
+    out.push_str(rest);
+    for (raw, plain) in PLAIN {
+        out = out.replace(raw, plain);
+    }
+    out
 }
 
 /// The action an error banner's Retry re-runs.
@@ -190,7 +243,31 @@ impl LuminaApp {
 
 #[cfg(test)]
 mod tests {
-    use super::banner_parts;
+    use super::{banner_parts, plain_causes};
+
+    #[core::prelude::v1::test]
+    fn banner_causes_read_as_plain_words() {
+        assert_eq!(
+            plain_causes("Could not save edits: database is locked"),
+            "Could not save edits: the library is busy; try again in a moment",
+            "SQLite's phrasing is not shown to the user"
+        );
+        assert_eq!(
+            plain_causes("Could not delete: /a/b.jpg: Permission denied (os error 13)"),
+            "Could not delete: /a/b.jpg: Lumina isn't allowed to use this file or folder",
+            "an OS error code is dropped and its cause said plainly"
+        );
+        assert_eq!(
+            plain_causes("Export failed: No space left on device (os error 28) (os error 28)"),
+            "Export failed: the disk is full",
+            "every code is dropped"
+        );
+        assert_eq!(
+            plain_causes("Could not rotate: no decoder for this file"),
+            "Could not rotate: no decoder for this file",
+            "an unknown cause is shown as it is"
+        );
+    }
 
     #[core::prelude::v1::test]
     fn banner_detail_drops_links_that_restate_the_title() {

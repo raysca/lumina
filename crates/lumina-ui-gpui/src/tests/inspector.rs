@@ -225,6 +225,38 @@ fn rating_beside_another_apps_sidecar_leaves_it_and_says_so() {
     });
 }
 
+/// A sidecar that cannot be written is said in the status bar; the rating
+/// stays in the catalog.
+#[cfg(unix)]
+#[core::prelude::v1::test]
+fn rating_in_a_read_only_folder_says_the_sidecar_lags() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut cx = crate::tests::TestApp::single();
+    let (_dir, engine, item, view, vcx) = docked("inspector_ro_sidecar", &mut cx);
+    let folder = item.path.parent().unwrap().to_path_buf();
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o555)).unwrap();
+    if std::fs::write(folder.join("probe"), b"").is_ok() {
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+        eprintln!("SKIPPED, not passed: a read-only folder is writable (running as root?)");
+        return;
+    }
+
+    click(vcx, "inspector-star-4");
+    let status = view.update(vcx, |app, _| app.last_action.clone());
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    assert_eq!(
+        engine.catalog().get_rating(item.id).unwrap(),
+        4,
+        "the catalog keeps the rating"
+    );
+    assert_eq!(
+        status.as_deref(),
+        Some("1 XMP sidecar could not be updated; the library keeps the change"),
+        "a sidecar that could not be written is reported"
+    );
+}
+
 #[core::prelude::v1::test]
 fn info_panel_shows_summary_capture_and_tags_for_one_item() {
     use crate::views::inspector::capture::capture_rows;

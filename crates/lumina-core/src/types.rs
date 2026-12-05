@@ -105,7 +105,8 @@ impl MediaItem {
         self.format_timestamp("%a %-d %b %Y · %H:%M")
     }
 
-    /// Formats `timestamp_epoch_ms` (UTC) with a chrono `fmt`, falling back
+    /// Formats `timestamp_epoch_ms` (wall clock stored as UTC, so formatted
+    /// as UTC) with a chrono `fmt`, falling back
     /// to the catalog's year-month-day when the timestamp is out of range.
     pub fn format_timestamp(&self, fmt: &str) -> String {
         chrono::DateTime::from_timestamp_millis(self.timestamp_epoch_ms)
@@ -113,10 +114,18 @@ impl MediaItem {
             .unwrap_or_else(|| format!("{:04}-{:02}-{:02}", self.year, self.month, self.day))
     }
 
-    /// Formats `mtime_epoch_ms` as a human-readable date/time string.
+    /// Formats `mtime_epoch_ms` as a human-readable date/time string. The
+    /// modification time is a UTC instant (the capture time is wall clock),
+    /// so it is shown in this computer's time zone.
     pub fn formatted_mtime(&self) -> String {
         chrono::DateTime::from_timestamp_millis(self.mtime_epoch_ms)
-            .map(|dt| dt.format("%e %b %Y, %H:%M").to_string().trim().to_string())
+            .map(|dt| {
+                dt.with_timezone(&chrono::Local)
+                    .format("%e %b %Y, %H:%M")
+                    .to_string()
+                    .trim()
+                    .to_string()
+            })
             .unwrap_or_else(|| format!("{:04}-{:02}-{:02}", self.year, self.month, self.day))
     }
 }
@@ -217,6 +226,8 @@ pub struct SidecarWriteReport {
     pub written: usize,
     /// Sidecars another app wrote (or Lumina cannot read), left untouched.
     pub skipped_foreign: Vec<PathBuf>,
+    /// Sidecars that could not be written, with why; the pass goes on.
+    pub failed: Vec<(PathBuf, String)>,
 }
 
 /// Result of importing XMP sidecars.

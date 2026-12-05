@@ -764,3 +764,30 @@ fn leaving_a_fields_tab_ends_its_edit_unsaved() {
         "leaving the tab is Esc: nothing typed is saved unconfirmed"
     );
 }
+
+#[core::prelude::v1::test]
+fn a_system_appearance_change_switches_the_palette_live() {
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = cx.add_window_view(LuminaApp::new_in_window);
+    let start = crate::theme::appearance();
+    let flipped = match start {
+        crate::theme::Appearance::Dark => crate::theme::Appearance::Light,
+        crate::theme::Appearance::Light => crate::theme::Appearance::Dark,
+    };
+    let before = crate::theme::t1();
+    view.update(vcx, |app, cx| {
+        // A field is open: its caret colour is kept by the input.
+        app.search_focused = true;
+        cx.notify();
+    });
+    render_ui(vcx);
+    view.update(vcx, |app, cx| app.apply_system_appearance(flipped, cx));
+    render_ui(vcx);
+    let after = crate::theme::t1();
+    view.update(vcx, |app, cx| app.apply_system_appearance(start, cx));
+    assert_ne!(
+        after, before,
+        "the palette must follow a system appearance change while the app runs"
+    );
+    assert_eq!(crate::theme::t1(), before, "and follow it back");
+}

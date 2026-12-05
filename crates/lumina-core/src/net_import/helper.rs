@@ -115,6 +115,16 @@ pub fn find_ffmpeg() -> Option<PathBuf> {
     find_tool("ffmpeg")
 }
 
+/// The message for a failure with no better explanation, most often a
+/// website that changed how it serves video: a newer downloader fixes it.
+#[cfg(not(target_os = "linux"))]
+const COULD_NOT_DOWNLOAD: &str = "Lumina couldn't download this video. \
+    If the website changed recently, updating Lumina may fix it.";
+/// On Linux the downloader comes from the system packages.
+#[cfg(target_os = "linux")]
+const COULD_NOT_DOWNLOAD: &str = "Lumina couldn't download this video. \
+    If the website changed recently, updating Lumina or your system's packages may fix it.";
+
 /// A plain sentence for a failed yt-dlp run. The raw stderr goes to the log;
 /// the user never sees tool or extractor names.
 fn yt_dlp_error(stderr: &[u8]) -> String {
@@ -151,7 +161,7 @@ fn yt_dlp_error(stderr: &[u8]) -> String {
     {
         "The website didn't respond. Check your connection and try again."
     } else {
-        "Lumina couldn't download this video."
+        COULD_NOT_DOWNLOAD
     };
     friendly.to_string()
 }
@@ -184,6 +194,7 @@ pub fn inspect_url_helper(
     }
     let json: Value = serde_json::from_slice(&output.stdout)
         .context("Lumina couldn't read this video's details")?;
+    refuse_live(&json)?;
     let text = |key: &str| json.get(key).and_then(Value::as_str).map(str::to_string);
 
     Ok(NetworkMediaInfo {
@@ -198,6 +209,20 @@ pub fn inspect_url_helper(
             .and_then(Value::as_u64),
         extension: "mp4",
     })
+}
+
+/// A live broadcast (or one not started yet) has no end: downloading it
+/// would record until the disk fills. Recorded videos only, as for HLS.
+fn refuse_live(json: &Value) -> Result<()> {
+    let live = json.get("is_live").and_then(Value::as_bool) == Some(true)
+        || matches!(
+            json.get("live_status").and_then(Value::as_str),
+            Some("is_live" | "is_upcoming")
+        );
+    if live {
+        bail!("This is a live broadcast. Only recorded videos can be imported.");
+    }
+    Ok(())
 }
 
 /// One `--progress-template` line: `downloaded|total|speed|vcodec`.
@@ -243,6 +268,10 @@ pub fn download_yt_dlp(
             "30",
             "--newline",
             "--no-playlist",
+            // A download started from stored details (no fresh inspect)
+            // still skips a broadcast that went live.
+            "--match-filter",
+            "!is_live",
         ])
         .args(["--progress-template", PROGRESS_TEMPLATE])
         .arg("-o")
@@ -305,6 +334,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn live_broadcasts_are_refused() {
+        for json in [
+            serde_json::json!({"title": "Now", "is_live": true}),
+            serde_json::json!({"title": "Soon", "live_status": "is_upcoming"}),
+        ] {
+            let err = refuse_live(&json).expect_err("a live broadcast has no end to download");
+            assert!(err.to_string().contains("live broadcast"), "{err}");
+        }
+        for json in [
+            serde_json::json!({"title": "Clip"}),
+            serde_json::json!({"title": "Replay", "is_live": false, "live_status": "was_live"}),
+        ] {
+            assert!(refuse_live(&json).is_ok(), "a recording downloads: {json}");
+        }
+    }
+
+    #[test]
     fn progress_lines_parse_and_label_the_stream() {
         let p = parse_progress("1048576|4194304.0|52428.5|avc1.4d401f").unwrap();
         assert_eq!(p.bytes_downloaded, 1048576);
@@ -325,6 +371,11 @@ mod tests {
         );
         let unknown = b"ERROR: [generic] Unsupported URL: https://example.com\n";
         let message = yt_dlp_error(unknown);
+        let changed = yt_dlp_error(b"ERROR: [youtube] abc: Unable to extract nsig function\n");
+        assert!(
+            changed.ends_with("may fix it."),
+            "a site change says what may fix it: {changed}"
+        );
         assert!(
             !message.contains("generic") && !message.contains("yt-dlp"),
             "tool and extractor names stay out of user messages: {message}"

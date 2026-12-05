@@ -151,8 +151,8 @@ pub fn flag_row(app: &LuminaApp, item: &MediaItem, cx: &mut Context<LuminaApp>) 
 /// it in the tile's top-right row, left of the heart and missing badge).
 pub fn flag_badge(item_id_num: usize, flag: Flag) -> AnyElement {
     let (icon, color, label) = match flag {
-        Flag::Pick => (Icon::Check, theme::accent(), "Picked"),
-        Flag::Reject => (Icon::X, theme::danger(), "Rejected"),
+        Flag::Pick => (Icon::Check, theme::accent_on_media(), "Picked"),
+        Flag::Reject => (Icon::X, theme::danger_on_media(), "Rejected"),
         Flag::Unflagged => return Empty.into_any_element(),
     };
     div()

@@ -3,5 +3,5 @@
 
 mod duplicates;
 mod scan;
-mod sidecars;
+pub(crate) mod sidecars;
 mod thumbnails;

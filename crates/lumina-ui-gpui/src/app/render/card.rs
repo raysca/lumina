@@ -499,7 +499,7 @@ fn missing_badge(item_id_num: usize) -> impl IntoElement {
         ("grid-missing-badge", item_id_num as u64).into(),
         "File is missing",
         Icon::TriangleAlert,
-        theme::danger(),
+        theme::danger_on_media(),
     )
     .debug_selector(move || format!("grid-missing-badge-{item_id_num}"))
 }
@@ -567,7 +567,11 @@ fn pill_badge(id: ElementId) -> Stateful<Div> {
 /// one debug selector, and the pill keeps `media-card-duration-<id>`).
 fn duration_badge(item_id_num: usize, text: String, in_pip: bool) -> impl IntoElement {
     let (icon, color, label) = if in_pip {
-        (Icon::AudioLines, theme::accent(), "grid.badge_playing")
+        (
+            Icon::AudioLines,
+            theme::accent_on_media(),
+            "grid.badge_playing",
+        )
     } else {
         (Icon::Play, theme::on_media(), "grid.badge_video")
     };
@@ -593,6 +597,6 @@ fn raw_badge(item_id_num: usize) -> impl IntoElement {
         .debug_selector(move || format!("media-card-raw-{item_id_num}"))
         .aria_label("RAW")
         .right(px(BADGE_INSET))
-        .text_color(theme::accent())
+        .text_color(theme::accent_on_media())
         .child("RAW")
 }

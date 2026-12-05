@@ -313,9 +313,17 @@ pub fn render_info_tab(
 const LABEL_WIDTH: f32 = 160.0;
 const ROW_MIN_HEIGHT: f32 = 32.0;
 
+/// A file or catalog time (a UTC instant, unlike the capture time) in this
+/// computer's time zone.
 fn format_epoch(ms: i64) -> String {
     chrono::DateTime::from_timestamp_millis(ms)
-        .map(|dt| dt.format("%e %b %Y, %H:%M").to_string().trim().to_string())
+        .map(|dt| {
+            dt.with_timezone(&chrono::Local)
+                .format("%e %b %Y, %H:%M")
+                .to_string()
+                .trim()
+                .to_string()
+        })
         .unwrap_or_else(|| "—".to_string())
 }
 

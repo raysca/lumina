@@ -318,21 +318,29 @@ impl LuminaApp {
             self.set_error("Select at least one item to export", cx);
             return;
         }
+        let request = crate::app::types::ExportRequest {
+            preset,
+            ids: selected,
+            library: self.library_generation,
+        };
         // Tests record the request instead of opening a real dialog.
         #[cfg(test)]
-        EXPORT_PICKS.with(|picks| picks.borrow_mut().push(preset));
+        EXPORT_PICKS.with(|picks| picks.borrow_mut().push(request));
         #[cfg(not(test))]
         {
             let tx = self.ui_tx.clone();
             cx.spawn(async move |_this, _cx| {
                 if let Some(handle) = rfd::AsyncFileDialog::new()
-                    .set_title(format!("Export {} item(s)", selected.len()))
+                    .set_title(format!(
+                        "Export {}",
+                        crate::i18n::plural("header.items", request.ids.len())
+                    ))
                     .pick_folder()
                     .await
                 {
                     let _ = tx.send_blocking(UiMessage::ExportFolderPicked(
                         handle.path().to_path_buf(),
-                        preset,
+                        request,
                     ));
                 }
             })
@@ -494,19 +502,27 @@ impl LuminaApp {
             .background_executor()
             .spawn(async move { engine.write_metadata_sidecars(&ids) });
         cx.spawn(async move |this, cx| {
-            let skipped = match task.await {
-                Ok(report) => report.skipped_foreign.len(),
+            let report = match task.await {
+                Ok(report) => report,
                 Err(err) => {
                     log::warn!("could not update XMP sidecars: {err:?}");
                     return;
                 }
             };
-            if skipped == 0 {
+            let skipped = report.skipped_foreign.len();
+            let failed = report.failed.len();
+            if skipped == 0 && failed == 0 {
                 return;
             }
             // The app may be gone; then there is no status bar to update.
             let _ = this.update(cx, |app, cx| {
-                app.set_last_action(if skipped == 1 {
+                // The catalog kept every edit; only the sidecar copies lag.
+                app.set_last_action(if failed > 0 {
+                    format!(
+                        "{} could not be updated; the library keeps the change",
+                        crate::i18n::plural("count.xmp_sidecars", failed)
+                    )
+                } else if skipped == 1 {
                     "1 XMP sidecar was left unchanged: another app wrote it, or Lumina cannot read it".to_string()
                 } else {
                     format!("{skipped} XMP sidecars were left unchanged: another app wrote them, or Lumina cannot read them")
@@ -588,7 +604,7 @@ impl LuminaApp {
 thread_local! {
     /// Folder pickers the app asked to open on this test thread.
     pub(crate) static FOLDER_PICKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-    /// Export folder pickers asked for on this thread, by preset.
-    pub(crate) static EXPORT_PICKS: std::cell::RefCell<Vec<ExportPreset>> =
+    /// Export folder pickers asked for on this thread.
+    pub(crate) static EXPORT_PICKS: std::cell::RefCell<Vec<crate::app::types::ExportRequest>> =
         const { std::cell::RefCell::new(Vec::new()) };
 }

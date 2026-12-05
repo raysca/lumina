@@ -43,16 +43,17 @@ fn export_as_jpeg_uses_picked_folder() {
     EXPORT_PICKS.with(|picks| picks.borrow_mut().clear());
     vcx.dispatch_action(crate::actions::ExportAsJpeg);
     vcx.dispatch_action(crate::actions::ExportOriginals);
+    let picks = EXPORT_PICKS.with(|picks| picks.borrow().clone());
     assert_eq!(
-        EXPORT_PICKS.with(|picks| picks.borrow().clone()),
+        picks.iter().map(|pick| pick.preset).collect::<Vec<_>>(),
         vec![ExportPreset::Jpeg2048, ExportPreset::Originals],
         "each File menu item asks for a folder with its own preset"
     );
 
-    // The folder dialog answers with the folder and the preset it was opened for.
+    // The folder dialog answers with the folder and what it was opened for.
     view.update(vcx, |app, cx| {
         app.handle_ui_message(
-            UiMessage::ExportFolderPicked(destination.clone(), ExportPreset::Jpeg2048),
+            UiMessage::ExportFolderPicked(destination.clone(), picks[0].clone()),
             cx,
         )
     });
@@ -170,7 +171,7 @@ fn ui_automation_export_writes_originals_and_sidecars() {
     let sidecar = lumina_core::read_sidecar(&copied)
         .unwrap()
         .expect("export should write a sidecar for annotated items");
-    assert_eq!(sidecar.rating, 5);
+    assert_eq!(sidecar.rating, Some(5));
     assert_eq!(sidecar.caption.as_deref(), Some("Export caption"));
     assert!(sidecar.tags.contains(&"exported".to_string()));
     view.update(vcx, |app, _| {
@@ -183,4 +184,63 @@ fn ui_automation_export_writes_originals_and_sidecars() {
             app.last_action
         );
     });
+}
+
+/// Regression: the folder picker is not modal, and its answer exported the
+/// selection at that later moment (or, after a library switch, the new
+/// library's rows with the same ids).
+#[core::prelude::v1::test]
+fn an_export_picker_exports_what_it_was_opened_for() {
+    let (dir, engine) = seed_library_undecodable("export_opened_for", 2);
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, engine);
+    keystrokes(vcx, "home");
+    EXPORT_PICKS.with(|picks| picks.borrow_mut().clear());
+    vcx.dispatch_action(crate::actions::ExportOriginals);
+    let pick = EXPORT_PICKS.with(|picks| picks.borrow()[0].clone());
+    // The user moves on while the picker is up.
+    keystrokes(vcx, "right");
+    let (expected, now) = view.update(vcx, |app, _| {
+        let engine = &app.grid_state.as_ref().unwrap().engine;
+        let name = engine.get_item_by_id(pick.ids[0]).unwrap().file_name;
+        (name, app.get_selected_ids())
+    });
+    assert_ne!(
+        pick.ids, now,
+        "the selection changed while the picker was up"
+    );
+
+    let picked = dir.join("picked");
+    view.update(vcx, |app, cx| {
+        app.handle_ui_message(
+            UiMessage::ExportFolderPicked(picked.clone(), pick.clone()),
+            cx,
+        )
+    });
+    render_ui(vcx);
+    let names = |folder: &std::path::Path| -> Vec<String> {
+        std::fs::read_dir(folder)
+            .map(|dir| {
+                dir.map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    assert_eq!(
+        names(&picked),
+        vec![expected],
+        "the item selected when the picker opened is exported, not the one selected now"
+    );
+
+    // Another library opened while the picker was up: nothing is exported.
+    let stale = dir.join("stale");
+    view.update(vcx, |app, cx| {
+        app.library_generation += 1;
+        app.handle_ui_message(UiMessage::ExportFolderPicked(stale.clone(), pick), cx)
+    });
+    render_ui(vcx);
+    assert!(
+        names(&stale).is_empty(),
+        "a picker from the previous library exports nothing"
+    );
 }

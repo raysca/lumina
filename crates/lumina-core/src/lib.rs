@@ -73,6 +73,16 @@ pub use xmp::{
     SidecarOutcome,
 };
 
+/// `("1 file", "is")` / `("3 files", "are")` for engine messages (core has
+/// no string catalog).
+fn files(n: usize) -> (String, &'static str) {
+    if n == 1 {
+        ("1 file".to_string(), "is")
+    } else {
+        (format!("{n} files"), "are")
+    }
+}
+
 /// Wall-clock milliseconds since the Unix epoch, as the catalog stores times.
 pub(crate) fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
@@ -92,6 +102,20 @@ const WATCHER_ERROR_RESCAN_DEBOUNCE_MS: i64 = 2_000;
 struct RescanDebounce {
     last: AtomicI64,
     window_ms: i64,
+    /// A rescan is queued for the end of the window.
+    deferred: AtomicBool,
+}
+
+/// What a watcher error does, from [`RescanDebounce::trigger`].
+#[derive(Debug, PartialEq, Eq)]
+enum RescanTrigger {
+    /// Rescan now.
+    Now,
+    /// Rescan once the window ends: the running rescan may already have
+    /// walked past the folders whose events this error lost.
+    AfterWindow,
+    /// A rescan is already queued; it covers this error.
+    Covered,
 }
 
 impl RescanDebounce {
@@ -99,7 +123,24 @@ impl RescanDebounce {
         Self {
             last: AtomicI64::new(0),
             window_ms,
+            deferred: AtomicBool::new(false),
         }
+    }
+
+    fn trigger(&self, now_ms: i64) -> RescanTrigger {
+        if self.allow(now_ms) {
+            RescanTrigger::Now
+        } else if self.deferred.swap(true, Ordering::SeqCst) {
+            RescanTrigger::Covered
+        } else {
+            RescanTrigger::AfterWindow
+        }
+    }
+
+    /// The queued rescan is starting: a later error queues another.
+    fn start_deferred(&self, now_ms: i64) -> bool {
+        self.deferred.store(false, Ordering::SeqCst);
+        self.allow(now_ms)
     }
 
     fn allow(&self, now_ms: i64) -> bool {
@@ -214,6 +255,9 @@ impl LuminaEngine {
             catalog
                 .mark_capture_dates_current()
                 .context("marking capture dates as current")?;
+            catalog
+                .set_config(engine::sidecars::SIDECAR_RECOVERY_KEY, "1")
+                .context("marking sidecars for recovery")?;
         }
         let decoder = DecoderPipeline::new(0)?;
 
@@ -233,11 +277,37 @@ impl LuminaEngine {
         let on_error = {
             let rescan_target = rescan_target.clone();
             Box::new(move || {
-                if !rescan_debounce.allow(now_ms()) {
-                    return;
-                }
-                if let Some(engine) = rescan_target.get().and_then(std::sync::Weak::upgrade) {
-                    engine.rescan();
+                let rescan = {
+                    let rescan_target = rescan_target.clone();
+                    move || {
+                        if let Some(engine) = rescan_target.get().and_then(std::sync::Weak::upgrade)
+                        {
+                            engine.rescan();
+                        }
+                    }
+                };
+                match rescan_debounce.trigger(now_ms()) {
+                    RescanTrigger::Now => rescan(),
+                    RescanTrigger::Covered => {}
+                    RescanTrigger::AfterWindow => {
+                        let debounce = rescan_debounce.clone();
+                        let window = std::time::Duration::from_millis(
+                            WATCHER_ERROR_RESCAN_DEBOUNCE_MS as u64,
+                        );
+                        let spawned = std::thread::Builder::new()
+                            .name("lumina-rescan-later".to_string())
+                            .spawn(move || {
+                                std::thread::sleep(window);
+                                // A rescan that started after this error
+                                // (allow false) already covers it.
+                                if debounce.start_deferred(now_ms()) {
+                                    rescan();
+                                }
+                            });
+                        if let Err(err) = spawned {
+                            log::error!("could not queue a rescan after lost events: {err}");
+                        }
+                    }
                 }
             })
         };
@@ -941,12 +1011,12 @@ impl LuminaEngine {
         self.send_removed(outcome.deleted.iter().map(|item| item.id).collect());
 
         if !outcome.failed.is_empty() {
-            // The lazy count is fine here: the UI shows the banner, the
-            // successfully deleted items above are already cleaned up.
+            // The UI shows the banner; the successfully deleted items above
+            // are already cleaned up.
+            let (files, are) = files(outcome.failed.len());
             anyhow::bail!(
-                "{} file(s) could not be deleted and are still in your library or Trash. \
-                 Retry after fixing access to them.",
-                outcome.failed.len()
+                "{files} could not be deleted and {are} still in your library or Trash. \
+                 Retry after fixing access to them."
             );
         }
         Ok(outcome.deleted_count())
@@ -967,10 +1037,8 @@ impl LuminaEngine {
         self.send_removed(outcome.deleted.iter().map(|item| item.id).collect());
 
         if !outcome.failed.is_empty() {
-            anyhow::bail!(
-                "{} file(s) in the Trash could not be deleted and are still there.",
-                outcome.failed.len()
-            );
+            let (files, are) = files(outcome.failed.len());
+            anyhow::bail!("{files} in the Trash could not be deleted and {are} still there.");
         }
         Ok(outcome.deleted_count())
     }
@@ -1142,6 +1210,28 @@ pub(crate) mod tests {
         assert!(!debounce.allow(11_999), "still inside the same window");
         assert!(debounce.allow(12_000), "the next window triggers again");
         assert!(!debounce.allow(12_500), "and coalesces its own burst");
+    }
+
+    #[test]
+    fn an_error_inside_the_window_queues_one_rescan_after_it() {
+        let debounce = RescanDebounce::new(2_000);
+        assert_eq!(debounce.trigger(10_000), RescanTrigger::Now);
+        assert_eq!(
+            debounce.trigger(11_500),
+            RescanTrigger::AfterWindow,
+            "events lost mid-rescan are not dropped: a rescan follows the window"
+        );
+        assert_eq!(
+            debounce.trigger(11_800),
+            RescanTrigger::Covered,
+            "one queued rescan covers the rest of the burst"
+        );
+        assert!(debounce.start_deferred(13_500), "the queued rescan runs");
+        assert_eq!(
+            debounce.trigger(14_000),
+            RescanTrigger::AfterWindow,
+            "a new error queues the next one"
+        );
     }
 
     /// Regression: an unmounted volume makes every file look "not found", so

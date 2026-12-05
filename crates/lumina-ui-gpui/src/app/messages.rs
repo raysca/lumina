@@ -26,7 +26,12 @@ impl LuminaApp {
                 let mut batch_len = 0;
                 let mut should_restore_session = false;
                 let scan_completed = matches!(evt, EngineEvent::ScanComplete { .. });
-                let had_multi_selection = !self.selected_indices.is_empty();
+                // Rows marked beyond the shown one. A single selection also
+                // sits in `selected_indices`; it is followed by id instead.
+                let had_multi_selection = self
+                    .selected_indices
+                    .iter()
+                    .any(|&marked| Some(marked) != self.selected_index);
                 // Read before ScanComplete clears a selection made during the
                 // scan: a card the user picked still counts as them acting.
                 let user_moved = self.pending_restore.is_some()
@@ -102,19 +107,21 @@ impl LuminaApp {
                                 );
                                 drop(textures);
                                 should_refresh_counts = true;
-                                // A batch only adds rows (removals have their
-                                // own events). They shift positions, so the
-                                // selection is put back on its item by id.
-                                // A total that fell means a removal raced in:
-                                // positions are unknown, so clear as removals do.
-                                // `added` is library-wide, so in a filtered
-                                // view it only over-estimates the shift.
-                                if new_total > old_total {
-                                    rows_added = new_total - old_total;
-                                    batch_len = items.len();
-                                } else if structural_change {
-                                    should_clear_selection = true;
-                                }
+                            }
+                            // A batch only adds rows (removals have their
+                            // own events). They shift positions, so the
+                            // selection is put back on its item by id; in a
+                            // scan too, or a key pressed while it runs acts
+                            // on other photos.
+                            // A total that fell means a removal raced in:
+                            // positions are unknown, so clear as removals do.
+                            // `added` is library-wide, so in a filtered
+                            // view it only over-estimates the shift.
+                            if new_total > old_total {
+                                rows_added = new_total - old_total;
+                                batch_len = items.len();
+                            } else if structural_change {
+                                should_clear_selection = true;
                             }
                             cx.notify();
                         }
@@ -158,7 +165,10 @@ impl LuminaApp {
                             state.scan_total = 0;
                             state.scan_counting = 0;
                             should_refresh_counts = true;
-                            // Indices may have shifted while scanning.
+                            // Indices may have shifted while scanning. A
+                            // single selection followed its item through
+                            // the batches, so the open photo and its edit
+                            // draft stay.
                             if had_multi_selection {
                                 should_clear_selection = true;
                             }
@@ -191,6 +201,10 @@ impl LuminaApp {
                                 || selected_item_id.is_some_and(|selected| ids.contains(&selected))
                             {
                                 should_clear_selection = true;
+                            } else {
+                                // Another file went: the shown item moved up
+                                // by at most that many rows.
+                                batch_len = ids.len();
                             }
                             cx.notify();
                         }
@@ -250,7 +264,7 @@ impl LuminaApp {
                         self.close_viewer(cx);
                     }
                     self.clear_selection(cx);
-                } else if rows_added > 0 {
+                } else if rows_added > 0 || batch_len > 0 {
                     self.keep_selection_after_additions(rows_added, batch_len, cx);
                 }
                 if should_refresh_counts {
@@ -376,11 +390,17 @@ impl LuminaApp {
                 self.import.import_after_open = (self.welcome.retry_generation != ticket)
                     .then_some(self.welcome.retry_generation);
             }
-            UiMessage::ExportFolderPicked(folder, preset) => {
-                self.export_to_folder(folder, preset, cx);
+            // The pickers are not modal: another library may have opened
+            // while one was up, and its ids name other files.
+            UiMessage::ExportFolderPicked(folder, request) => {
+                if request.library == self.library_generation {
+                    self.export_items_to_folder(folder, request.preset, request.ids, cx);
+                }
             }
-            UiMessage::LocatePicked(id, path) => {
-                self.apply_locate(id, path, cx);
+            UiMessage::LocatePicked(id, path, library) => {
+                if library == self.library_generation {
+                    self.apply_locate(id, path, cx);
+                }
             }
             UiMessage::ImportPicked(paths) => {
                 self.begin_import(paths, cx);

@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Discussions & Questions
+    url: https://github.com/raysca/lumina/discussions
+    about: Ask questions, share ideas, or discuss workflows
+  - name: Security Vulnerability
+    url: https://github.com/raysca/lumina/security/advisories/new
+    about: Report a security issue privately instead of opening a public issue

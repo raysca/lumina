@@ -140,6 +140,14 @@ if grep -qE 'prerelease: false' "$ROOT_DIR/.github/workflows/release.yml"; then
 else
     fail "the publish job never marks a release as a pre-release"
 fi
+# A release published with GITHUB_TOKEN starts no other workflow, so the
+# site (whose download links name the newest release) must be dispatched.
+if grep -q 'gh workflow run pages.yml' "$ROOT_DIR/.github/workflows/release.yml" \
+    && grep -q 'actions: write' "$ROOT_DIR/.github/workflows/release.yml"; then
+    pass "publishing a release rebuilds the website"
+else
+    fail "publishing a release rebuilds the website"
+fi
 
 if [[ $FAILS -ne 0 ]]; then
     echo "$FAILS merge/verdict test(s) failed" >&2

@@ -2,6 +2,7 @@
 //! time the file was catalogued.
 
 use super::*;
+use std::fs::File;
 use std::time::{Duration, SystemTime};
 
 /// 2019-07-14 09:30:00, as EXIF writes it and as the catalog stores it.
@@ -148,8 +149,8 @@ fn video_is_dated_by_its_quicktime_creation_time() {
     write_mov(&clip, (SHOT_MS / 1000) as u32);
     assert_eq!(
         stored_capture_time(&dir.0, &clip),
-        SHOT_MS,
-        "a video takes its mvhd creation time, not its file dates"
+        wall_clock_ms(SHOT_MS),
+        "a video takes its mvhd creation time (as wall clock), not its file dates"
     );
 
     let unset = dir.0.join("unset.mov");
@@ -158,7 +159,7 @@ fn video_is_dated_by_its_quicktime_creation_time() {
     set_mtime(&unset, old);
     assert_eq!(
         stored_capture_time(&dir.0, &unset),
-        ms(old),
+        wall_clock_ms(ms(old)),
         "a video with no creation time falls back to its file dates"
     );
 }
@@ -173,8 +174,8 @@ fn no_embedded_date_uses_the_older_of_birth_and_modification_time() {
     set_mtime(&copied, old);
     assert_eq!(
         stored_capture_time(&dir.0, &copied),
-        ms(old),
-        "an mtime older than the birth time wins"
+        wall_clock_ms(ms(old)),
+        "an mtime older than the birth time wins (as wall clock)"
     );
 
     // Modified after it was created: the birth time is nearer the shot.
@@ -187,7 +188,7 @@ fn no_embedded_date_uses_the_older_of_birth_and_modification_time() {
         .map_or(ms(later), ms);
     assert_eq!(
         stored_capture_time(&dir.0, &touched),
-        birth,
+        wall_clock_ms(birth),
         "a birth time older than the mtime wins (mtime when birth is unknown)"
     );
     assert!(
@@ -263,5 +264,50 @@ fn first_scan_emits_counting_and_incremental_scan_emits_fast_skip_progress() {
     assert!(
         !mid_progress.is_empty(),
         "incremental scan must emit non-zero ScanProgress during fast-skips"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn unreadable_folders_are_reported_not_shown_as_empty() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = TempDir::new("unreadable");
+    write_jpeg(&dir.0.join("seen.jpg"), None);
+    let locked = dir.0.join("locked");
+    std::fs::create_dir(&locked).unwrap();
+    write_jpeg(&locked.join("hidden.jpg"), None);
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let scan = |root: &Path| {
+        let (tx, rx) = crossbeam_channel::unbounded();
+        let found = Scanner::new(root.to_path_buf(), tx).scan_files().unwrap();
+        let errors: Vec<String> = rx
+            .try_iter()
+            .filter_map(|e| match e {
+                EngineEvent::Error(message) => Some(message),
+                _ => None,
+            })
+            .collect();
+        (found, errors)
+    };
+    // Root (as in a container) reads every folder: nothing to report.
+    let enforced = std::fs::read_dir(&locked).is_err();
+
+    let (found, errors) = scan(&dir.0);
+    let root_errors = scan(&locked).1;
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+    if !enforced {
+        eprintln!("unreadable_folders: SKIPPED, not passed: running as root, permissions are not enforced");
+        return;
+    }
+    assert_eq!(found, 1, "the readable photo is still catalogued");
+    assert_eq!(errors.len(), 1, "one banner for the scan: {errors:?}");
+    assert!(
+        errors[0].contains("1 folder in") && errors[0].contains("not readable"),
+        "an unreadable folder is reported, not silently skipped: {errors:?}"
+    );
+    assert_eq!(root_errors.len(), 1, "an unreadable library is reported");
+    assert!(
+        root_errors[0].starts_with("Lumina can't open “locked”:"),
+        "an unreadable library does not just look empty: {root_errors:?}"
     );
 }

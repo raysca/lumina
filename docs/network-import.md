@@ -42,7 +42,10 @@ catalogue (e.g. WebM) are refused with a message.
    `master`, `1080p`…) the nearest meaningful folder above it, then the
    site's address. It is
    catalogued with its source URL and uploader, and a hidden `.xmp` sidecar records
-   them as `dc:source` and `photoshop:Credit`. Get Info shows the source.
+   them as `dc:source` and `photoshop:Credit`. Get Info shows the source. A
+   `user:password@` part of the link is dropped from the item's source and its
+   sidecar and is never shown; the downloads queue keeps the full link so it
+   can download it again.
 
 ## The download list
 

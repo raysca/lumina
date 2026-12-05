@@ -601,3 +601,33 @@ fn ui_automation_selection_contract_and_empty_space_click() {
         );
     });
 }
+
+#[core::prelude::v1::test]
+fn unfavoriting_in_favorites_does_not_leave_the_selection_on_the_next_items() {
+    let (_dir, engine) = seed_library("multi_unfavorite", 4);
+    let ids: Vec<_> = engine.get_item_slice(0..4).iter().map(|i| i.id).collect();
+    engine.batch_set_favorite(&ids, true).expect("favorite all");
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, engine.clone());
+    view.update(vcx, |app, cx| {
+        app.select_album(
+            crate::views::sidebar::AlbumSelection::System(lumina_core::SystemAlbum::Favorites),
+            cx,
+        );
+        let rows = app.get_active_slice(0..2);
+        app.select_item_at(rows[0].clone(), 0, cx);
+        app.selected_indices = [0, 1].into_iter().collect();
+        app.batch_toggle_favorite(cx);
+        assert!(
+            app.get_selected_items().is_empty(),
+            "the two unfavorited items left Favorites, so nothing may stay selected at their positions"
+        );
+        // A second F must not reach the two favorites that moved up.
+        app.batch_toggle_favorite(cx);
+    });
+    let still: usize = ids
+        .iter()
+        .filter(|id| engine.get_item_by_id(**id).unwrap().is_favorite)
+        .count();
+    assert_eq!(still, 2, "only the two selected items lose their favorite");
+}

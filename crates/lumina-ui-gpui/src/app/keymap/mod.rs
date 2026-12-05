@@ -27,7 +27,9 @@ impl LuminaApp {
     ) {
         let keystroke = &event.keystroke;
         let key = keystroke.key.as_str();
-        let cmd_or_ctrl = keystroke.modifiers.secondary(cx) || keystroke.modifiers.control;
+        // The platform's shortcut modifier only: ⌘ on macOS (where ⌃ keys
+        // are the system's and text fields'), Ctrl on Linux.
+        let cmd_or_ctrl = keystroke.modifiers.secondary(cx);
         // ⌃⌘ chords (⌃⌘F full screen) must not fall into the ⌘ handlers.
         let ctrl_cmd = keystroke.modifiers.platform && keystroke.modifiers.control;
 
@@ -37,11 +39,21 @@ impl LuminaApp {
             return;
         }
 
-        // Linux desktop environments do not provide macOS's application
-        // menu shortcut, so expose the standard Ctrl+Q quit path in-app.
-        // Before the dialogs: like the macOS menu's ⌘Q, a dialog must not
-        // swallow it.
-        #[cfg(target_os = "linux")]
+        // On macOS Lumina's only Control shortcuts are ⌃⌘ chords. A bare
+        // ⌃ chord is not ⌘ and must not reach the plain-key handlers either
+        // (⌃R would rotate, ⌃F favorite).
+        if cx.platform_info().is_mac()
+            && keystroke.modifiers.control
+            && !keystroke.modifiers.platform
+        {
+            return;
+        }
+
+        // ⌘Q (Ctrl+Q on Linux) quits through the normal quit path. Handled
+        // here on both platforms: the menu bar has no key equivalents (GPUI
+        // takes them from key bindings, and the app's keys are handled in
+        // this function), so on macOS nothing else catches ⌘Q. Before the
+        // dialogs: a dialog must not swallow it.
         if cmd_or_ctrl
             && !keystroke.modifiers.alt
             && !keystroke.modifiers.shift
@@ -158,9 +170,10 @@ impl LuminaApp {
             return;
         }
 
-        // The viewer's right-click menu is modal: Escape closes it and every
-        // other key (⌘A, ⌘Z, ]…) is absorbed so nothing changes what it acts on.
-        if self.viewer_shown() && self.context_menu_state.is_some() {
+        // A right-click menu (grid or viewer) is modal: Escape closes it and
+        // every other key (⌫, arrows, ⌘A, ⌘Z…) is absorbed so nothing
+        // changes or deletes what it acts on.
+        if self.context_menu_state.is_some() {
             if key == "escape" {
                 self.close_context_menu(cx);
             }

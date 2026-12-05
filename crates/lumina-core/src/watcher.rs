@@ -9,7 +9,8 @@
 //! * file or folder deleted / moved away -> rows marked missing (metadata
 //!   kept) -> EngineEvent::ItemsMissing; a rename reconnects through the
 //!   upsert (same inode) or a fold
-//! * notify error (events were lost) -> the error hook, which rescans
+//! * notify error, or an event queue overflow (events were lost) -> the
+//!   error hook, which rescans
 //!
 //! The watcher runs on its own thread so filesystem events never block the UI
 //! thread. Dropping the last LibraryWatcher handle signals the thread to
@@ -17,8 +18,12 @@
 
 use anyhow::Result;
 use crossbeam_channel::Sender;
-use notify_debouncer_mini::notify::RecommendedWatcher;
-use notify_debouncer_mini::{new_debouncer, notify::RecursiveMode, DebounceEventResult, Debouncer};
+use notify_debouncer_mini::notify::{
+    self, Event, EventHandler, RecommendedWatcher, Watcher, WatcherKind,
+};
+use notify_debouncer_mini::{
+    new_debouncer_opt, notify::RecursiveMode, Config, DebounceEventResult, Debouncer,
+};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -31,6 +36,50 @@ use crate::EngineEvent;
 
 /// Called when the OS watcher reports an error: events may have been lost.
 pub(crate) type ErrorHook = Box<dyn Fn() + Send + Sync>;
+
+/// The platform watcher, with an event queue overflow (notify's Rescan
+/// flag: fsevents dropped events, inotify `IN_Q_OVERFLOW`) turned into an
+/// error, which reaches the hook that rescans. inotify reports an overflow
+/// with no paths, and the debouncer keys its batches by path, so it
+/// vanished and every change in the lost events was missed; fsevents names
+/// a folder, whose walk found additions but never the deletions.
+struct OverflowAsError(RecommendedWatcher);
+
+impl Watcher for OverflowAsError {
+    fn new<F: EventHandler>(mut handler: F, config: notify::Config) -> notify::Result<Self> {
+        RecommendedWatcher::new(
+            move |event| handler.handle_event(overflow_as_error(event)),
+            config,
+        )
+        .map(Self)
+    }
+
+    fn watch(&mut self, path: &Path, mode: RecursiveMode) -> notify::Result<()> {
+        self.0.watch(path, mode)
+    }
+
+    fn unwatch(&mut self, path: &Path) -> notify::Result<()> {
+        self.0.unwatch(path)
+    }
+
+    fn configure(&mut self, config: notify::Config) -> notify::Result<bool> {
+        self.0.configure(config)
+    }
+
+    fn kind() -> WatcherKind {
+        RecommendedWatcher::kind()
+    }
+}
+
+/// `event` as [`OverflowAsError`] passes it on.
+fn overflow_as_error(event: notify::Result<Event>) -> notify::Result<Event> {
+    match event {
+        Ok(event) if event.need_rescan() => Err(notify::Error::generic(
+            "the event queue overflowed; changes were dropped",
+        )),
+        other => other,
+    }
+}
 
 /// Debounce window: coalesce bursts of filesystem events (create + write +
 /// chmod, editor temp-file dance, ...) into a single inspection pass.
@@ -192,13 +241,14 @@ fn build_debouncer(
     event_tx: Sender<EngineEvent>,
     stop: Arc<AtomicBool>,
     on_error: ErrorHook,
-) -> Result<Debouncer<RecommendedWatcher>> {
+) -> Result<Debouncer<OverflowAsError>> {
     // The scanner is only used for header/EXIF inspection here; it never
     // walks the tree from this instance.
     let scanner = Scanner::new(library_root.clone(), event_tx.clone());
     let handler_stop = stop;
 
-    let mut debouncer = new_debouncer(DEBOUNCE_WINDOW, move |result: DebounceEventResult| {
+    let config = Config::default().with_timeout(DEBOUNCE_WINDOW);
+    let mut debouncer = new_debouncer_opt(config, move |result: DebounceEventResult| {
         // Ignore any events that arrive after shutdown has been requested.
         if handler_stop.load(Ordering::SeqCst) {
             return;
@@ -367,11 +417,11 @@ pub(crate) fn handle_batch(
     }
 }
 
-/// Returns true when any component of the path is a dot-file/dot-directory.
-/// The scanner skips hidden entries, so the watcher must not resurrect them.
+/// Returns true when any component of the path is hidden or another app's
+/// package. The scanner skips those, so the watcher must not resurrect them.
 fn has_hidden_component(path: &Path) -> bool {
     path.components()
-        .any(|component| component.as_os_str().to_string_lossy().starts_with('.'))
+        .any(|component| crate::scanner::is_skipped_name(component.as_os_str()))
 }
 
 #[cfg(test)]
@@ -438,6 +488,21 @@ mod tests {
     }
 
     #[test]
+    fn an_event_queue_overflow_reaches_the_rescan_hook() {
+        use notify::event::{EventKind, Flag};
+        let overflow = Event::new(EventKind::Other).set_flag(Flag::Rescan);
+        assert!(
+            overflow_as_error(Ok(overflow)).is_err(),
+            "an overflow has no paths: unless it is an error the debouncer drops it and no rescan runs"
+        );
+        let change = Event::new(EventKind::Any).add_path(PathBuf::from("/lib/a.jpg"));
+        assert!(
+            overflow_as_error(Ok(change)).is_ok(),
+            "ordinary events still reach the batch handler"
+        );
+    }
+
+    #[test]
     fn unmount_event_at_ancestor_marks_nothing() {
         let f = Fixture::new("watch_unmount");
         f.add("a.jpg");
@@ -485,6 +550,51 @@ mod tests {
         assert_eq!(item.path, new, "the row follows its file");
         assert_eq!(f.catalog.total_count().unwrap(), 1);
         assert!(f.catalog.get_missing_ids().unwrap().is_empty());
+    }
+
+    #[test]
+    fn files_inside_another_apps_package_are_left_alone() {
+        let f = Fixture::new("watch_package");
+        f.add("a.jpg");
+        let inside = f.root.join("Photos Library.photoslibrary/originals/b.jpg");
+        std::fs::create_dir_all(inside.parent().unwrap()).unwrap();
+        write_jpeg(&inside);
+        f.batch(vec![inside]);
+        assert_eq!(
+            f.catalog.total_count().unwrap(),
+            1,
+            "a file inside the Photos library package must not be catalogued"
+        );
+        assert_eq!(
+            crate::scanner::walk_media(&f.root).collect::<Vec<_>>(),
+            vec![f.root.join("a.jpg")],
+            "and a scan must not walk into the package"
+        );
+    }
+
+    #[test]
+    fn case_only_rename_keeps_one_row() {
+        let f = Fixture::new("watch_case_rename");
+        let a = f.add("IMG_1.JPG");
+        let b = f.add("trip/b.jpg");
+        std::fs::rename(f.root.join("IMG_1.JPG"), f.root.join("img_1.jpg")).unwrap();
+        std::fs::rename(f.root.join("trip"), f.root.join("Trip")).unwrap();
+        // Only the new spellings: on a case-insensitive volume the old ones
+        // still resolve, so nothing ever reports them gone.
+        f.batch(vec![f.root.join("img_1.jpg"), f.root.join("Trip")]);
+        assert_eq!(
+            f.catalog.total_count().unwrap(),
+            2,
+            "a case-only rename must not add a second row for the same file"
+        );
+        let a = f.catalog.get_item_by_id(a).unwrap().unwrap();
+        let b = f.catalog.get_item_by_id(b).unwrap().unwrap();
+        assert_eq!(a.path, f.root.join("img_1.jpg"), "the row follows its file");
+        assert_eq!(
+            b.path,
+            f.root.join("Trip/b.jpg"),
+            "the row follows its folder"
+        );
     }
 
     #[test]

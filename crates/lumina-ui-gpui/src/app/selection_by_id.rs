@@ -179,6 +179,8 @@ impl LuminaApp {
     /// each move a row by one more. So one bounded, fresh read around the
     /// old position finds the item again. Clearing instead closed the viewer
     /// and discarded an unsaved edit whenever an unrelated file arrived.
+    /// Removed rows fit the same read: `added` 0 and `batch` the number
+    /// removed, since each moves a later row up by one.
     ///
     /// A multi-selection is still cleared: its ids would have to be read
     /// from rows that may already be the new ones, so a batch action could
@@ -199,7 +201,7 @@ impl LuminaApp {
             .iter()
             .any(|&marked| Some(marked) != index);
         if others {
-            self.clear_selection(cx);
+            self.close_viewer_and_clear(cx);
             return;
         }
         let (Some(id), Some(index)) = (self.selected_item.as_ref().map(|item| item.id), index)
@@ -211,7 +213,7 @@ impl LuminaApp {
         let lo = index.saturating_sub(batch);
         let hi = index + added + batch;
         if hi - lo >= MAX_REMAP_READ {
-            self.clear_selection(cx);
+            self.close_viewer_and_clear(cx);
             return;
         }
         let Some(engine) = self.grid_state.as_ref().map(|state| state.engine.clone()) else {
@@ -227,7 +229,7 @@ impl LuminaApp {
         let Some(position) = found else {
             // Not where it can be (the view changed some other way): the
             // old behaviour, never a selection on the wrong item.
-            self.clear_selection(cx);
+            self.close_viewer_and_clear(cx);
             return;
         };
         // The cache still has the old order: navigation must read fresh
@@ -247,6 +249,15 @@ impl LuminaApp {
         self.reveal_grid_selection();
         self.refresh_active_view(cx);
         cx.notify();
+    }
+
+    /// Clears the selection, closing the viewer first: it must not stay
+    /// open (player running, inspector hidden) with no item to show.
+    fn close_viewer_and_clear(&mut self, cx: &mut Context<Self>) {
+        if self.is_fullscreen_viewer {
+            self.close_viewer(cx);
+        }
+        self.clear_selection(cx);
     }
 
     /// Where each of `ids` sits among rows `lo..=hi` of the current view

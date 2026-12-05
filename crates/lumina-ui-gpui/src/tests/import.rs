@@ -676,7 +676,10 @@ fn a_later_error_keeps_the_import_failure_line() {
     view.update(vcx, |app, _| {
         assert_eq!(
             app.import.failure.as_deref(),
-            Some("Imported 1 of 2. 1 file failed.: b.jpg: Permission denied"),
+            Some(
+                "Imported 1 of 2. 1 file failed.: b.jpg: \
+                 Lumina isn't allowed to use this file or folder"
+            ),
             "the kept line is the import's own message"
         );
     });

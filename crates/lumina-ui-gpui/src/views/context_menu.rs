@@ -476,7 +476,7 @@ impl MediaContextMenu {
                 } else {
                     theme::t2()
                 })
-                .child(sc)
+                .child(crate::i18n::keys(sc))
                 .into_any_element()
         } else {
             Empty.into_any_element()

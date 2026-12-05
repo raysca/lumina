@@ -39,6 +39,9 @@ pub(crate) fn download(
     let mut command = Command::new("curl");
     command
         .args([
+            // First: ignore ~/.curlrc (a proxy or output setting there would
+            // change what is fetched and where it goes).
+            "-q",
             "-sS",
             "-f",
             "-L",

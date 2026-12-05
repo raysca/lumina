@@ -250,7 +250,7 @@ fn restore_all_reports_what_it_did() {
         assert!(app.error_message.is_none());
         assert_eq!(
             app.toast.current().map(|t| t.message.as_str()),
-            Some("Restored 1 item(s)"),
+            Some("Restored 1 item"),
             "Restore All confirms instead of staying silent"
         );
     });

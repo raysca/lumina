@@ -743,6 +743,12 @@ impl LuminaApp {
     pub fn new_in_window(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let app = Self::new(cx);
         window.focus(&app.focus_handle, cx);
+        // The palette follows the system appearance as it changes (Auto
+        // switches at dusk); main.rs set the one it opened with.
+        cx.observe_window_appearance(window, |this, window, cx| {
+            this.apply_system_appearance(window.appearance().into(), cx);
+        })
+        .detach();
         // GPUI's macOS default leaves the process running when the last window
         // closes. The main window is the app: its close button goes through
         // the same quit path as ⌘Q (download confirmation, config save,
@@ -990,8 +996,14 @@ impl LuminaApp {
         // and shutdown reach GPUI's quit observers (applicationWillTerminate).
         // After `request_quit` already installed it, this is a no-op.
         cx.on_app_quit(|app: &mut Self, cx| {
-            // As in `request_quit`: no player may outlive the app.
+            // As in `request_quit`: no player may outlive the app, and the
+            // session changed since the last debounced save is written (a
+            // Dock quit, logout or shutdown never passes `request_quit`).
             app.stop_video_player();
+            if !app.save_config() {
+                // No banner is seen after quit; the log keeps it.
+                log::error!("{}", app.error_message.clone().unwrap_or_default());
+            }
             app.install_update_on_quit(cx);
             async {}
         })
@@ -1006,7 +1018,10 @@ impl LuminaApp {
         match self.try_save_config() {
             Ok(()) => true,
             Err(err) => {
-                self.error_message = Some(format!("Could not save settings: {err:#}"));
+                // No `cx` here for `set_error`; same log and wording.
+                let message = format!("Could not save settings: {err:#}");
+                log::warn!("{message}");
+                self.error_message = Some(crate::app::render::error_banner::plain_causes(&message));
                 false
             }
         }

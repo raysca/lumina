@@ -61,7 +61,7 @@ fn search_field_lives_in_the_sidebar() {
         "the shortcut hint sits to the right"
     );
     assert_eq!(crate::i18n::t("search.placeholder"), "Search library");
-    assert_eq!(crate::i18n::t("search.shortcut"), "⌘F");
+    assert_eq!(crate::i18n::t("search.shortcut"), crate::i18n::keys("⌘F"));
 }
 
 #[core::prelude::v1::test]

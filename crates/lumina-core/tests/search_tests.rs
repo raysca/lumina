@@ -2442,3 +2442,68 @@ fn city_filter_keeps_the_plan_without_it() {
         );
     }
 }
+
+#[test]
+fn screenshots_hold_screen_captures_not_videos_or_exports() {
+    let catalog = Catalog::open_in_memory().expect("open catalog");
+    let no_camera = |path: &str, kind: MediaType, (width, height): (u32, u32)| {
+        let mut item = sample_media_item(path, kind, 1000, None, None);
+        (item.width, item.height) = (width, height);
+        (item.make, item.model, item.lens) = (None, None, None);
+        (item.focal_length, item.iso) = (None, None);
+        item
+    };
+    catalog
+        .insert_or_update_batch(&[
+            no_camera(
+                "/s/Screenshot 2026-01-02 at 10.00.00.png",
+                MediaType::Image,
+                (2880, 1800),
+            ),
+            no_camera(
+                "/s/Screen Shot 2020-05-01.png",
+                MediaType::Image,
+                (1440, 900),
+            ),
+            no_camera("/s/IMG_0042.PNG", MediaType::Image, (1170, 2532)),
+            no_camera("/v/IMG_0001.MOV", MediaType::Video, (1920, 1080)),
+            no_camera(
+                "/v/Screen Recording 2026-01-02.mov",
+                MediaType::Video,
+                (2880, 1800),
+            ),
+            no_camera("/d/wallpaper.jpg", MediaType::Image, (3840, 2160)),
+            no_camera("/d/screensaver.png", MediaType::Image, (800, 800)),
+        ])
+        .expect("insert batch");
+
+    let mut names: Vec<String> = catalog
+        .query_system_album(SystemAlbum::Screenshots, 50, 0)
+        .unwrap()
+        .into_iter()
+        .map(|item| item.file_name)
+        .collect();
+    names.sort();
+    assert_eq!(
+        names,
+        [
+            "IMG_0042.PNG",
+            "Screen Shot 2020-05-01.png",
+            "Screenshot 2026-01-02 at 10.00.00.png"
+        ],
+        "videos, camera-less JPEG exports and names that only contain 'screen' are not screenshots"
+    );
+
+    // AGENTS.md §5.3: a page walks the timeline index, never sorting the
+    // whole library.
+    let (sql, _) =
+        SystemAlbum::Screenshots.synthesize_query_sorted(50, 0, lumina_core::SortSpec::default());
+    let plan = catalog
+        .explain_query_plan(&sql.replace("LIMIT ?1 OFFSET ?2", "LIMIT 50 OFFSET 0"))
+        .unwrap()
+        .join(" ");
+    assert!(
+        !plan.contains("TEMP B-TREE"),
+        "the Screenshots album must page through an index, got: {plan}"
+    );
+}

@@ -439,6 +439,21 @@ pub(crate) const VIDEO_THUMB_THREADS: usize = 2;
 /// a video worker for 10 s.
 const VIDEO_THUMB_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// Runs `work` on the media file at `path`; `None`, logged, when it panics.
+/// Third-party parsers and decoders can panic on a malformed file, and one
+/// bad file must not take the scan, the watcher or the app down.
+pub(crate) fn catch_panic<T>(path: &Path, work: impl FnOnce() -> T) -> Option<T> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(work))
+        .map_err(|_| log::error!("reading {} panicked; the file is skipped", path.display()))
+        .ok()
+}
+
+/// A pool job that panicked anyway (outside [`catch_panic`]): logged, so
+/// the process keeps running. Without a handler rayon aborts it.
+fn log_job_panic(_: Box<dyn std::any::Any + Send>) {
+    log::error!("a decode job panicked; its result is lost");
+}
+
 impl DecoderPipeline {
     pub fn new(num_threads: usize) -> Result<Self> {
         let threads = if num_threads == 0 {
@@ -453,14 +468,17 @@ impl DecoderPipeline {
         let pool = ThreadPoolBuilder::new()
             .num_threads(threads)
             .thread_name(|i| format!("lumina-decode-{}", i))
+            .panic_handler(log_job_panic)
             .build()?;
         let viewer = ThreadPoolBuilder::new()
             .num_threads(VIEWER_THREADS)
             .thread_name(|i| format!("lumina-viewer-decode-{}", i))
+            .panic_handler(log_job_panic)
             .build()?;
         let video_pool = ThreadPoolBuilder::new()
             .num_threads(VIDEO_THUMB_THREADS)
             .thread_name(|i| format!("lumina-video-thumb-{}", i))
+            .panic_handler(log_job_panic)
             .build()?;
 
         Ok(Self {
@@ -777,6 +795,18 @@ impl DecoderPipeline {
         position_ms: Option<i64>,
         target_size: u32,
     ) -> Result<DecodedFrame> {
+        catch_panic(path, || {
+            Self::decode_video_at_unguarded(id, path, position_ms, target_size)
+        })
+        .unwrap_or_else(|| Err(anyhow!("the decoder failed on this file")))
+    }
+
+    fn decode_video_at_unguarded(
+        id: MediaId,
+        path: &Path,
+        position_ms: Option<i64>,
+        target_size: u32,
+    ) -> Result<DecodedFrame> {
         if let Some(ms) = position_ms.filter(|&ms| ms >= 0) {
             match crate::video_frame::decode_at_time(id, path, ms, target_size, VIDEO_THUMB_TIMEOUT)
             {
@@ -837,7 +867,22 @@ impl DecoderPipeline {
         Err(anyhow!("QuickLook thumbnail failed"))
     }
 
+    /// Decodes `path` to a frame of about `target_size`. A panic in a
+    /// decoder on a malformed file is an error for that file, not the end
+    /// of the process (a panic in a pool job aborts it).
     pub fn decode_media(
+        id: MediaId,
+        media_type: MediaType,
+        path: &Path,
+        target_size: u32,
+    ) -> Result<DecodedFrame> {
+        catch_panic(path, || {
+            Self::decode_media_unguarded(id, media_type, path, target_size)
+        })
+        .unwrap_or_else(|| Err(anyhow!("the decoder failed on this file")))
+    }
+
+    fn decode_media_unguarded(
         id: MediaId,
         media_type: MediaType,
         path: &Path,

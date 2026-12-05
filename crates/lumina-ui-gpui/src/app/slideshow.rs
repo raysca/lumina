@@ -404,7 +404,8 @@ impl LuminaApp {
             .debug_selector(|| "slideshow-view".to_string())
             .absolute()
             .inset_0()
-            .bg(theme::bg_stage())
+            // A presentation: black in both appearances.
+            .bg(theme::bg_media())
             .child(slide)
             .when(state.paused, |stage| {
                 stage.child(

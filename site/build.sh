@@ -21,7 +21,7 @@ cp "$root/resources/brand/lumina-icon.svg" "$root/resources/brand/lumina-mark.sv
 cp "$root"/docs/assets/screenshots/*.webp "$root"/docs/assets/screenshots/*.jpg "$out/assets/screenshots/"
 # Icon tiles and the sidecar diagram are shared with the README.
 mkdir -p "$out/assets/readme"
-cp "$root"/docs/assets/readme/icon-*.png "$root/docs/assets/readme/files-dark.png" "$out/assets/readme/"
+cp "$root"/docs/assets/readme/icon-*.png "$root/docs/assets/readme/files-dark.png" "$root/docs/assets/readme/hero.jpg" "$out/assets/readme/"
 cp "$root"/docs/assets/library/*.jpg "$out/assets/library/"
 # The page draws its Lucide glyphs as masks, so only the ones it uses are
 # copied. Keep this list in step with the icon classes in assets/style.css.

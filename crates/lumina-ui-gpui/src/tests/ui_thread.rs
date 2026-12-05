@@ -469,7 +469,7 @@ fn xmp_import_runs_in_background() {
     lumina_core::write_sidecar(
         &item.path,
         &lumina_core::SidecarMetadata {
-            rating: 4,
+            rating: Some(4),
             ..Default::default()
         },
     )
@@ -526,7 +526,7 @@ fn xmp_result_after_library_switch_does_not_refresh_the_new_library() {
     lumina_core::write_sidecar(
         &item.path,
         &lumina_core::SidecarMetadata {
-            rating: 5,
+            rating: Some(5),
             ..Default::default()
         },
     )

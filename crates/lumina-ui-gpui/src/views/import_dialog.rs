@@ -274,7 +274,7 @@ pub fn dialog_footer_button_with(
             .text_size(theme::TEXT_CAPTION)
             .font_weight(FontWeight::NORMAL)
             .text_color(hint_fg)
-            .child(kbd),
+            .child(crate::i18n::keys(kbd)),
     )
 }
 

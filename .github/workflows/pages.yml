@@ -3,7 +3,9 @@ name: Website
 # Builds the static site in site/ (plus fonts and brand art copied from
 # resources/) and publishes it to GitHub Pages. The site has no build tools,
 # trackers or third-party requests. Download links name the newest published
-# release, so publishing one rebuilds the site.
+# release, so publishing one rebuilds the site: release.yml dispatches this
+# workflow after it publishes (a release made with GITHUB_TOKEN raises no
+# `release` event), and the `release` trigger covers one published by hand.
 on:
   release:
     types: [published]

@@ -2,8 +2,6 @@ use anyhow::Result;
 use chrono::{DateTime, Datelike};
 use crossbeam_channel::Sender;
 use std::collections::HashMap;
-use std::fs::File;
-use std::io::BufReader;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -14,18 +12,50 @@ use crate::geocoder::OfflineGeocoder;
 use crate::{EngineEvent, MediaId, MediaItem, MediaType};
 
 mod details;
+mod exif_read;
 mod mp4;
+
 use details::{clean_string, parse_dms, parse_integer, parse_rational};
 pub use details::{read_media_details, MediaDetails};
+pub(crate) use exif_read::read_exif;
 pub use mp4::{extract_video_created, extract_video_duration, extract_video_size};
 
-/// Every non-hidden entry under `dir`: hidden files and folders (and all
-/// inside them) are skipped, and symlinks are not followed.
+/// Folders macOS shows as one file: another app's library or bundle. Their
+/// insides (Photos' originals and derivative thumbnails) are that app's to
+/// manage, and Lumina must never write a sidecar or trash a file in there.
+const PACKAGE_EXTENSIONS: &[&str] = &[
+    "photoslibrary",
+    "photolibrary",
+    "migratedphotolibrary",
+    "aplibrary",
+    "lrdata",
+    "imovielibrary",
+    "fcpbundle",
+    // Only macOS treats a `.app` folder as one item.
+    #[cfg(target_os = "macos")]
+    "app",
+];
+
+/// True for a file or folder name the scanner and watcher leave alone, with
+/// everything inside it: hidden (dot) names and other apps' packages.
+pub(crate) fn is_skipped_name(name: &std::ffi::OsStr) -> bool {
+    let name = name.to_string_lossy();
+    name.starts_with('.')
+        || name.rsplit_once('.').is_some_and(|(_, ext)| {
+            PACKAGE_EXTENSIONS
+                .iter()
+                .any(|package| ext.eq_ignore_ascii_case(package))
+        })
+}
+
+/// Every entry under `dir` outside hidden folders and other apps' packages
+/// ([`is_skipped_name`]); symlinks are not followed.
 fn walk_entries(dir: &Path) -> impl Iterator<Item = walkdir::Result<walkdir::DirEntry>> {
     WalkDir::new(dir)
         .follow_links(false)
         .into_iter()
-        .filter_entry(|e| !e.file_name().to_string_lossy().starts_with('.'))
+        // The folder the user picked is walked whatever its name.
+        .filter_entry(|e| e.depth() == 0 || !is_skipped_name(e.file_name()))
 }
 
 /// Files under `dir`, skipping hidden names and not following symlinks.
@@ -56,6 +86,56 @@ pub(crate) fn file_signature(path: &Path) -> Option<(u64, i64)> {
 /// True for a file name Lumina catalogues (by extension, any case).
 pub fn is_supported_media(path: &Path) -> bool {
     Scanner::classify_media_extension(path).is_some()
+}
+
+/// Folders the scan was not allowed to read. Without a word, a library the
+/// system will not let Lumina open (macOS privacy settings, or folder
+/// permissions) looks empty.
+#[derive(Default)]
+struct Unreadable {
+    root: bool,
+    folders: usize,
+}
+
+impl Unreadable {
+    fn note(&mut self, err: &walkdir::Error) {
+        if err.io_error().map(std::io::Error::kind) != Some(std::io::ErrorKind::PermissionDenied) {
+            return;
+        }
+        if err.depth() == 0 {
+            self.root = true;
+        } else {
+            self.folders += 1;
+        }
+    }
+
+    /// The error banner's "Title: detail", or None when all was read.
+    fn message(&self, root: &Path) -> Option<String> {
+        // macOS privacy protects Desktop, Documents, Downloads and other
+        // drives; elsewhere it is the folder's own permissions.
+        #[cfg(target_os = "macos")]
+        const ALLOW: &str = "if it is in Desktop, Documents or Downloads or on another drive, \
+            allow Lumina in System Settings › Privacy & Security › Files and Folders; \
+            otherwise check the folder's permissions. Then rescan (⌘R).";
+        #[cfg(not(target_os = "macos"))]
+        const ALLOW: &str = "check that you have permission to open it, then rescan (⌘R).";
+        let name = root.file_name().map_or_else(
+            || root.display().to_string(),
+            |n| n.to_string_lossy().into_owned(),
+        );
+        if self.root {
+            return Some(format!("Lumina can't open “{name}”: To fix it, {ALLOW}"));
+        }
+        match self.folders {
+            0 => None,
+            1 => Some(format!(
+                "A folder could not be read: 1 folder in “{name}” is not readable, so its photos and videos are not shown. To fix it, {ALLOW}"
+            )),
+            n => Some(format!(
+                "Some folders could not be read: {n} folders in “{name}” are not readable, so their photos and videos are not shown. To fix them, {ALLOW}"
+            )),
+        }
+    }
 }
 
 const BATCH_SIZE: usize = 256;
@@ -167,6 +247,7 @@ impl Scanner {
         };
         progress(0, 0, false, None);
         let mut last_fast_progress = std::time::Instant::now();
+        let mut unreadable = Unreadable::default();
 
         for entry in self.walk() {
             if self.cancel_flag.load(Ordering::Relaxed) {
@@ -175,7 +256,10 @@ impl Scanner {
 
             let entry = match entry {
                 Ok(e) => e,
-                Err(_) => continue,
+                Err(err) => {
+                    unreadable.note(&err);
+                    continue;
+                }
             };
 
             let file_type = entry.file_type();
@@ -244,6 +328,10 @@ impl Scanner {
             progress(total_found, skipped, false, last);
         }
 
+        if let Some(message) = unreadable.message(&self.library_root) {
+            log::warn!("{message}");
+            let _ = self.event_tx.send(EngineEvent::Error(message));
+        }
         progress(total_found, skipped, true, None);
         let _ = self.event_tx.send(EngineEvent::ScanComplete {
             total_items: total_found,
@@ -269,7 +357,14 @@ impl Scanner {
         }
     }
 
+    /// Reads `path` into a catalog item; `None` when it is not media or
+    /// cannot be read. A panic in a parser on a malformed file skips that
+    /// file instead of ending the scan or the watcher.
     pub fn inspect_media_file(&self, path: &Path) -> Option<MediaItem> {
+        crate::decoder::catch_panic(path, || self.inspect_media_file_unguarded(path)).flatten()
+    }
+
+    fn inspect_media_file_unguarded(&self, path: &Path) -> Option<MediaItem> {
         let media_type = Self::classify_media_extension(path)?;
 
         let metadata = std::fs::metadata(path).ok()?;
@@ -309,88 +404,82 @@ impl Scanner {
         let mut exposure_time = None;
 
         if media_type == MediaType::Image || media_type == MediaType::Raw {
-            if let Ok(file) = File::open(path) {
-                let mut bufreader = BufReader::new(file);
-                let exifreader = exif::Reader::new();
-                if let Ok(exif_data) = exifreader.read_from_container(&mut bufreader) {
-                    timestamp_epoch_ms = exif_capture_time(&exif_data);
+            if let Some(exif_data) = exif_read::read_exif(path) {
+                timestamp_epoch_ms = exif_capture_time(&exif_data);
 
-                    // Camera & Hardware
-                    if let Some(f) = exif_data.get_field(exif::Tag::Make, exif::In::PRIMARY) {
-                        make = Some(clean_string(&f.display_value().to_string()));
-                    }
-                    if let Some(f) = exif_data.get_field(exif::Tag::Model, exif::In::PRIMARY) {
-                        model = Some(clean_string(&f.display_value().to_string()));
-                    }
-                    if let Some(f) = exif_data.get_field(exif::Tag::LensModel, exif::In::PRIMARY) {
-                        lens = Some(clean_string(&f.display_value().to_string()));
-                    }
+                // Camera & Hardware
+                if let Some(f) = exif_data.get_field(exif::Tag::Make, exif::In::PRIMARY) {
+                    make = Some(clean_string(&f.display_value().to_string()));
+                }
+                if let Some(f) = exif_data.get_field(exif::Tag::Model, exif::In::PRIMARY) {
+                    model = Some(clean_string(&f.display_value().to_string()));
+                }
+                if let Some(f) = exif_data.get_field(exif::Tag::LensModel, exif::In::PRIMARY) {
+                    lens = Some(clean_string(&f.display_value().to_string()));
+                }
 
-                    // Optics
-                    if let Some(f) = exif_data.get_field(exif::Tag::FocalLength, exif::In::PRIMARY)
-                    {
-                        focal_length = parse_rational(&f.value);
-                    }
-                    if let Some(f) = exif_data.get_field(exif::Tag::FNumber, exif::In::PRIMARY) {
-                        f_number = parse_rational(&f.value);
-                    }
-                    if let Some(f) =
-                        exif_data.get_field(exif::Tag::PhotographicSensitivity, exif::In::PRIMARY)
-                    {
-                        iso = parse_integer(&f.value);
-                    }
-                    if let Some(f) = exif_data.get_field(exif::Tag::ExposureTime, exif::In::PRIMARY)
-                    {
-                        exposure_time = Some(clean_string(&f.display_value().to_string()));
-                    }
+                // Optics
+                if let Some(f) = exif_data.get_field(exif::Tag::FocalLength, exif::In::PRIMARY) {
+                    focal_length = parse_rational(&f.value);
+                }
+                if let Some(f) = exif_data.get_field(exif::Tag::FNumber, exif::In::PRIMARY) {
+                    f_number = parse_rational(&f.value);
+                }
+                if let Some(f) =
+                    exif_data.get_field(exif::Tag::PhotographicSensitivity, exif::In::PRIMARY)
+                {
+                    iso = parse_integer(&f.value);
+                }
+                if let Some(f) = exif_data.get_field(exif::Tag::ExposureTime, exif::In::PRIMARY) {
+                    exposure_time = Some(clean_string(&f.display_value().to_string()));
+                }
 
-                    // Dimensions fallback and orientation from EXIF
-                    exif_size = crate::dims::ExifSize::read(&exif_data);
+                // Dimensions fallback and orientation from EXIF
+                exif_size = crate::dims::ExifSize::read(&exif_data);
 
-                    // GPS Coordinates
-                    let lat_ref = exif_data
-                        .get_field(exif::Tag::GPSLatitudeRef, exif::In::PRIMARY)
-                        .map(|f| f.display_value().to_string());
-                    let lat_val = exif_data
-                        .get_field(exif::Tag::GPSLatitude, exif::In::PRIMARY)
-                        .and_then(|f| parse_dms(&f.value));
-                    let lon_ref = exif_data
-                        .get_field(exif::Tag::GPSLongitudeRef, exif::In::PRIMARY)
-                        .map(|f| f.display_value().to_string());
-                    let lon_val = exif_data
-                        .get_field(exif::Tag::GPSLongitude, exif::In::PRIMARY)
-                        .and_then(|f| parse_dms(&f.value));
-                    let alt_val = exif_data
-                        .get_field(exif::Tag::GPSAltitude, exif::In::PRIMARY)
-                        .and_then(|f| parse_rational(&f.value));
+                // GPS Coordinates
+                let lat_ref = exif_data
+                    .get_field(exif::Tag::GPSLatitudeRef, exif::In::PRIMARY)
+                    .map(|f| f.display_value().to_string());
+                let lat_val = exif_data
+                    .get_field(exif::Tag::GPSLatitude, exif::In::PRIMARY)
+                    .and_then(|f| parse_dms(&f.value));
+                let lon_ref = exif_data
+                    .get_field(exif::Tag::GPSLongitudeRef, exif::In::PRIMARY)
+                    .map(|f| f.display_value().to_string());
+                let lon_val = exif_data
+                    .get_field(exif::Tag::GPSLongitude, exif::In::PRIMARY)
+                    .and_then(|f| parse_dms(&f.value));
+                let alt_val = exif_data
+                    .get_field(exif::Tag::GPSAltitude, exif::In::PRIMARY)
+                    .and_then(|f| parse_rational(&f.value));
 
-                    if let Some(l) = lat_val {
-                        latitude = Some(if lat_ref.map(|r| r.contains('S')).unwrap_or(false) {
-                            -l
-                        } else {
-                            l
-                        });
-                    }
-                    if let Some(l) = lon_val {
-                        longitude = Some(if lon_ref.map(|r| r.contains('W')).unwrap_or(false) {
-                            -l
-                        } else {
-                            l
-                        });
-                    }
-                    altitude = alt_val;
-                    // Cameras with no fix write an empty GPS block as 0,0:
-                    // a pin in the Gulf of Guinea, not a place.
-                    if latitude == Some(0.0) && longitude == Some(0.0) {
-                        (latitude, longitude, altitude) = (None, None, None);
-                    }
+                if let Some(l) = lat_val {
+                    latitude = Some(if lat_ref.map(|r| r.contains('S')).unwrap_or(false) {
+                        -l
+                    } else {
+                        l
+                    });
+                }
+                if let Some(l) = lon_val {
+                    longitude = Some(if lon_ref.map(|r| r.contains('W')).unwrap_or(false) {
+                        -l
+                    } else {
+                        l
+                    });
+                }
+                altitude = alt_val;
+                // Cameras with no fix write an empty GPS block as 0,0:
+                // a pin in the Gulf of Guinea, not a place.
+                if latitude == Some(0.0) && longitude == Some(0.0) {
+                    (latitude, longitude, altitude) = (None, None, None);
                 }
             }
             (width, height) = crate::dims::displayed_size(path, header, exif_size);
         }
 
         if media_type == MediaType::Video {
-            timestamp_epoch_ms = extract_video_created(path);
+            timestamp_epoch_ms = extract_video_created(path).map(wall_clock_ms);
         }
         let timestamp_epoch_ms =
             timestamp_epoch_ms.unwrap_or_else(|| file_capture_time(&metadata, mtime_epoch_ms));
@@ -493,7 +582,25 @@ fn file_capture_time(metadata: &std::fs::Metadata, mtime_epoch_ms: i64) -> i64 {
         .ok()
         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
         .map(|d| d.as_millis() as i64);
-    older_file_time(birth, mtime_epoch_ms)
+    wall_clock_ms(older_file_time(birth, mtime_epoch_ms))
+}
+
+/// A UTC instant (a file time, a video header) as this computer's wall
+/// clock at that instant, written as if it were UTC. Capture times are
+/// stored that way because EXIF dates are a camera's wall clock with no
+/// zone: a video and the photos shot beside it then read the same time.
+/// 0 (undated) stays 0.
+pub(crate) fn wall_clock_ms(utc_ms: i64) -> i64 {
+    use chrono::{Local, TimeZone};
+    if utc_ms == 0 {
+        return 0;
+    }
+    Local
+        .timestamp_millis_opt(utc_ms)
+        .single()
+        .map_or(utc_ms, |local| {
+            local.naive_local().and_utc().timestamp_millis()
+        })
 }
 
 /// The birth time when known and not after the modification time, else the
@@ -517,13 +624,10 @@ pub(crate) fn capture_time(path: &Path) -> Option<i64> {
         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
         .map_or(0, |d| d.as_millis() as i64);
     let embedded = match media_type {
-        MediaType::Image | MediaType::Raw => File::open(path).ok().and_then(|file| {
-            let exif = exif::Reader::new()
-                .read_from_container(&mut BufReader::new(file))
-                .ok()?;
-            exif_capture_time(&exif)
-        }),
-        MediaType::Video => extract_video_created(path),
+        MediaType::Image | MediaType::Raw => {
+            exif_read::read_exif(path).and_then(|exif| exif_capture_time(&exif))
+        }
+        MediaType::Video => extract_video_created(path).map(wall_clock_ms),
     };
     Some(embedded.unwrap_or_else(|| file_capture_time(&metadata, mtime_epoch_ms)))
 }

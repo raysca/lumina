@@ -307,7 +307,7 @@ jobs:
             echo "## Linux package"
             echo ""
             echo "- signing: $([[ "$(jq -r '.gates.linux_signed' release-gates.json 2>/dev/null)" == "true" ]] && echo "signed checksums" || echo "unsigned (workflow artifact only)")"
-            echo "- Linux is in development and is not a supported release (RELEASING.md)."
+            echo "- the manual desktop pass (docs/linux-release-qa.md) is recorded separately."
           } >> "$GITHUB_STEP_SUMMARY"
 
   # Builds the signed update manifest from the artifacts the other jobs
@@ -465,6 +465,8 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: write
+      # Dispatches pages.yml after a publish (see "Rebuild the website").
+      actions: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -556,8 +558,8 @@ jobs:
             fi
             cp dist/update.json dist/update.json.sig release/
           fi
-          # An unsigned Linux package is never attached: Linux is not a
-          # supported release yet (RELEASING.md).
+          # An unsigned Linux package is never attached: users verify the
+          # .deb against the signed checksums (RELEASING.md).
           if [[ "$(jq -r '.gates.linux_signed' release-gates.json)" != "true" ]]; then
             rm -f release/*.deb release/SHA256SUMS-linux.txt release/SHA256SUMS-linux.txt.asc \
               release/lumina-linux-signing-key.asc
@@ -588,6 +590,19 @@ jobs:
           files: release/*
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # A release published with GITHUB_TOKEN raises no `release` event for
+      # other workflows, so pages.yml's `release: published` trigger never
+      # fires for it. workflow_dispatch is the one event GITHUB_TOKEN may
+      # start, so the site's download links are rebuilt explicitly.
+      - name: Rebuild the website
+        if: steps.verdict.outputs.verdict == 'publish' && inputs.dry_run != true && steps.gate_flags.outputs.dry_run != 'true'
+        # The release is already out; a failed dispatch only leaves the site
+        # stale (run pages.yml by hand), so it warns instead of failing.
+        continue-on-error: true
+        run: gh workflow run pages.yml --ref main || { echo "::warning::Could not start the website rebuild; run pages.yml by hand."; exit 1; }
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Summarize
         if: always()

@@ -1129,3 +1129,14 @@ fn video_thumbs_are_bounded_and_do_not_starve_the_grid() {
 
     drop(release_tx);
 }
+
+#[test]
+fn a_panic_while_reading_a_file_is_caught() {
+    let path = Path::new("broken.jpg");
+    let caught: Option<u32> = catch_panic(path, || panic!("malformed segment"));
+    assert_eq!(
+        caught, None,
+        "a parser panic must skip the file, not unwind"
+    );
+    assert_eq!(catch_panic(path, || 7), Some(7), "a normal result passes");
+}

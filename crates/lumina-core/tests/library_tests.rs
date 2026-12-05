@@ -116,7 +116,7 @@ fn test_import_sidecars_applies_title_caption_rating_and_tags() {
         &SidecarMetadata {
             title: Some("Imported title".to_string()),
             caption: Some("Imported caption".to_string()),
-            rating: 5,
+            rating: Some(5),
             color_label: 4,
             tags: vec!["imported".to_string()],
             ..Default::default()
@@ -205,6 +205,36 @@ fn import_never_clears_rights() {
     );
     let again = engine.import_sidecars(&[item.id]).unwrap();
     assert_eq!(again.updated, 0, "an unchanged sidecar is not an update");
+
+    drop(engine);
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+}
+
+#[test]
+fn import_of_a_sidecar_without_a_rating_keeps_the_stars() {
+    let (tmp_dir, _db_path, engine, _rx) = scanned_library("xmp_no_rating");
+    let item = engine.get_item_slice(0..1).remove(0);
+    engine.catalog().set_rating(item.id, 3).unwrap();
+    // Another app's sidecar: a title, no rating.
+    std::fs::write(
+        lumina_core::xmp::sidecar_path(&item.path),
+        r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF><rdf:Description
+            xmlns:dc="http://purl.org/dc/elements/1.1/">
+            <dc:title><rdf:Alt><rdf:li xml:lang="x-default">Harbour</rdf:li></rdf:Alt></dc:title>
+            </rdf:Description></rdf:RDF></x:xmpmeta>"#,
+    )
+    .unwrap();
+    engine.import_sidecars(&[item.id]).unwrap();
+    assert_eq!(
+        engine.catalog().get_rating(item.id).unwrap(),
+        3,
+        "a sidecar that names no rating must not reset the stars to zero"
+    );
+    assert_eq!(
+        engine.get_item_by_id(item.id).unwrap().title.as_deref(),
+        Some("Harbour"),
+        "the fields it does name are imported"
+    );
 
     drop(engine);
     let _ = std::fs::remove_dir_all(&tmp_dir);
@@ -390,7 +420,7 @@ fn test_export_items_copies_files_and_writes_xmp_sidecars() {
     let metadata = read_sidecar(&copied)
         .expect("sidecar read")
         .expect("sidecar should exist");
-    assert_eq!(metadata.rating, 4);
+    assert_eq!(metadata.rating, Some(4));
     assert_eq!(metadata.caption.as_deref(), Some("Golden hour in Kyoto"));
     assert_eq!(metadata.tags, vec!["travel".to_string()]);
     assert_eq!(metadata.color_label, 5, "the color label is exported");
@@ -541,7 +571,7 @@ fn a_label_alone_gets_a_sidecar_and_a_labelless_sidecar_keeps_the_label() {
     write_sidecar(
         &item.path,
         &SidecarMetadata {
-            rating: 1,
+            rating: Some(1),
             ..Default::default()
         },
     )
@@ -1418,6 +1448,151 @@ fn reopening_an_old_catalog_fixes_portrait_dims_once() {
             .as_deref(),
         Some("1"),
         "the backfill marks itself done"
+    );
+    drop(engine);
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+}
+
+/// Regression: one sidecar that could not be written (a read-only folder)
+/// failed the whole pass, so every later item in the batch kept a stale
+/// sidecar.
+#[cfg(unix)]
+#[test]
+fn one_unwritable_sidecar_does_not_stop_the_rest() {
+    use std::os::unix::fs::PermissionsExt;
+    let (tmp_dir, engine, _rx) = library_with(
+        "sidecar_partial",
+        &[
+            ("locked/a.jpg", b"jpeg-a".to_vec()),
+            ("b.jpg", b"jpeg-b".to_vec()),
+        ],
+    );
+    let mut items = engine.get_item_slice(0..2);
+    assert_eq!(items.len(), 2, "both files are catalogued");
+    items.sort_by_key(|item| !item.path.to_string_lossy().contains("locked"));
+    for item in &items {
+        engine.catalog().set_rating(item.id, 4).unwrap();
+    }
+    let locked = items[0].path.parent().unwrap().to_path_buf();
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o555)).unwrap();
+    if std::fs::write(locked.join("probe"), b"").is_ok() {
+        // Root ignores the mode; nothing here can fail to write.
+        eprintln!("SKIPPED, not passed: a read-only folder is writable (running as root?)");
+        return;
+    }
+    let blocked = lumina_core::xmp::sidecar_path(&items[0].path);
+
+    let ids: Vec<_> = items.iter().map(|item| item.id).collect();
+    let report = engine
+        .write_metadata_sidecars(&ids)
+        .expect("a file that cannot be written is reported, not fatal");
+
+    assert_eq!(report.written, 1, "the other item's sidecar is written");
+    assert_eq!(
+        report
+            .failed
+            .iter()
+            .map(|(path, _)| path.clone())
+            .collect::<Vec<_>>(),
+        vec![blocked],
+        "the failed sidecar is named"
+    );
+    assert!(
+        lumina_core::xmp::sidecar_path(&items[1].path).is_file(),
+        "the rest of the batch still gets its sidecar"
+    );
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+    drop(engine);
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+}
+
+/// Regression: a library whose catalog was lost came back without the
+/// ratings, captions and keywords in Lumina's own sidecars, and the first
+/// edit then overwrote the only copy. A new catalog reads them back once.
+#[test]
+fn a_new_catalog_reads_back_luminas_own_sidecars() {
+    let ours = lumina_core::render_xmp(&lumina_core::SidecarMetadata {
+        rating: Some(5),
+        caption: Some("kept in the sidecar".into()),
+        tags: vec!["Lisbon".into()],
+        ..Default::default()
+    });
+    let foreign = "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"><rdf:Description xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\" xmlns:darktable=\"http://darktable.sf.net/\" xmp:Rating=\"2\" darktable:history_end=\"3\"/></rdf:RDF></x:xmpmeta>\n";
+    let (tmp_dir, engine, rx) = library_with(
+        "sidecar_recovery",
+        &[
+            ("ours.jpg", b"jpeg-ours".to_vec()),
+            ("ours.jpg.xmp", ours.into_bytes()),
+            ("theirs.jpg", b"jpeg-theirs".to_vec()),
+            ("theirs.jpg.xmp", foreign.as_bytes().to_vec()),
+        ],
+    );
+    let find = |name: &str| {
+        engine
+            .get_item_slice(0..10)
+            .into_iter()
+            .find(|item| item.file_name == name)
+            .unwrap()
+            .id
+    };
+    let (ours, theirs) = (find("ours.jpg"), find("theirs.jpg"));
+    // The read-back runs after the scan; wait for its refresh.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while engine.catalog().get_rating(ours).unwrap() != 5 && std::time::Instant::now() < deadline {
+        let _ = rx.recv_timeout(std::time::Duration::from_millis(100));
+    }
+
+    assert_eq!(
+        engine.catalog().get_rating(ours).unwrap(),
+        5,
+        "the rating comes back"
+    );
+    assert_eq!(
+        engine.catalog().get_caption(ours).unwrap().as_deref(),
+        Some("kept in the sidecar"),
+        "the caption comes back"
+    );
+    assert!(
+        engine
+            .catalog()
+            .get_tags_for_item(ours)
+            .unwrap()
+            .iter()
+            .any(|t| t.eq_ignore_ascii_case("Lisbon")),
+        "the keyword comes back"
+    );
+    assert_eq!(
+        engine.catalog().get_rating(theirs).unwrap(),
+        0,
+        "another app's sidecar is left to File > Import XMP"
+    );
+    drop(engine);
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+}
+
+/// Regression: writing sidecars for an item whose file was moved away
+/// recreated its folder, holding only a hidden `.xmp`.
+#[test]
+fn a_missing_items_sidecar_does_not_recreate_its_folder() {
+    let (tmp_dir, engine, _rx) =
+        library_with("sidecar_missing", &[("moved/a.jpg", b"jpeg-a".to_vec())]);
+    let item = engine.get_item_slice(0..1).remove(0);
+    let folder = item.path.parent().unwrap().to_path_buf();
+    std::fs::remove_dir_all(&folder).unwrap();
+    engine.catalog().set_rating(item.id, 3).unwrap();
+
+    let report = engine.write_metadata_sidecars(&[item.id]).unwrap();
+
+    assert!(!folder.exists(), "the moved-away folder is not recreated");
+    assert_eq!(
+        (report.written, report.failed.len()),
+        (0, 0),
+        "nothing written, nothing failed"
+    );
+    assert_eq!(
+        engine.catalog().get_rating(item.id).unwrap(),
+        3,
+        "the catalog keeps the edit"
     );
     drop(engine);
     let _ = std::fs::remove_dir_all(&tmp_dir);

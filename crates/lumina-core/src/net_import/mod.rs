@@ -69,6 +69,9 @@ const CANT_SAVE: &str =
 const INSPECT_TIMEOUT: Duration = Duration::from_secs(60);
 /// Longest a file name stem may be, in characters.
 const MAX_STEM_CHARS: usize = 120;
+/// Longest stem in UTF-8 bytes: Linux file systems allow 255-byte names,
+/// and the extension and a " (2)" de-duplication suffix need room.
+const MAX_STEM_BYTES: usize = 200;
 
 /// The classification of an incoming network media source.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -135,7 +138,8 @@ fn url_extension(path: &str) -> Option<&'static str> {
 }
 
 /// Sanitizes a title into a file name stem: no path separators or characters
-/// Finder and SMB reject, at most [`MAX_STEM_CHARS`] characters.
+/// Finder and SMB reject, at most [`MAX_STEM_CHARS`] characters and
+/// [`MAX_STEM_BYTES`] bytes.
 pub fn sanitize_filename(name: &str) -> String {
     let mut out = String::new();
     for c in name.chars() {
@@ -146,13 +150,34 @@ pub fn sanitize_filename(name: &str) -> String {
         }
     }
     let trimmed = out.trim().trim_matches('.');
-    // Truncate by characters: a byte cut could split a multi-byte character.
-    let short: String = trimmed.chars().take(MAX_STEM_CHARS).collect();
+    // Truncate by whole characters: a byte cut could split one.
+    let mut short = String::new();
+    for c in trimmed.chars().take(MAX_STEM_CHARS) {
+        if short.len() + c.len_utf8() > MAX_STEM_BYTES {
+            break;
+        }
+        short.push(c);
+    }
     let short = short.trim().trim_end_matches('.');
     if short.is_empty() {
         "video".to_string()
     } else {
         short.to_string()
+    }
+}
+
+/// `url` without a `user:password@` part, for what is stored with an
+/// imported item (catalog source, XMP sidecar) and what the downloads list
+/// shows: a link with credentials in it must not leave them in files the
+/// user may share. The queue keeps the full link to download it again.
+pub fn without_userinfo(url: &str) -> String {
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return url.to_string();
+    };
+    let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    match rest[..authority_end].rfind('@') {
+        Some(at) => format!("{scheme}://{}", &rest[at + 1..]),
+        None => url.to_string(),
     }
 }
 
@@ -453,9 +478,10 @@ impl LuminaEngine {
         }
         item.is_favorite = is_favorite;
 
+        let source_url = without_userinfo(&info.url);
         let inserted =
             self.catalog
-                .insert_with_source(&item, &info.url, info.uploader.as_deref())?;
+                .insert_with_source(&item, &source_url, info.uploader.as_deref())?;
         // Keep timeline buckets fresh for zoom levels (AGENTS.md 5.3)
         let timeline_error = self.catalog.compute_timeline_buckets().err().map(|err| {
             log::error!("refreshing the timeline after a network import: {err:#}");
@@ -465,10 +491,10 @@ impl LuminaEngine {
         let sidecar = crate::xmp::SidecarMetadata {
             title: inserted.title.clone(),
             caption: None,
-            rating: 0,
+            rating: Some(0),
             color_label: 0,
             tags: Vec::new(),
-            source_url: Some(info.url.clone()),
+            source_url: Some(source_url),
             credit: info.uploader.clone(),
             ..Default::default()
         };
@@ -599,8 +625,42 @@ mod tests {
             MAX_STEM_CHARS.min(46),
             "a long multi-byte title must be cut by characters, not bytes"
         );
-        let emoji = "🎬".repeat(200);
-        assert_eq!(sanitize_filename(&emoji).chars().count(), MAX_STEM_CHARS);
+        let emoji = sanitize_filename(&"🎬".repeat(200));
+        assert_eq!(
+            emoji.len(),
+            MAX_STEM_BYTES,
+            "a 255-byte file name limit (Linux) needs room for the extension"
+        );
+        assert!(
+            emoji.chars().all(|c| c == '🎬'),
+            "cut at a character boundary"
+        );
+    }
+
+    #[test]
+    fn stored_source_urls_drop_credentials() {
+        for (url, stored) in [
+            (
+                "https://me:secret@host.example/v.mp4",
+                "https://host.example/v.mp4",
+            ),
+            (
+                "https://token@host.example/p?u=a@b",
+                "https://host.example/p?u=a@b",
+            ),
+            (
+                "https://host.example/watch?v=1&by=x@y",
+                "https://host.example/watch?v=1&by=x@y",
+            ),
+            ("https://host.example", "https://host.example"),
+            ("not a url", "not a url"),
+        ] {
+            assert_eq!(
+                without_userinfo(url),
+                stored,
+                "credentials never reach the catalog or sidecar"
+            );
+        }
     }
 
     #[test]

@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="en" data-artboard="cull">
+<head>
+<meta charset="utf-8">
+<title>Lumina — Compare and cull</title>
+<link rel="stylesheet" href="assets/app.css">
+<link rel="stylesheet" href="tweaks.css">
+<style>
+  .compare {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    gap: 1px;
+    background: var(--line);
+  }
+
+  /* The capture settings, side by side: the reason to compare at all.
+     One column per frame, so each setting sits under the photo it
+     describes. */
+  .compare-table {
+    flex: none;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 1px;
+    background: var(--line);
+    border-top: 1px solid var(--line);
+  }
+
+  .compare-table__col {
+    background: var(--bg-0);
+    padding: 12px 14px 14px;
+  }
+
+  .compare-table__head {
+    font-size: var(--t-small);
+    font-weight: 500;
+    color: var(--t1);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    margin-bottom: 8px;
+  }
+
+  .compare-table__row {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    height: 22px;
+    font-size: var(--t-small);
+  }
+
+  .compare-table__key {
+    color: var(--t3);
+    min-width: 92px;
+  }
+
+  .compare-table__val {
+    color: var(--t1);
+  }
+
+  .compare-table__val--diff {
+    color: var(--accent);
+  }
+
+  .cull-pane__stage {
+    background: var(--bg-stage);
+  }
+
+  /* The photo sits on the stage rather than floating in it. */
+  .cull-pane__stage img {
+    max-width: calc(100% - 28px);
+    max-height: calc(100% - 28px);
+    object-fit: contain;
+    filter: saturate(var(--photo-sat));
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.6);
+  }
+
+  .cull-pane__name {
+    font-size: var(--t-body);
+    font-weight: 500;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .cull-bar {
+    flex: none;
+    height: 60px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 14px;
+    background: var(--bg-1);
+    border-top: 1px solid var(--line);
+  }
+
+  .cull-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 32px;
+    padding: 0 11px;
+    border-radius: var(--r-md);
+    border: 1px solid var(--line);
+    background: var(--bg-2);
+    font-size: var(--t-small);
+    font-weight: 500;
+    color: var(--t1);
+  }
+
+  .cull-btn--pick {
+    border-color: rgba(91, 194, 122, 0.4);
+    background: var(--positive-soft);
+    color: var(--positive);
+  }
+
+  .cull-btn--reject {
+    border-color: rgba(232, 88, 79, 0.4);
+    background: var(--danger-soft);
+    color: var(--danger);
+  }
+
+  /* The shared-zoom badge sits on the divider between the two panes. */
+  .zoom-badge {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 10px;
+    border-radius: 999px;
+    background: rgba(12, 12, 13, 0.78);
+    border: 1px solid var(--line-2);
+    font-size: var(--t-caption);
+    color: var(--t2);
+  }
+</style>
+</head>
+<body>
+<div class="window window--stage" data-dc-id="window">
+
+  <header class="titlebar" data-dc-id="topbar">
+    <div class="traffic"><i></i><i></i><i></i></div>
+
+    <div class="row gap-10" style="padding-left:68px">
+      <button class="btn btn--ghost" data-dc-id="btn-back"><i class="ic ic-chevron-left"></i>All Media</button>
+      <span class="title" data-dc-id="compare-title">Compare</span>
+      <span class="titlebar__meta" data-dc-id="compare-position">3 of 24 · Aegina harbour</span>
+    </div>
+
+    <div class="titlebar__spacer"></div>
+
+    <div class="row gap-8">
+      <div class="segmented" data-dc-id="compare-count">
+        <button aria-pressed="false">2</button>
+        <button aria-pressed="true">3</button>
+        <button aria-pressed="false">4</button>
+        <button aria-pressed="false">9</button>
+      </div>
+      <button class="icon-btn" data-dc-id="btn-sync-zoom" title="Shared zoom"><i class="ic ic-link"></i></button>
+      <button class="icon-btn" data-dc-id="btn-close-compare" title="Close (Esc)"><i class="ic ic-x"></i></button>
+    </div>
+  </header>
+
+  <div class="compare" data-dc-id="compare-area" style="position:relative">
+
+    <!-- Left frame -->
+    <section class="cull-pane" data-dc-id="pane-left">
+      <div class="cull-pane__head">
+        <img src="assets/photos/harbour.jpg" alt="" style="width:34px;height:34px;object-fit:cover;border-radius:3px">
+        <div style="min-width:0">
+          <div class="cull-pane__name">Harbour at dusk, Aegina.jpg</div>
+          <div class="caption">NIKON Z 7_2 · 105 mm · f/3.5 · 1/15 s</div>
+        </div>
+        <div class="grow"></div>
+        <span class="state-pill state-pill--pick" data-dc-id="pane-left-state"><i class="ic ic-check" style="--sz:11px"></i>PICK</span>
+      </div>
+      <div class="cull-pane__stage">
+        <img src="assets/photos/harbour.jpg" alt="Harbour at dusk">
+      </div>
+    </section>
+
+    <!-- Middle frame -->
+    <section class="cull-pane" data-dc-id="pane-middle">
+      <div class="cull-pane__head">
+        <img src="assets/photos/frontenac.jpg" alt="" style="width:34px;height:34px;object-fit:cover;border-radius:3px">
+        <div style="min-width:0">
+          <div class="cull-pane__name">Château Frontenac.jpg</div>
+          <div class="caption" style="white-space:nowrap">NIKON Z 7_2 · 70 mm · f/5.6 · 1/125 s</div>
+        </div>
+        <div class="grow"></div>
+        <span class="chip" data-dc-id="zoom-badge"><i class="ic ic-link" style="--sz:12px;color:var(--accent)"></i>Shared zoom · 100%</span>
+        <div class="stars" style="--sz:12px">
+          <i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i>
+        </div>
+      </div>
+      <div class="cull-pane__stage">
+        <img src="assets/photos/frontenac.jpg" alt="Château Frontenac at dusk">
+      </div>
+    </section>
+
+    <!-- Right frame -->
+    <section class="cull-pane" data-dc-id="pane-right">
+      <div class="cull-pane__head">
+        <img src="assets/photos/fortress.jpg" alt="" style="width:34px;height:34px;object-fit:cover;border-radius:3px">
+        <div style="min-width:0">
+          <div class="cull-pane__name">Fortress above the harbour.jpg</div>
+          <div class="caption">NIKON Z 7_2 · 35 mm · f/8 · 1/250 s</div>
+        </div>
+        <div class="grow"></div>
+        <span class="state-pill state-pill--reject" data-dc-id="pane-right-state"><i class="ic ic-x" style="--sz:11px"></i>REJECT</span>
+      </div>
+      <div class="cull-pane__stage">
+        <img src="assets/photos/fortress.jpg" alt="Fortress above the harbour">
+      </div>
+    </section>
+  </div>
+
+  <!-- The capture settings, side by side: the reason to compare at all. -->
+  <div class="compare-table" data-dc-id="compare-table">
+    <div class="compare-table__col">
+      <div class="compare-table__head">Harbour at dusk, Aegina.jpg</div>
+      <div class="compare-table__row"><span class="compare-table__key">Lens</span><span class="compare-table__val">105 mm f/2.8</span></div>
+      <div class="compare-table__row"><span class="compare-table__key">Aperture</span><span class="compare-table__val compare-table__val--diff">f/3.5</span></div>
+      <div class="compare-table__row"><span class="compare-table__key">Shutter</span><span class="compare-table__val compare-table__val--diff">1/15 s</span></div>
+      <div class="compare-table__row"><span class="compare-table__key">ISO</span><span class="compare-table__val compare-table__val--diff">400</span></div>
+      <div class="compare-table__row"><span class="compare-table__key">Shot at</span><span class="compare-table__val">19:33</span></div>
+    </div>
+    <div class="compare-table__col">
+      <div class="compare-table__head">Château Frontenac.jpg</div>
+      <div class="compare-table__row"><span class="compare-table__key">Lens</span><span class="compare-table__val compare-table__val--diff">70 mm f/2.8</span></div>
+      <div class="compare-table__row"><span class="compare-table__key">Aperture</span><span class="compare-table__val compare-table__val--diff">f/5.6</span></div>
+      <div class="compare-table__row"><span class="compare-table__key">Shutter</span><span class="compare-table__val compare-table__val--diff">1/125 s</span></div>
+      <div class="compare-table__row"><span class="compare-table__key">ISO</span><span class="compare-table__val compare-table__val--diff">800</span></div>
+      <div class="compare-table__row"><span class="compare-table__key">Shot at</span><span class="compare-table__val">19:41</span></div>
+    </div>
+    <div class="compare-table__col">
+      <div class="compare-table__head">Fortress above the harbour.jpg</div>
+      <div class="compare-table__row"><span class="compare-table__key">Lens</span><span class="compare-table__val compare-table__val--diff">35 mm f/2.8</span></div>
+      <div class="compare-table__row"><span class="compare-table__key">Aperture</span><span class="compare-table__val compare-table__val--diff">f/8</span></div>
+      <div class="compare-table__row"><span class="compare-table__key">Shutter</span><span class="compare-table__val compare-table__val--diff">1/250 s</span></div>
+      <div class="compare-table__row"><span class="compare-table__key">ISO</span><span class="compare-table__val compare-table__val--diff">200</span></div>
+      <div class="compare-table__row"><span class="compare-table__key">Shot at</span><span class="compare-table__val">19:44</span></div>
+    </div>
+  </div>
+
+  <div class="filmstrip" data-dc-id="cull-filmstrip" style="height:104px">
+    <div class="filmstrip__frame"><img src="assets/photos/santorini.jpg" alt=""></div>
+    <div class="filmstrip__frame"><img src="assets/photos/ruins.jpg" alt=""></div>
+    <div class="filmstrip__frame"><img src="assets/photos/lighthouse.jpg" alt=""></div>
+    <div class="filmstrip__frame filmstrip__frame--on" data-dc-id="cull-filmstrip-1"><img src="assets/photos/harbour.jpg" alt="Compared frame 1"></div>
+    <div class="filmstrip__frame filmstrip__frame--on" data-dc-id="cull-filmstrip-2"><img src="assets/photos/frontenac.jpg" alt="Compared frame 2"></div>
+    <div class="filmstrip__frame filmstrip__frame--on" data-dc-id="cull-filmstrip-3"><img src="assets/photos/fortress.jpg" alt="Compared frame 3"></div>
+    <div class="filmstrip__frame"><img src="assets/photos/crowd.jpg" alt=""></div>
+    <div class="filmstrip__frame"><img src="assets/photos/cathedral.jpg" alt=""></div>
+    <div class="filmstrip__frame"><img src="assets/photos/beach.jpg" alt=""></div>
+    <div class="filmstrip__frame"><img src="assets/photos/mountains.jpg" alt=""></div>
+    <div class="filmstrip__frame"><img src="assets/photos/snowstreet.jpg" alt=""></div>
+    <div class="filmstrip__frame"><img src="assets/photos/street.jpg" alt=""></div>
+  </div>
+
+  <!-- The culling bar: everything is a keystroke away. -->
+  <footer class="cull-bar" data-dc-id="cull-bar">
+    <button class="cull-btn cull-btn--pick" data-dc-id="btn-pick"><i class="ic ic-check"></i>Pick<span class="kbd">P</span></button>
+    <button class="cull-btn cull-btn--reject" data-dc-id="btn-reject"><i class="ic ic-x"></i>Reject<span class="kbd">X</span></button>
+
+    <span style="width:1px;height:22px;background:var(--line-2);margin:0 6px"></span>
+
+    <span class="caption" style="margin-right:2px">Rate</span>
+    <div class="stars" data-dc-id="cull-stars">
+      <i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i><i class="ic ic-star-fill"></i>
+    </div>
+    <span class="caption" style="margin-left:4px"><span class="kbd">0</span>–<span class="kbd">5</span></span>
+
+    <span style="width:1px;height:22px;background:var(--line-2);margin:0 6px"></span>
+
+    <button class="cull-btn" data-dc-id="btn-flag"><i class="ic ic-bookmark"></i>Flag<span class="kbd">F</span></button>
+    <button class="cull-btn" data-dc-id="btn-burst"><i class="ic ic-layers"></i>Similar<span class="kbd">S</span></button>
+
+    <div class="grow"></div>
+
+    <span class="caption" data-dc-id="cull-summary">1 pick · 1 reject · 2 undecided</span>
+    <button class="btn btn--danger" data-dc-id="btn-trash-rejects"><i class="ic ic-trash"></i>Send 1 reject to Trash</button>
+  </footer>
+</div>
+
+<script type="module" src="assets/app.js"></script>
+</body>
+</html>

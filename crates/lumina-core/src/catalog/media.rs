@@ -141,6 +141,10 @@ impl Catalog {
                 "#,
             )?;
 
+            // A missing row with this file's inode, size and modification
+            // time is the same file, moved: a move keeps all three. Inodes
+            // are reused, so inode and size alone could hand a deleted
+            // photo's edits to an unrelated new file.
             let mut reconnect = tx.prepare_cached(
                 r#"
                 UPDATE media_items SET file_path = ?1, parent_dir = ?2, file_name = ?3,
@@ -150,10 +154,39 @@ impl Catalog {
                     JOIN media_items m ON m.id = s.media_id
                     WHERE s.missing_since_epoch_ms IS NOT NULL
                       AND s.file_inode = ?4 AND m.file_size = ?5
+                      AND m.mtime_epoch_ms = ?10
                       AND (s.volume_id IS NULL OR s.volume_id = ?6)
                     ORDER BY s.missing_since_epoch_ms DESC LIMIT 1
                 )
                 AND NOT EXISTS (SELECT 1 FROM media_items WHERE file_path = ?1);
+                "#,
+            )?;
+            // A present row for this same file (inode and volume) whose path
+            // differs only by letter case: a case-only rename of the file or
+            // of a folder above it. On a case-insensitive volume the old
+            // spelling still resolves, so the row is never marked missing and
+            // the reconnect above cannot adopt it; without this the file gets
+            // a second row, and deleting one "duplicate" deletes the file.
+            // ponytail: case only. A rename that changes only the Unicode
+            // normalization still gets a second row; compare normalized
+            // paths if that shows up. And on a case-sensitive volume, two
+            // hard links whose paths differ only by case share one row.
+            let mut aliases = tx.prepare_cached(
+                r#"
+                SELECT m.id, m.file_path FROM media_file_state s
+                JOIN media_items m ON m.id = s.media_id
+                WHERE s.missing_since_epoch_ms IS NULL
+                  AND s.file_inode = ?1
+                  AND (s.volume_id IS NULL OR s.volume_id = ?2)
+                  AND m.file_path <> ?3;
+                "#,
+            )?;
+            let mut respell = tx.prepare_cached(
+                r#"
+                UPDATE media_items SET file_path = ?1, parent_dir = ?2, file_name = ?3,
+                       root_id = ?4, rel_path = ?5, rel_parent = ?6
+                WHERE id = ?7
+                  AND NOT EXISTS (SELECT 1 FROM media_items WHERE file_path = ?1);
                 "#,
             )?;
             let mut mark_present = tx.prepare_cached(
@@ -188,7 +221,28 @@ impl Catalog {
                         root_id,
                         rel_path,
                         rel_parent,
+                        item.mtime_epoch_ms,
                     ])?;
+                    let folded = path_str.to_lowercase();
+                    let alias = aliases
+                        .query_map(params![*inode as i64, volume_id, path_str], |row| {
+                            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+                        })?
+                        .collect::<rusqlite::Result<Vec<_>>>()?;
+                    let alias = alias
+                        .into_iter()
+                        .find(|(_, stored)| stored.to_lowercase() == folded);
+                    if let Some((id, _)) = alias {
+                        respell.execute(params![
+                            path_str,
+                            item.parent_dir,
+                            item.file_name,
+                            root_id,
+                            rel_path,
+                            rel_parent,
+                            id,
+                        ])?;
+                    }
                 }
 
                 let mut updated = item.clone();
@@ -294,8 +348,8 @@ impl Catalog {
     /// other column (a full re-insert would overwrite edited dates and
     /// places). Files are measured with the catalog lock released.
     /// Only MP4/MOV/M4V files carry the headers `measure` reads.
-    /// ponytail: one whose `moov` lies outside the scanned head/tail windows is
-    /// re-read on every scan; walk the box tree if that shows up in profiles.
+    /// ponytail: one with no visual track (or no readable `moov`) is re-read
+    /// on every scan; store a "measured" flag if that shows up in profiles.
     pub fn fill_video_sizes(
         &self,
         measure: impl Fn(&std::path::Path) -> Option<(u32, u32)>,

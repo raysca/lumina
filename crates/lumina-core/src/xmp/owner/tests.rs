@@ -36,12 +36,15 @@ fn temp_media(name: &str) -> PathBuf {
             .as_nanos()
     ));
     fs::create_dir_all(&dir).unwrap();
-    dir.join("photo.jpg")
+    // A sidecar is only written beside a file that is there.
+    let photo = dir.join("photo.jpg");
+    fs::write(&photo, b"jpeg").unwrap();
+    photo
 }
 
 fn rated() -> SidecarMetadata {
     SidecarMetadata {
-        rating: 5,
+        rating: Some(5),
         ..Default::default()
     }
 }
@@ -67,7 +70,7 @@ fn legacy_lumina_sidecars_are_owned() {
     let full = SidecarMetadata {
         title: Some("Kyoto".into()),
         caption: Some("Golden hour & temples".into()),
-        rating: 4,
+        rating: Some(4),
         color_label: 2,
         tags: vec!["travel".into(), "places/japan/kyoto".into()],
         source_url: Some("https://example.com/v.mp4?a=1&b=2".into()),
@@ -447,7 +450,7 @@ fn own_sidecar_is_rewritten_and_removed() {
         "own",
         lumina.as_bytes(),
         &SidecarMetadata {
-            rating: 2,
+            rating: Some(2),
             ..Default::default()
         },
     );

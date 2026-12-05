@@ -6,13 +6,16 @@
 | --- | --- | --- |
 | macOS 12+ (arm64 + x86_64) | **Supported** (preview tagged; no full release yet) | Universal `Lumina.app`, `.zip`, `.dmg` |
 | Windows (x86_64; arm64 later) | **Planned, not supported yet** | None today |
-| Linux (x86_64; arm64 later) | **In development, not supported yet** | Internal Ubuntu 24.04 amd64 `.deb` (glibc 2.39+); with the Linux release key set, the signed `.deb` also joins the release. Not a supported release |
+| Linux (x86_64; arm64 later) | **Supported** (manual desktop pass not yet recorded) | Signed Ubuntu 24.04 amd64 `.deb` (glibc 2.39+) with `SHA256SUMS-linux.txt`; Flatpak via Flathub (draft) |
 
-Only macOS is supported from this tree. Linux now has a native GStreamer
-player, ffmpeg video previews, a Debian packaging path and a native Linux CI
-build/test job that passes on GitHub, but its window, install lifecycle and end-to-end library/viewer
-flow have not completed the acceptance checks below. Windows remains planned.
-Do not publish or support Linux artifacts until those checks pass.
+macOS and Linux are supported. Linux plays video through GStreamer, uses
+ffmpeg for video previews, and has native CI build/test, X11/Wayland smoke and
+package jobs; a release's signed `.deb` is one of its core publish gates. The
+manual desktop pass in [`docs/linux-release-qa.md`](docs/linux-release-qa.md)
+has not been recorded yet: until it is, real-session behavior (dialogs,
+drag and drop, audio output, removable drives) is checked only by the
+automated smokes. HEIC/HEIF and RAW previews are not available on Linux.
+Windows remains planned.
 
 ## Version bump
 
@@ -334,10 +337,11 @@ signed and not notarized. The workflow warns and still publishes, with the
 Gatekeeper steps in the notes; installs of such a build update by hand,
 because a Developer ID build's updater requires notarization.
 
-## Windows planned; Linux in development
+## Windows planned; Linux release checks
 
-Linux development builds are not a supported release. Keep the macOS release
-path as the only public release until Linux completes every acceptance check.
+Windows is planned and has no release path. Linux ships with every release;
+the open Linux items below are verification still owed, not blockers to
+publishing.
 ### CI build artifacts
 
 CI builds Lumina for macOS and Linux on pushes to main and on pull requests,
@@ -353,10 +357,10 @@ The release workflow builds and checks the package too. With the Linux release
 key set it attaches the signed `.deb`, its checksums and the public key to the
 release; without it, the files stay a 30-day workflow artifact. An
 unsigned Linux artifact is never attached to a release: it is not a
-distributable package, and Linux is not a supported platform yet. The ad-hoc
+distributable package. The ad-hoc
 macOS app on CI is likewise not Developer ID signed or notarized.
 
-### What blocks a Windows/Linux release today
+### Open Windows/Linux work
 
 - **UI platform integration** — Linux now uses its native GPUI titlebar, but its
   menus, keyboard modifiers, file dialogs, drag/drop and window behavior still
@@ -407,8 +411,8 @@ macOS app on CI is likewise not Developer ID signed or notarized.
      SmartScreen reputation.
    - Linux: verify the current x86_64 `.deb` install/uninstall and desktop
      entry, document required GStreamer plugins and glibc support, and check the
-     signed release checksums end to end; add a signed apt repository (or make
-     Flathub the delivery path) before public distribution. arm64 and other
+     signed release checksums end to end; a signed apt repository and the
+     Flathub submission are the next delivery steps. arm64 and other
      package formats remain future work.
 6. **CI/release matrix**: one job per platform, native tests, platform archive
    verification, per-platform checksums, and a single draft release containing
@@ -421,10 +425,13 @@ macOS app on CI is likewise not Developer ID signed or notarized.
 | Platform | Target formats | Signing |
 | --- | --- | --- |
 | Windows x86_64 | `Lumina-vX.Y.Z-windows-x64.msix` (or NSIS/MSI fallback), zip | Authenticode |
-| Linux x86_64 | `Lumina-vX.Y.Z-linux-amd64.deb`, `SHA256SUMS-linux.txt` | Detached GPG signature on the checksums (`.asc`); not for public distribution yet |
+| Linux x86_64 | `Lumina-vX.Y.Z-linux-amd64.deb`, `SHA256SUMS-linux.txt` (produced today) | Detached GPG signature on the checksums (`.asc`) |
 | macOS universal | `Lumina-vX.Y.Z-macos-universal.zip`, `.dmg` | Developer ID + notarization |
 
-### Acceptance criteria before calling Windows/Linux supported
+### Acceptance criteria for a platform
+
+Windows must meet all of these before it is called supported. Linux is
+supported; its unchecked items are the verification still owed.
 
 - [ ] Native CI job passes formatting, clippy, core/UI tests and produces a launchable artifact.
       (Linux: passes on GitHub with a `.deb` that installs and launches;
@@ -435,12 +442,12 @@ macOS app on CI is likewise not Developer ID signed or notarized.
 - [ ] Unsupported media formats fail gracefully and are documented.
 - [ ] Installer/package installs and uninstalls without leftovers, including user data handling.
 - [ ] Artifacts are signed and verified with the platform tooling; checksums are
-      published; the release is not marked stable until all platforms pass.
+      published (a release whose core gates fail stays a draft; see §13 of
+      `AGENTS.md`).
 - [ ] The manual desktop pass in [`docs/linux-release-qa.md`](docs/linux-release-qa.md)
       is recorded for the release (install, media, URL import, desktop
       integration, removable drive, Flatpak).
 - [ ] README, support policy and `RELEASING.md` no longer say macOS-only.
 
-Until then, keep public releases macOS-only. CI keeps the unsigned Linux
-package (and the ad-hoc macOS app) as short-lived internal workflow artifacts
-for testing; do not attach them to a public release.
+CI keeps the unsigned Linux package (and the ad-hoc macOS app) as short-lived
+internal workflow artifacts for testing; never attach them to a release.

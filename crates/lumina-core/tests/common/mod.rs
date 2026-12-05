@@ -118,7 +118,9 @@ pub fn library_with(
     let media_dir = tmp_dir.join("library");
     std::fs::create_dir_all(&media_dir).unwrap();
     for (name, bytes) in files {
-        std::fs::write(media_dir.join(name), bytes).unwrap();
+        let path = media_dir.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, bytes).unwrap();
     }
     let (engine, rx) = LuminaEngine::open_with_paths(
         media_dir,

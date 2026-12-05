@@ -100,6 +100,46 @@ fn escape_and_cancel_close_without_changes() {
     assert!(!engine.get_item_by_id(item.id).unwrap().is_trashed);
 }
 
+/// Regression: the grid's right-click menu let keys through, so ⌘⌫ or an
+/// arrow changed or deleted the items it was about to act on.
+#[core::prelude::v1::test]
+fn an_open_grid_menu_absorbs_keys_until_escape() {
+    let (_dir, engine) = seed_library("del_menu_keys", 3);
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, engine.clone());
+    let item = first(&view, vcx);
+    right_click(vcx, leak(format!("media-card-{}", item.id.0)));
+    render_ui(vcx);
+    let selected = view.update(vcx, |app, _| {
+        assert!(app.context_menu_state.is_some(), "the menu is open");
+        app.selected_item.as_ref().map(|i| i.id)
+    });
+
+    keystrokes(vcx, "secondary-backspace down f");
+
+    assert!(
+        target(&view, vcx).is_none(),
+        "⌘⌫ does not open Delete under a menu"
+    );
+    view.update(vcx, |app, _| {
+        assert_eq!(
+            app.selected_item.as_ref().map(|i| i.id),
+            selected,
+            "↓ does not move the selection the menu acts on"
+        );
+        assert!(app.context_menu_state.is_some(), "the menu stays open");
+    });
+    assert!(
+        !engine.get_item_by_id(item.id).unwrap().is_favorite,
+        "F does not favorite under a menu"
+    );
+
+    keystrokes(vcx, "escape");
+    view.update(vcx, |app, _| {
+        assert!(app.context_menu_state.is_none(), "Escape closes the menu")
+    });
+}
+
 #[core::prelude::v1::test]
 fn context_menu_opens_dialog_and_remove_from_library_keeps_the_file() {
     let (_dir, engine) = seed_library("del_menu", 2);
@@ -230,4 +270,58 @@ fn trash_view_keeps_the_macos_trash_meaning() {
     );
     // ponytail: not confirmed here, it would move a file to the real ~/.Trash.
     keystrokes(vcx, "escape");
+}
+
+#[core::prelude::v1::test]
+fn move_to_trash_takes_the_items_the_dialog_named_not_the_current_positions() {
+    let (_dir, engine) = seed_library("del_named_items", 4);
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, engine.clone());
+    let rows = view.update(vcx, |app, cx| {
+        let rows = app.get_active_slice(0..4);
+        app.select_item_at(rows[0].clone(), 0, cx);
+        app.selected_indices = [0, 1].into_iter().collect();
+        app.prompt_delete_selected(cx);
+        // Rows arrive while the dialog is open (a scan, the watcher): the
+        // marked positions now name the other two photos.
+        app.select_item_at(rows[2].clone(), 2, cx);
+        app.selected_indices = [2, 3].into_iter().collect();
+        app.execute_confirmed_deletion(cx);
+        rows
+    });
+    let trashed: Vec<bool> = rows
+        .iter()
+        .map(|row| engine.get_item_by_id(row.id).unwrap().is_trashed)
+        .collect();
+    assert_eq!(
+        trashed,
+        [true, true, false, false],
+        "Move to Trash must trash the two items the dialog showed, whatever the grid has selected by then"
+    );
+}
+
+#[core::prelude::v1::test]
+fn move_to_trash_still_works_when_the_selection_was_cleared_under_the_dialog() {
+    let (_dir, engine) = seed_library("del_cleared_selection", 3);
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, engine.clone());
+    let rows = view.update(vcx, |app, cx| {
+        let rows = app.get_active_slice(0..3);
+        app.select_item_at(rows[0].clone(), 0, cx);
+        app.selected_indices = [0, 1].into_iter().collect();
+        app.prompt_delete_selected(cx);
+        // A watcher batch clears a multi-selection while the dialog is open.
+        app.clear_selection(cx);
+        app.execute_confirmed_deletion(cx);
+        rows
+    });
+    let trashed: Vec<bool> = rows
+        .iter()
+        .map(|row| engine.get_item_by_id(row.id).unwrap().is_trashed)
+        .collect();
+    assert_eq!(
+        trashed,
+        [true, true, false],
+        "confirming must trash the items the dialog showed, not silently do nothing"
+    );
 }

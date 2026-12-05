@@ -552,7 +552,7 @@ fn failed_tag_mutation_surfaces_in_the_error_banner_and_keeps_the_tag() {
         );
         assert_eq!(
             app.error_message.as_deref(),
-            Some("Could not delete tag: database is locked"),
+            Some("Could not delete tag: the library is busy; try again in a moment"),
             "the catalog error must be visible in the banner"
         );
         assert_eq!(
