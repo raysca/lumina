@@ -176,7 +176,7 @@ impl LuminaApp {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let own_controls = draws_own_window_controls(window);
-        // Only Recently Deleted with items shows its bulk actions.
+        // Only Trash with items shows its bulk actions.
         let trash_has_items = self.selection == AlbumSelection::Trash && self.trash_count() > 0;
         let title = match self.active_year {
             Some(year) => crate::i18n::year_label(year),
@@ -538,7 +538,7 @@ fn progress_ring(fraction: f32) -> impl IntoElement {
 impl LuminaApp {
     /// Mosaic / Grid / Map segments. Mosaic and Grid set
     /// the saved browse layout and leave the map; Map runs Show Map, which
-    /// moves to Places, the view the map plots. Not on Recently Deleted or
+    /// moves to Places, the view the map plots. Not on Trash or
     /// Duplicates: neither is a view the map could show, and their own
     /// actions fill the header.
     fn render_view_mode(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
@@ -711,7 +711,7 @@ impl LuminaApp {
         )
     }
 
-    /// Items in Recently Deleted for its chrome: the sidebar count, or the
+    /// Items in Trash for its chrome: the sidebar count, or the
     /// view's own while a delete elsewhere left that count stale.
     fn trash_count(&self) -> usize {
         let trash = lumina_core::SystemAlbum::RecentlyDeleted;
@@ -721,7 +721,7 @@ impl LuminaApp {
         self.system_album_counts.get(&trash).copied().unwrap_or(0)
     }
 
-    /// "Items stay here until…" above a non-empty Recently Deleted.
+    /// "Items stay here until…" above a non-empty Trash.
     pub(crate) fn render_trash_note(&self) -> Option<Div> {
         let count = self.trash_count();
         (self.selection == AlbumSelection::Trash && count > 0).then(|| {

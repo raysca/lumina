@@ -127,7 +127,7 @@ pub(crate) fn nav_entries(app: &LuminaApp) -> Vec<NavEntry> {
         }),
         Some(entry(
             "recently-deleted",
-            "Recently Deleted",
+            "Trash",
             Icon::Trash,
             AlbumSelection::Trash,
             live(system(SystemAlbum::RecentlyDeleted), 1),

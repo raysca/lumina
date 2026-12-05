@@ -266,7 +266,7 @@ fn trash_view_keeps_the_macos_trash_meaning() {
     });
     assert!(
         vcx.debug_bounds("delete-hint").is_none(),
-        "the Recently Deleted hint is for library deletes only"
+        "the Trash hint is for library deletes only"
     );
     // ponytail: not confirmed here, it would move a file to the real ~/.Trash.
     keystrokes(vcx, "escape");

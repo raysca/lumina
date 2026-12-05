@@ -522,7 +522,7 @@ fn rotate_is_refused_in_recently_deleted() {
     let (_dir, engine, photos, _video) = rotation_batch_library("rotate_in_trash");
     engine
         .batch_set_trashed(&photos, true)
-        .expect("photos must move to Recently Deleted");
+        .expect("photos must move to Trash");
     let mut cx = crate::tests::TestApp::single();
     let (view, vcx) = app_with_library(&mut cx, engine.clone());
     view.update(vcx, |app, cx| {
@@ -542,7 +542,7 @@ fn rotate_is_refused_in_recently_deleted() {
         vcx,
         &engine,
         &photos,
-        "R must not rotate in Recently Deleted, where the context menu hides Rotate",
+        "R must not rotate in Trash, where the context menu hides Rotate",
     );
 }
 

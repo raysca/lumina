@@ -109,10 +109,7 @@ impl LuminaApp {
         }
         // The context menu hides Rotate here; keys, ⌘K and the menu match it.
         if self.selection == AlbumSelection::Trash {
-            self.show_warning_toast(
-                format!("Restore items from Recently Deleted to {verb} them"),
-                cx,
-            );
+            self.show_warning_toast(format!("Restore items from Trash to {verb} them"), cx);
             return true;
         }
         false

@@ -263,11 +263,7 @@ fn palette_go_to_opens_views_tags_and_years() {
     render_ui(vcx);
     click(vcx, "palette-go-trash");
     view.update(vcx, |app, _| {
-        assert_eq!(
-            app.selection,
-            AlbumSelection::Trash,
-            "Recently Deleted opens Trash"
-        )
+        assert_eq!(app.selection, AlbumSelection::Trash, "Trash opens Trash")
     });
 
     let year = view.update(vcx, |app, _| {

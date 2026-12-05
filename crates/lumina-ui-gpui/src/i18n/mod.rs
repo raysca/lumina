@@ -344,7 +344,14 @@ pub mod platform {
         "Moves the original files to the macOS Trash. Recover them in Finder.";
     #[cfg(target_os = "linux")]
     pub const MOVE_TO_TRASH_DESCRIPTION: &str =
-        "Moves the original files to Trash. Recover them from your system's trash.";
+        "Moves the original files to your system's trash. Recover them from there.";
+    /// Delete modal, outside a library delete (in Lumina's Trash): the
+    /// option that sends the files to the OS trash. Not plain "Move to
+    /// Trash", which there reads as moving them where they already are.
+    #[cfg(not(target_os = "linux"))]
+    pub const MOVE_FILES_TO_SYSTEM_TRASH: &str = "Move Files to the macOS Trash";
+    #[cfg(target_os = "linux")]
+    pub const MOVE_FILES_TO_SYSTEM_TRASH: &str = "Move Files to the System Trash";
     // Emptying asks per run (delete_modal.rs): the system trash, keep on
     // disk, or delete.
     #[cfg(not(target_os = "linux"))]

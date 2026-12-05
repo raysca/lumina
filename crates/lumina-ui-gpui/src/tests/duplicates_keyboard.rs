@@ -89,7 +89,7 @@ fn duplicates_keyboard_review() {
     );
     assert!(
         !active(&engine).contains(&g[0][1]),
-        "the dialog took ↵: the selected copy moved to Recently Deleted"
+        "the dialog took ↵: the selected copy moved to Trash"
     );
     view.update(vcx, |app, _| {
         assert!(app.delete_confirm_state.is_none(), "the dialog closed");

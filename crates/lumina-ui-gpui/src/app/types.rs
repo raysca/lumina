@@ -79,7 +79,7 @@ pub enum DeleteIntent {
     /// Delete from the Trash view: "Move to Trash" means the macOS Trash.
     DeleteSelected,
     /// Delete from the library (v3): "Move to Trash" means Lumina's
-    /// Recently Deleted, which is undoable.
+    /// Trash, which is undoable.
     LibrarySelection,
     /// Delete Rejected… (v5 B3): as `LibrarySelection`, but it acts on
     /// `item_ids`, never on grid positions, since the rejects need not be

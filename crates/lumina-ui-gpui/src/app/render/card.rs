@@ -227,7 +227,7 @@ impl LuminaApp {
                     // The loading gradient is only needed while the thumbnail is missing; a
                     // decoded image has no background around it.
                     .bg(photo_background)
-                    // Recently Deleted reads as set aside.
+                    // Trash reads as set aside.
                     .when(in_trash, |well| well.opacity(0.6))
                     .when(flag == lumina_core::Flag::Reject, |well| {
                         well.opacity(REJECTED_OPACITY)
