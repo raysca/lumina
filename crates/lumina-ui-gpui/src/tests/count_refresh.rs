@@ -205,7 +205,7 @@ fn a_library_reset_drops_the_old_librarys_counts() {
     });
 }
 
-/// After a delete elsewhere, Recently Deleted's toolbar reads the view's own
+/// After a delete elsewhere, Trash's toolbar reads the view's own
 /// count while the sidebar's is stale, so Empty Trash shows at once.
 #[core::prelude::v1::test]
 fn trash_chrome_follows_the_view_while_its_count_is_stale() {
@@ -229,6 +229,6 @@ fn trash_chrome_follows_the_view_while_its_count_is_stale() {
     render_ui(vcx);
     assert!(
         vcx.debug_bounds("trash-note").is_some(),
-        "a stale zero must not hide Recently Deleted's note and actions"
+        "a stale zero must not hide Trash's note and actions"
     );
 }

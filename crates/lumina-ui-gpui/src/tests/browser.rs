@@ -108,7 +108,7 @@ fn the_widest_header_fits_a_1024px_window_with_the_inspector_open() {
     );
     assert!(
         vcx.debug_bounds("view-mode-grid").is_none(),
-        "Recently Deleted has no view mode: the map never shows it"
+        "Trash has no view mode: the map never shows it"
     );
 
     // Off Trash the view mode takes the bulk actions' place.

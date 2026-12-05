@@ -89,7 +89,7 @@ impl LuminaEngine {
         )
     }
 
-    /// Merges duplicates into `keep_id` and moves `trash_ids` to Recently Deleted.
+    /// Merges duplicates into `keep_id` and moves `trash_ids` to Trash.
     /// The keeper's pre-merge metadata (for undo) is dropped here; use
     /// [`Catalog::merge_duplicate_group`](crate::Catalog::merge_duplicate_group)
     /// through `catalog()` to keep it.

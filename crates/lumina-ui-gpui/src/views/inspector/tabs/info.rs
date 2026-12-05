@@ -301,7 +301,7 @@ pub fn render_info_tab(
                         ),
                 ),
         )
-        // 2. Trash Lifecycle Actions (when viewing Recently Deleted)
+        // 2. Trash Lifecycle Actions (when viewing Trash)
         .child(if is_trash {
             render_trash_lifecycle(weak_app)
         } else {

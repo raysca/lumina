@@ -10,7 +10,7 @@ use gpui::*;
 use lumina_core::{Flag, MediaItem};
 
 /// Rejected cards are drawn at this opacity so a cull reads at a glance.
-/// It replaces the Recently Deleted dimming (0.6) rather than multiplying
+/// It replaces the Trash dimming (0.6) rather than multiplying
 /// with it: a rejected item in the trash is drawn at this value.
 pub const REJECTED_OPACITY: f32 = 0.4;
 

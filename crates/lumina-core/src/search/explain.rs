@@ -23,7 +23,7 @@ impl StructuredQuery {
         if let Some(trashed) = self.is_trashed {
             out.push(
                 if trashed {
-                    "Recently deleted"
+                    "In the Trash"
                 } else {
                     "Not deleted"
                 }
@@ -276,7 +276,7 @@ mod tests {
             ("max_f_number", "f:<=4", "f/4 or lower"),
             ("media_type", "is:video", "Videos"),
             ("is_favorite", "is:favorite", "Favorites"),
-            ("is_trashed", "is:trashed", "Recently deleted"),
+            ("is_trashed", "is:trashed", "In the Trash"),
             ("has_location", "has:location", "With location"),
             ("has_tag", "is:untagged", "Untagged"),
             ("tag", "tag:travel", "Tagged “travel”"),

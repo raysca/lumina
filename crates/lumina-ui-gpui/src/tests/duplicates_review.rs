@@ -148,10 +148,8 @@ fn choosing_a_keeper_merges_the_others() {
         "BEST marks the heuristic pick"
     );
     assert!(
-        vcx.debug_bounds(
-            "duplicates-summary-text:Keeping 1 of 2 · 1 copy moves to Recently Deleted"
-        )
-        .is_some(),
+        vcx.debug_bounds("duplicates-summary-text:Keeping 1 of 2 · 1 copy moves to Trash")
+            .is_some(),
         "the footer says what the merge will do"
     );
 
@@ -360,10 +358,8 @@ fn footer_counts_copies_and_freed_bytes() {
     });
     assert_eq!(count, 3, "the three-copy group is shown first");
     assert!(
-        vcx.debug_bounds(
-            "duplicates-summary-text:Keeping 1 of 3 · 2 copies move to Recently Deleted"
-        )
-        .is_some(),
+        vcx.debug_bounds("duplicates-summary-text:Keeping 1 of 3 · 2 copies move to Trash")
+            .is_some(),
         "two copies read in the plural"
     );
     assert!(

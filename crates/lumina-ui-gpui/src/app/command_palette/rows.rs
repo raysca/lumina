@@ -420,7 +420,7 @@ impl LuminaApp {
             ),
             go(
                 AlbumSelection::Trash,
-                "Recently Deleted".into(),
+                "Trash".into(),
                 Icon::Trash,
                 "trash".into(),
             ),
@@ -472,11 +472,15 @@ impl LuminaApp {
                 format!("album-{}", album.id),
             )
         }));
-        rows.extend(
-            go_to
-                .into_iter()
-                .filter(|row| matches(&words, &row.title, "go to album")),
-        );
+        rows.extend(go_to.into_iter().filter(|row| {
+            // Trash was "Recently Deleted"; the old name still finds it.
+            let extra = if matches!(row.target, PaletteTarget::Go(AlbumSelection::Trash)) {
+                "go to album recently deleted"
+            } else {
+                "go to album"
+            };
+            matches(&words, &row.title, extra)
+        }));
         rows
     }
 }
