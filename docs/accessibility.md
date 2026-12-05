@@ -125,7 +125,7 @@ Lumina is designed to be usable without a mouse:
   segments switch the browser between justified rows and the square grid
   (the choice is kept; Grid is the default). Duplicates and a smart album
   that no longer exists always show the grid; the segments are not drawn in
-  Duplicates or Recently Deleted, where ⌘K still switches. In Mosaic, `↑`/`↓` move to the tile nearest in x in the row above
+  Duplicates or Trash, where ⌘K still switches. In Mosaic, `↑`/`↓` move to the tile nearest in x in the row above
   or below, across day headers, and stay put on the first or last row;
   `⇧↑`/`⇧↓` extend the same way; PageUp/PageDown move by the visible rows
   less one; Home/End and `←`/`→` work as in the grid. A drag selects the

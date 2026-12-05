@@ -152,7 +152,7 @@ pub(super) fn en_us(key: &str) -> Option<&'static str> {
         "duplicates.kind_exact_match" => "Exact match",
         "duplicates.merge_groups_one" => "Merge 1 group",
         "duplicates.merge_groups_other" => "Merge {n} groups",
-        "duplicates.merge_groups_hint" => "Keep the chosen copy in every group and move the others to Recently Deleted",
+        "duplicates.merge_groups_hint" => "Keep the chosen copy in every group and move the others to Trash",
         "duplicates.merging" => "Merging…",
         "duplicates.merging_wait" => "Wait for the merge to finish",
         "duplicates.merge_wait_open" => "Wait for the library to open, then merge",
@@ -163,10 +163,10 @@ pub(super) fn en_us(key: &str) -> Option<&'static str> {
         "duplicates.redo_skipped_one" => "; 1 copy changed or was removed since and was left alone",
         "duplicates.redo_skipped_other" => "; {n} copies changed or were removed since and were left alone",
         "duplicates.merge_group" => "Merge group",
-        "duplicates.merge_group_hint" => "Keep the chosen copy and move the others to Recently Deleted",
+        "duplicates.merge_group_hint" => "Keep the chosen copy and move the others to Trash",
         "duplicates.keeping" => "Keeping 1 of {}",
-        "duplicates.moves_one" => "1 copy moves to Recently Deleted",
-        "duplicates.moves_other" => "{} copies move to Recently Deleted",
+        "duplicates.moves_one" => "1 copy moves to Trash",
+        "duplicates.moves_other" => "{} copies move to Trash",
         "duplicates.frees" => "· frees {}",
         "duplicates.best" => "BEST",
         "duplicates.best_hint" => "Highest rating, then favourite, then earliest",
@@ -208,7 +208,7 @@ pub(super) fn en_us(key: &str) -> Option<&'static str> {
         "command.show_map" => "Show Map",
         "command.show_albums" => "Show Albums",
         "culling.delete_rejected_unavailable" => {
-            "Delete Rejected works in a photo view, not in Recently Deleted, Duplicates or the Albums page"
+            "Delete Rejected works in a photo view, not in Trash, Duplicates or the Albums page"
         }
         "command.show_albums_tab" => "Show Albums Tab",
         "command.show_smart_albums_tab" => "Show Smart Albums Tab",
@@ -929,7 +929,7 @@ pub(super) fn en_us(key: &str) -> Option<&'static str> {
         "viewer.info_panel" => "Info",
         "view.all_media" => "All Media",
         "view.untagged" => "Untagged",
-        "view.recently_deleted" => "Recently Deleted",
+        "view.recently_deleted" => "Trash",
         "viewer.back_tooltip" => "Back to {view} (Esc)",
         "viewer.favorite_tooltip" => "Favorite (F)",
         "viewer.unfavorite_tooltip" => "Unfavorite (F)",

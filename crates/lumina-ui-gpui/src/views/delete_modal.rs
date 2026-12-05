@@ -32,6 +32,19 @@ fn summary_line(photos: usize, videos: usize, bytes: u64) -> String {
     format!("{} · {}", kinds.join(", "), format_bytes(bytes))
 }
 
+/// The first option's label: Lumina's Trash for a library delete, the
+/// system trash otherwise (the selection is already in Lumina's Trash).
+fn system_trash_label(intent: DeleteIntent) -> &'static str {
+    if matches!(
+        intent,
+        DeleteIntent::LibrarySelection | DeleteIntent::Rejected
+    ) {
+        "Move to Trash"
+    } else {
+        crate::i18n::platform::MOVE_FILES_TO_SYSTEM_TRASH
+    }
+}
+
 impl DeleteConfirmModal {
     pub fn render(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> impl IntoElement {
         let state = match app.delete_confirm_state.as_ref() {
@@ -51,7 +64,7 @@ impl DeleteConfirmModal {
             DeleteIntent::LibrarySelection | DeleteIntent::Rejected
         );
         let trash_description = if from_library {
-            "Keeps them in Recently Deleted. You can restore them at any time."
+            "Puts them in Lumina's Trash. You can restore them at any time."
         } else {
             crate::i18n::platform::MOVE_TO_TRASH_DESCRIPTION
         };
@@ -70,7 +83,7 @@ impl DeleteConfirmModal {
         let can_confirm = target != DeletionTarget::PermanentDisk || state.permanent_acknowledged;
         let confirm_label = match (target, state.intent) {
             (DeletionTarget::SystemTrash, DeleteIntent::EmptyTrash) => "Empty Trash",
-            (DeletionTarget::SystemTrash, _) => "Move to Trash",
+            (DeletionTarget::SystemTrash, intent) => system_trash_label(intent),
             (DeletionTarget::CatalogOnly, _) => "Remove from Library",
             (DeletionTarget::PermanentDisk, _) => "Delete Permanently",
         };
@@ -280,7 +293,7 @@ impl DeleteConfirmModal {
                             .gap_2()
                             .child(render_option_card(
                                 "opt-system-trash",
-                                "Move to Trash",
+                                system_trash_label(state.intent),
                                 trash_description,
                                 true,
                                 target == DeletionTarget::SystemTrash,
@@ -352,9 +365,7 @@ impl DeleteConfirmModal {
                     .debug_selector(|| "delete-hint".to_string())
                     .text_size(theme::TEXT_SMALL)
                     .text_color(theme::t2())
-                    .child(
-                        "Trashed items stay in Library › Recently Deleted. ↑↓ choose · ↵ confirm",
-                    )
+                    .child("Trashed items stay in Library › Trash. ↑↓ choose · ↵ confirm")
             }))
             .into_any_element()
     }
@@ -464,7 +475,25 @@ fn render_option_card(
 
 #[cfg(test)]
 mod tests {
-    use super::summary_line;
+    use super::{summary_line, system_trash_label};
+    use crate::app::types::DeleteIntent;
+
+    /// Regression: renaming "Recently Deleted" to "Trash" left the dialog
+    /// inside Trash offering "Move to Trash", which read as a no-op.
+    #[core::prelude::v1::test]
+    fn in_trash_the_option_names_the_system_trash() {
+        assert_eq!(
+            system_trash_label(DeleteIntent::LibrarySelection),
+            "Move to Trash"
+        );
+        assert_eq!(system_trash_label(DeleteIntent::Rejected), "Move to Trash");
+        let in_trash = system_trash_label(DeleteIntent::DeleteSelected);
+        assert_ne!(
+            in_trash, "Move to Trash",
+            "inside Trash it names the system trash"
+        );
+        assert!(in_trash.starts_with("Move Files to the"), "{in_trash}");
+    }
 
     #[core::prelude::v1::test]
     fn summary_counts_kinds_and_size() {

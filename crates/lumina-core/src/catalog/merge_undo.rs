@@ -15,7 +15,7 @@ use crate::MediaId;
 #[derive(Debug, Clone, PartialEq)]
 pub struct KeeperSnapshot {
     keep_id: MediaId,
-    /// The copies merged into the keeper and moved to Recently Deleted.
+    /// The copies merged into the keeper and moved to Trash.
     copies: Vec<MediaId>,
     is_favorite: i64,
     rating: i64,
@@ -42,7 +42,7 @@ pub struct DuplicateMerge {
 }
 
 impl DuplicateMerge {
-    /// Every copy the merge moved to Recently Deleted.
+    /// Every copy the merge moved to Trash.
     pub fn trashed(&self) -> Vec<MediaId> {
         self.keepers
             .iter()
@@ -219,7 +219,7 @@ impl KeeperSnapshot {
 impl Catalog {
     /// Undoes duplicate merges in one transaction: each keeper gets back
     /// what it had before ([`KeeperSnapshot`]) and its copies leave
-    /// Recently Deleted. A keeper with a copy permanently deleted since
+    /// Trash. A keeper with a copy permanently deleted since
     /// stays merged, copies and all: its merged-in metadata is the only
     /// place that copy's tags, albums and edits still live.
     pub fn undo_duplicate_merge(&self, merge: &DuplicateMerge) -> Result<MergeUndo> {
@@ -255,8 +255,8 @@ impl Catalog {
     }
 
     /// Redoes an undone merge in one transaction: each keeper takes its
-    /// copies' metadata again and they go back to Recently Deleted, so a
-    /// later Empty Recently Deleted cannot lose it. Returns the fresh
+    /// copies' metadata again and they go back to Trash, so a
+    /// later Empty Trash cannot lose it. Returns the fresh
     /// record for the next undo. A keeper deleted since is skipped, as are
     /// copies deleted since and copies no longer known to match the keeper:
     /// a change to either file on disk drops its content hash (the
@@ -385,7 +385,7 @@ mod tests {
         assert_eq!(undo.kept_merged, 0, "every copy is still there");
         assert!(
             !catalog.get_item_by_id(dup).unwrap().unwrap().is_trashed,
-            "the same undo takes the copy out of Recently Deleted"
+            "the same undo takes the copy out of Trash"
         );
 
         assert_eq!(
@@ -443,7 +443,7 @@ mod tests {
         );
     }
 
-    /// Regression: undo after Empty Recently Deleted stripped the purged
+    /// Regression: undo after Empty Trash stripped the purged
     /// copy's tag from the keeper and restored nothing, losing it for good.
     #[test]
     fn undo_leaves_a_keeper_merged_when_its_copy_was_purged() {
@@ -487,7 +487,7 @@ mod tests {
     }
 
     /// Regression: redo only trashed the copies again, so the keeper lacked
-    /// their metadata and a later Empty Recently Deleted lost it.
+    /// their metadata and a later Empty Trash lost it.
     #[test]
     fn redo_merges_the_copies_into_the_keeper_again() {
         let catalog = Catalog::open_in_memory().unwrap();
@@ -520,7 +520,7 @@ mod tests {
         assert_eq!(
             catalog.get_tags_for_item(keep).unwrap(),
             vec!["beach".to_string()],
-            "emptying Recently Deleted after a redo keeps the tag"
+            "emptying Trash after a redo keeps the tag"
         );
         assert_eq!(redone.trashed(), vec![dup]);
         let again = catalog.undo_duplicate_merge(&redone).unwrap();
@@ -564,7 +564,7 @@ mod tests {
         );
         assert!(
             !catalog.get_item_by_id(dup).unwrap().unwrap().is_trashed,
-            "a copy that changed on disk stays out of Recently Deleted"
+            "a copy that changed on disk stays out of Trash"
         );
     }
 
@@ -612,7 +612,7 @@ mod tests {
         assert_eq!(
             after_purge.len(),
             2,
-            "emptying Recently Deleted keeps merged bookmarks on the keeper"
+            "emptying Trash keeps merged bookmarks on the keeper"
         );
     }
 

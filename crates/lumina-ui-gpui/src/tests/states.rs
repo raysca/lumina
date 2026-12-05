@@ -792,7 +792,7 @@ fn long_toast_text_truncates_before_the_action() {
         .width;
 
     let long = "Moved 1,234 photos and videos from the Summer Holiday in the Mountains \
-                album to Recently Deleted, including every edited copy and sidecar";
+                album to Trash, including every edited copy and sidecar";
     view.update(vcx, |app, cx| {
         app.show_toast_kind(
             ToastKind::Positive,

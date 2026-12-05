@@ -36,7 +36,7 @@ fn tagged_library(prefix: &str) -> (super::helpers::TempLibrary, std::sync::Arc<
     (temp_dir, engine)
 }
 
-/// Regression: undo after Empty Recently Deleted stripped the purged
+/// Regression: undo after Empty Trash stripped the purged
 /// copy's tag from the keeper and put nothing back, losing it for good.
 #[core::prelude::v1::test]
 fn undo_after_the_copy_was_purged_leaves_the_keeper_merged() {
@@ -72,8 +72,8 @@ fn undo_after_the_copy_was_purged_leaves_the_keeper_merged() {
     drop(view);
 }
 
-/// Regression: redo only moved the copy back to Recently Deleted, so the
-/// keeper lacked its tag and a later Empty Recently Deleted lost it.
+/// Regression: redo only moved the copy back to Trash, so the
+/// keeper lacked its tag and a later Empty Trash lost it.
 #[core::prelude::v1::test]
 fn redo_merges_again_so_emptying_the_trash_keeps_the_tag() {
     let (_temp_dir, engine) = tagged_library("dup_redo_merge");
@@ -94,7 +94,7 @@ fn redo_merges_again_so_emptying_the_trash_keeps_the_tag() {
     assert_eq!(
         engine.get_item_slice(0..10).len(),
         1,
-        "redo moves the copy back to Recently Deleted"
+        "redo moves the copy back to Trash"
     );
     assert!(
         engine
@@ -107,7 +107,7 @@ fn redo_merges_again_so_emptying_the_trash_keeps_the_tag() {
         engine
             .get_tags_for_item(keep)
             .contains(&"beach".to_string()),
-        "emptying Recently Deleted after a redo keeps the tag"
+        "emptying Trash after a redo keeps the tag"
     );
     assert!(engine.get_item_by_id(copy).is_none(), "control: purged");
     view.update(vcx, |app, _| {
@@ -139,7 +139,7 @@ fn redo_leaves_a_copy_that_changed_on_disk() {
     render_ui(vcx);
     assert!(
         !engine.get_item_by_id(copy).unwrap().is_trashed,
-        "a copy that changed on disk stays out of Recently Deleted"
+        "a copy that changed on disk stays out of Trash"
     );
     assert!(
         engine.get_tags_for_item(keep).is_empty(),

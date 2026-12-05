@@ -50,7 +50,7 @@ impl SystemAlbum {
             SystemAlbum::LongExposures => "Long Exposures",
             SystemAlbum::Panoramas => "Panoramas",
             SystemAlbum::Bursts => "Bursts",
-            SystemAlbum::RecentlyDeleted => "Recently Deleted",
+            SystemAlbum::RecentlyDeleted => "Trash",
             SystemAlbum::Places => "Places",
             SystemAlbum::Missing => "Missing",
         }

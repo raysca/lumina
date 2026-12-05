@@ -80,7 +80,7 @@ pub enum UndoAction {
     Trashed { changes: Vec<(MediaId, bool, bool)> },
     /// A duplicate merge (one group, or Merge all): each keeper's metadata
     /// from before and the copies it took in. Undo puts the keepers back as
-    /// they were and takes their copies out of Recently Deleted, in one
+    /// they were and takes their copies out of Trash, in one
     /// transaction; a keeper whose copy was permanently deleted since stays
     /// merged. Redo merges the restored groups again. Each step replaces
     /// `merge` with what it did, for the next one.

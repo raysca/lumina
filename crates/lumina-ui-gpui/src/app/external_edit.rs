@@ -36,7 +36,7 @@ impl LuminaApp {
     /// the original (`name (edited).ext`, with the original's metadata and
     /// none of Lumina's edits). With no usable editor set, says so and opens
     /// Preferences on the editor row; no copy is made. Refused behind sheets,
-    /// in a text field and in Recently Deleted.
+    /// in a text field and in Trash.
     pub fn edit_item_externally(&mut self, item: MediaItem, copy: bool, cx: &mut Context<Self>) {
         // Edit mode needs no check here: it absorbs ⌘E, and the menu items
         // and the palette are disabled while a draft is open.

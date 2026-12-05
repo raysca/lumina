@@ -273,7 +273,7 @@ mod tests {
         );
         assert_eq!(copy.path, dir.join("photo (edited) (2).jpg"));
         let row = engine.get_item_by_id(copy.id).unwrap();
-        assert!(!row.is_trashed, "the copy is not in Recently Deleted");
+        assert!(!row.is_trashed, "the copy is not in Trash");
         assert!(
             engine.get_tags_for_item(copy.id).is_empty(),
             "only the original's metadata: no old tags"
