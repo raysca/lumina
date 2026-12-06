@@ -311,3 +311,24 @@ fn unreadable_folders_are_reported_not_shown_as_empty() {
         "an unreadable library does not just look empty: {root_errors:?}"
     );
 }
+
+#[test]
+fn saw_xmp_tracks_sidecars_found_during_walk() {
+    let dir = TempDir::new("saw_xmp");
+    write_jpeg(&dir.0.join("photo.jpg"), None);
+
+    let (tx, _rx) = crossbeam_channel::unbounded();
+    let scanner = Scanner::new(dir.0.clone(), tx.clone());
+    scanner.scan_files().expect("scan without sidecar");
+    assert!(
+        !scanner.saw_xmp(),
+        "a folder without .xmp files must report saw_xmp = false"
+    );
+
+    std::fs::write(dir.0.join("photo.jpg.xmp"), b"<x:xmpmeta/>").expect("write sidecar");
+    scanner.scan_files().expect("scan with sidecar");
+    assert!(
+        scanner.saw_xmp(),
+        "a folder with a .xmp sidecar must report saw_xmp = true"
+    );
+}

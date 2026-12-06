@@ -35,7 +35,11 @@ impl LuminaEngine {
         if cancel.load(Ordering::Relaxed) {
             return Ok(0);
         }
-        let report = self.import_sidecars(&ids)?;
+        let _pass = self.sidecar_writes.lock();
+        if self.catalog.get_config(SIDECAR_RECOVERY_KEY)?.as_deref() != Some("1") {
+            return Ok(0);
+        }
+        let report = self.import_sidecars_locked(&ids)?;
         if let Some((path, err)) = report.failed.first() {
             log::warn!(
                 "could not read {} sidecar(s) back, first {path:?}: {err}",
@@ -45,7 +49,7 @@ impl LuminaEngine {
         self.catalog.set_config(SIDECAR_RECOVERY_KEY, "0")?;
         // Edits made while the key was set skipped these sidecars; write
         // them now with the recovered fields and those edits together.
-        let written = self.write_metadata_sidecars(&ids)?;
+        let written = self.write_metadata_sidecars_locked(&ids)?;
         if let Some((path, err)) = written.failed.first() {
             log::warn!("could not rewrite recovered sidecar {path:?}: {err}");
         }
@@ -58,6 +62,10 @@ impl LuminaEngine {
     /// listed in `skipped_foreign` and logged once per pass.
     pub fn write_metadata_sidecars(&self, ids: &[MediaId]) -> Result<SidecarWriteReport> {
         let _pass = self.sidecar_writes.lock();
+        self.write_metadata_sidecars_locked(ids)
+    }
+
+    fn write_metadata_sidecars_locked(&self, ids: &[MediaId]) -> Result<SidecarWriteReport> {
         let captions = self
             .catalog
             .get_captions_map()
@@ -123,6 +131,11 @@ impl LuminaEngine {
     /// field, the date and the GPS position when set, tags merged),
     /// so importing never clears metadata that the sidecar does not mention.
     pub fn import_sidecars(&self, ids: &[MediaId]) -> Result<ImportReport> {
+        let _pass = self.sidecar_writes.lock();
+        self.import_sidecars_locked(ids)
+    }
+
+    fn import_sidecars_locked(&self, ids: &[MediaId]) -> Result<ImportReport> {
         let before = self.edits_snapshot(ids)?;
         self.import_sidecars_since(ids, &before)
     }

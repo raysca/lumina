@@ -146,6 +146,7 @@ impl LuminaEngine {
         });
 
         let scan_res = scanner.scan_files();
+        let saw_xmp = scanner.saw_xmp();
         let _ = ingest_handle.join();
 
         if let Ok(total_items) = scan_res {
@@ -154,6 +155,29 @@ impl LuminaEngine {
                 // unchanged on disk, so the incremental scan skips them.
                 if let Err(e) = self.catalog.fill_video_sizes(extract_video_size) {
                     log::warn!("video size backfill failed: {e:#}");
+                }
+                // If an uninterrupted full walk found no `.xmp` files, there
+                // are no sidecars from a lost catalog to recover; clear the
+                // marker before ScanComplete so post-scan edits/imports never
+                // race with a stale recovery pass.
+                if !saw_xmp {
+                    match self
+                        .catalog
+                        .get_config(super::sidecars::SIDECAR_RECOVERY_KEY)
+                    {
+                        Ok(Some(value)) if value == "1" => {
+                            if let Err(e) = self
+                                .catalog
+                                .set_config(super::sidecars::SIDECAR_RECOVERY_KEY, "0")
+                            {
+                                log::warn!("clearing empty sidecar recovery marker failed: {e:#}");
+                            }
+                        }
+                        Ok(_) => {}
+                        Err(e) => {
+                            log::warn!("reading empty sidecar recovery marker failed: {e:#}")
+                        }
+                    }
                 }
             }
             // Automatically recompute timeline buckets upon scan completion
@@ -170,7 +194,7 @@ impl LuminaEngine {
                 let _ = self
                     .event_tx
                     .send(EngineEvent::ScanComplete { total_items });
-                self.run_backfills(&cancel_flag, measure_photo);
+                self.run_backfills(&cancel_flag, expected_gen, measure_photo);
             }
         }
     }
@@ -181,12 +205,13 @@ impl LuminaEngine {
     /// before the scanner applied EXIF orientation (re-reading every photo
     /// once, slow on a large RAW or external-disk library). When rows
     /// changed, a second ScanComplete refreshes counts and the timeline, as a
-    /// rescan does. A cancelled scan (rescan, or the library closing) sends
-    /// nothing: the next scan runs the backfills again, and the UI drops a
-    /// closed library's events by generation.
+    /// rescan does. A cancelled or superseded scan sends nothing: the next
+    /// scan runs the backfills again, and the UI drops a closed library's
+    /// events by generation.
     fn run_backfills(
         &self,
         cancel_flag: &AtomicBool,
+        expected_gen: u64,
         measure_photo: impl Fn(&Path) -> Option<(u32, u32)>,
     ) {
         if cancel_flag.load(Ordering::Relaxed) {
@@ -241,7 +266,8 @@ impl LuminaEngine {
             });
         match redated + resized + recovered {
             0 => {}
-            _ if cancel_flag.load(Ordering::Relaxed) => {}
+            _ if cancel_flag.load(Ordering::Relaxed)
+                || self.scan_generation.load(Ordering::SeqCst) != expected_gen => {}
             _ => {
                 let total_items = match self.catalog.total_count() {
                     Ok(total) => total,
@@ -408,6 +434,108 @@ mod tests {
                 Err(err) => panic!("expected ScanComplete after cancelled scan: {err}"),
             }
         }
+        drop(engine);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn scan_without_xmp_clears_sidecar_recovery_before_scan_complete() {
+        let dir = temp_library("no_xmp_recovery");
+        fs::write(dir.join("a.jpg"), b"test-jpeg-content").expect("fixture writes");
+        let (engine, rx) = LuminaEngine::open_with_paths(dir.clone(), dir.join("catalog.db"), None)
+            .expect("engine opens");
+        next_scan_complete(&rx);
+        engine.cancel_scan();
+
+        // Re-arm recovery and hold `sidecar_writes` across the scan so
+        // `recover_library_sidecars` would block if it still needed to run
+        // after ScanComplete (fails without the `!saw_xmp` pre-clear).
+        engine
+            .catalog
+            .set_config(super::super::sidecars::SIDECAR_RECOVERY_KEY, "1")
+            .expect("re-arm sidecar recovery");
+
+        let hold = engine.sidecar_writes.lock();
+        let scan = {
+            let engine = engine.clone();
+            std::thread::spawn(move || {
+                engine.run_scan(Arc::new(AtomicBool::new(false)));
+            })
+        };
+        next_scan_complete(&rx);
+        assert_eq!(
+            engine
+                .catalog
+                .get_config(super::super::sidecars::SIDECAR_RECOVERY_KEY)
+                .expect("read marker")
+                .as_deref(),
+            Some("0"),
+            "a library without .xmp files clears sidecar_recovery before ScanComplete"
+        );
+        // Writing a Lumina-owned sidecar now must not trigger background recovery.
+        let item = engine.get_item_slice(0..1).remove(0);
+        write_sidecar(
+            &item.path,
+            &SidecarMetadata {
+                rating: Some(5),
+                ..Default::default()
+            },
+        )
+        .expect("sidecar writes");
+        drop(hold);
+        scan.join().expect("scan thread");
+        assert!(
+            matches!(rx.try_recv(), Err(crossbeam_channel::TryRecvError::Empty)),
+            "a sidecar written after ScanComplete must not trigger a backfill ScanComplete"
+        );
+        drop(engine);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn superseded_scan_backfill_does_not_emit_scan_complete() {
+        let dir = temp_library("superseded_backfill");
+        let media = dir.join("media");
+        fs::create_dir_all(&media).expect("media dir");
+        crate::decoder::tests::orientation_six_jpeg(&media.join("p.jpg"), 16, 8);
+        let db = dir.join("catalog.db");
+        let (engine, rx) =
+            LuminaEngine::open_with_paths(media, db.clone(), Some(dir.join("cache")))
+                .expect("engine opens");
+        next_scan_complete(&rx);
+        engine.cancel_scan();
+
+        rusqlite::Connection::open(&db)
+            .and_then(|conn| {
+                conn.busy_timeout(Duration::from_secs(5))?;
+                conn.execute_batch(
+                    "UPDATE media_items SET width = 16, height = 8;
+                     DELETE FROM app_config WHERE key = 'dims_oriented_v1';",
+                )
+            })
+            .expect("seed unoriented dims");
+
+        let (release, held) = mpsc::channel::<()>();
+        let scan = {
+            let engine = engine.clone();
+            std::thread::spawn(move || {
+                let generation = engine.scan_generation.load(Ordering::SeqCst);
+                engine.run_scan_with(Arc::new(AtomicBool::new(false)), generation, move |path| {
+                    held.recv_timeout(TEST_WAIT)
+                        .expect("test releases the backfill");
+                    dims::read_displayed_size(path)
+                });
+            })
+        };
+        next_scan_complete(&rx);
+        // Simulate a newer rescan generation without tripping this scan's own flag.
+        engine.scan_generation.fetch_add(1, Ordering::SeqCst);
+        release.send(()).expect("release backfill");
+        scan.join().expect("scan thread");
+        assert!(
+            matches!(rx.try_recv(), Err(crossbeam_channel::TryRecvError::Empty)),
+            "a superseded scan's backfill must not emit ScanComplete"
+        );
         drop(engine);
         let _ = fs::remove_dir_all(&dir);
     }

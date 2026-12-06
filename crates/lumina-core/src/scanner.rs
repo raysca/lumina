@@ -152,6 +152,7 @@ pub struct Scanner {
     cancel_flag: Arc<AtomicBool>,
     geocoder: OfflineGeocoder,
     known_signatures: HashMap<PathBuf, (u64, i64)>,
+    saw_xmp: AtomicBool,
 }
 
 impl Scanner {
@@ -170,12 +171,18 @@ impl Scanner {
             cancel_flag,
             geocoder: OfflineGeocoder::shared(),
             known_signatures: HashMap::new(),
+            saw_xmp: AtomicBool::new(false),
         }
     }
 
     pub fn with_known_signatures(mut self, known_signatures: HashMap<PathBuf, (u64, i64)>) -> Self {
         self.known_signatures = known_signatures;
         self
+    }
+
+    /// True if the last [`Self::scan_files`] walk visited any `.xmp` file.
+    pub(crate) fn saw_xmp(&self) -> bool {
+        self.saw_xmp.load(Ordering::Relaxed)
     }
 
     pub fn scan(&self) -> Result<usize> {
@@ -226,6 +233,7 @@ impl Scanner {
     }
 
     pub fn scan_files(&self) -> Result<usize> {
+        self.saw_xmp.store(false, Ordering::Relaxed);
         let mut total_found: usize = 0;
         let mut skipped: usize = 0;
         let mut batch: Vec<MediaItem> = Vec::with_capacity(BATCH_SIZE);
@@ -269,6 +277,13 @@ impl Scanner {
 
             let path = entry.path();
             if Self::classify_media_extension(path).is_none() {
+                if path
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .is_some_and(|e| e.eq_ignore_ascii_case("xmp"))
+                {
+                    self.saw_xmp.store(true, Ordering::Relaxed);
+                }
                 if last_fast_progress.elapsed() >= WALK_PROGRESS_INTERVAL {
                     progress(total_found, skipped, false, None);
                     last_fast_progress = std::time::Instant::now();
