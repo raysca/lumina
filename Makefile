@@ -1,7 +1,7 @@
 .PHONY: all help dev run run-release build build-release test test-verbose bench check lint fmt fmt-fix clean install icon bundle bundle-linux dmg release release-linux notarize ui-smoke ui-e2e release-prep release-tag release-dry-run
 
 # Keep in sync with crates/*/Cargo.toml and resources/Info.plist
-VERSION := 0.2.0
+VERSION := 0.2.1
 
 # Terminal colors
 CYAN    := \033[36m
