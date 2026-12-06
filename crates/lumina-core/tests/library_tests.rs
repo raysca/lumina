@@ -1536,11 +1536,9 @@ fn a_new_catalog_reads_back_luminas_own_sidecars() {
             .id
     };
     let (ours, theirs) = (find("ours.jpg"), find("theirs.jpg"));
-    // The read-back runs after the scan; wait for its refresh.
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while engine.catalog().get_rating(ours).unwrap() != 5 && std::time::Instant::now() < deadline {
-        let _ = rx.recv_timeout(std::time::Duration::from_millis(100));
-    }
+    // The read-back runs after the scan; wait for its refresh ScanComplete so
+    // rating, caption and keywords have all committed before asserting.
+    wait_for_scan(&rx);
 
     assert_eq!(
         engine.catalog().get_rating(ours).unwrap(),
