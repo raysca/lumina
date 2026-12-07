@@ -94,7 +94,12 @@ EOF
     fi
     hcloud server create --name "$NAME" --type "$TYPE" --image ubuntu-24.04 \
         --location "$LOCATION" --ssh-key "$HCLOUD_SSH_KEY" \
-        --user-data-from-file "$STATE_DIR/cloud-init.yml" >/dev/null
+        --user-data-from-file "$STATE_DIR/cloud-init.yml" >/dev/null || {
+        # It can fail after the server exists. No timer here: the name may
+        # belong to a server that was already there.
+        echo "Could not create $NAME. Check 'hcloud server list': if it is there, it bills until '$0 down'" >&2
+        exit 1
+    }
     # Before anything else can fail, so a broken setup is deleted too.
     local id
     id="$(hcloud server describe "$NAME" -o format='{{.ID}}')" || {

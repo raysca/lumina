@@ -36,9 +36,9 @@ Local-first is a product constraint, not a temporary state:
 - Local or remote data is never auto-deleted. Restores and deletions require
   explicit confirmation.
 
-## Current baseline (v0.2.0, macOS; not yet released)
+## Current baseline (v0.2.1, macOS and Linux)
 
-**Shipped:** macOS app; SQLite catalog with FTS5; EXIF/GPS extraction with
+**Shipped:** macOS and Linux apps; SQLite catalog with FTS5; EXIF/GPS extraction with
 offline geocoding; structured search; system and user smart albums; virtualized
 grid; zoom/pan viewer; AVFoundation video playback; ratings, colors, tags,
 captions, favorites; title/date/location editing; undo/redo; XMP sidecars with

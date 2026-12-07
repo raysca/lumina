@@ -14,6 +14,7 @@ cat >"$WORK/bin/hcloud" <<'EOF'
 #!/usr/bin/env bash
 case "$1 $2" in
     "context active") echo test ;;
+    "server create") exit "${CREATE_EXIT:-0}" ;;
     "server describe") echo 4242 ;;
     "server ip") echo 192.0.2.1 ;;
     "server delete")
@@ -50,6 +51,9 @@ expect_deleted "after a good setup"
 
 if SCP_EXIT=1 run_up 0 >/dev/null; then echo "FAIL a failed copy must fail up" >&2; exit 1; fi
 expect_deleted "after a failed setup"
+
+if out="$(CREATE_EXIT=1 run_up 0)"; then echo "FAIL a failed create must fail up" >&2; exit 1; fi
+grep -q 'hcloud server list' <<<"$out" || { echo "FAIL no billing warning: $out" >&2; exit 1; }
 
 if run_up 1.5 >/dev/null; then echo "FAIL 1.5 hours must be refused" >&2; exit 1; fi
 echo "ok   cloud QA script"
