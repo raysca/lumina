@@ -1,6 +1,6 @@
 .PHONY: all help dev run run-release build build-release test test-verbose bench check lint fmt fmt-fix clean install icon bundle bundle-linux dmg release release-linux notarize ui-smoke ui-e2e release-prep release-tag release-dry-run
 
-# Keep in sync with crates/*/Cargo.toml and resources/Info.plist
+# Keep in sync with crates/*/Cargo.toml, resources/Info.plist and packaging/arch/PKGBUILD
 VERSION := 0.2.1
 
 # Terminal colors
@@ -185,4 +185,4 @@ release-dry-run:
 	echo ""; \
 	echo "a bump would modify:"; \
 	echo "  crates/lumina-core/Cargo.toml  crates/lumina-ui-gpui/Cargo.toml"; \
-	echo "  resources/Info.plist (CFBundleShortVersionString, CFBundleVersion)  Makefile  Cargo.lock"
+	echo "  resources/Info.plist (CFBundleShortVersionString, CFBundleVersion)  Makefile  packaging/arch/PKGBUILD  Cargo.lock"

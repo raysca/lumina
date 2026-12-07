@@ -32,10 +32,9 @@ platform.
 - **While the update downloads**, About shows how far it has got (the
   percentage and the sizes) with a bar, and a **Cancel** button stops it.
   Cancelling installs nothing; the next check starts from scratch.
-- **No release to update to yet** is not an error. Until the first tagged
-  release publishes (v0.2.0 is a pre-release, which the stable channel
-  skips), the stable channel has nothing to return; About says so and offers
-  **Release Page** for a manual download. A failed check
+- **No release to update to yet** is not an error. If there is no
+  normal release to find (the stable channel skips pre-releases), About says
+  so and offers **Release Page** for a manual download. A failed check
   offers **Release Page** beside **Check for Updates**, so a retry and the
   manual way out are both one click away.
 

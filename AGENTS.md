@@ -19,7 +19,7 @@ Lumina is a local-first macOS and Linux photo and video manager:
   `.deb`). Windows is a planned release target. See `RELEASING.md` and
   `docs/linux.md`.
 - Version is synchronized across `crates/*/Cargo.toml`, `resources/Info.plist`,
-  and the `Makefile`; release builds fail on mismatch.
+  the `Makefile` and `packaging/arch/PKGBUILD`; release builds fail on mismatch.
 
 Core promises: local-first with no background network or telemetry (the
 network is used only for a URL the user asks to import, see §5.4); user data
@@ -403,7 +403,7 @@ data safety, or required documentation. Those are part of the feature.
 - Do not commit generated files, screenshots, build artifacts, or secrets.
 - Before committing: `cargo fmt --all -- --check`, clippy, tests, and the relevant
   smoke/bench checks. Report anything skipped.
-- Keep versions in sync across Cargo, Info.plist, and the Makefile. Change them
+- Keep versions in sync across Cargo, Info.plist, the Makefile and the PKGBUILD. Change them
   only with `make release-prep BUMP=<part>` (or `scripts/version.sh bump`); it
   rewrites every source and `Cargo.lock`. `scripts/version.sh check` verifies
   them.
@@ -440,10 +440,9 @@ A change is done only when all applicable items are true:
 
 - Semantic/AI search is not implemented in this tree; do not describe it as
   complete.
-- The updater has nothing to offer until the next tag publishes: the only
-  published release (v0.2.0) is a pre-release, which the stable channel (and
-  Linux) skips. Tagged releases now publish as normal releases, so every
-  channel finds the next one. The stable channel's notarization half is still
+- v0.2.1 is the first normal release, so every update channel can find it.
+  Updating an installed copy to a published release has not been checked end
+  to end. The stable channel's notarization half is still
   unexercised: it needs Developer ID signing, which the project does not have.
 - OS-level UI interaction tests require Accessibility permission; skip explicitly.
 - AccessKit roles cover the text fields and many controls but not all, and

@@ -15,13 +15,13 @@ FAILS=0
 pass() { printf 'ok   %s\n' "$1"; }
 fail() { printf 'FAIL %s\n     %s\n' "$1" "${2:-}" >&2; FAILS=$((FAILS + 1)); }
 
-# A fixture: the five version files, the shared helpers, version.sh, and a
+# A fixture: the six version files, the shared helpers, version.sh, and a
 # stub cargo (the fixture is not a workspace). Initialises a git repo so the
 # dirty-tree and tag cases behave as in the real repository.
 new_fixture() {
     local dir="$WORK/$1"
     mkdir -p "$dir/crates/lumina-core" "$dir/crates/lumina-ui-gpui" \
-        "$dir/resources" "$dir/scripts/lib" "$dir/bin"
+        "$dir/resources" "$dir/scripts/lib" "$dir/bin" "$dir/packaging/arch"
     cp "$ROOT_DIR/scripts/lib/common.sh" "$dir/scripts/lib/"
     cp "$ROOT_DIR/scripts/version.sh" "$dir/scripts/"
     cat > "$dir/crates/lumina-core/Cargo.toml" <<'EOF'
@@ -49,6 +49,7 @@ EOF
 .PHONY: all
 VERSION := 0.2.0
 EOF
+    printf 'pkgname=lumina\npkgver=0.2.0\npkgrel=2\n' > "$dir/packaging/arch/PKGBUILD"
     printf '#!/bin/sh\nexit 0\n' > "$dir/bin/cargo"
     chmod +x "$dir/bin/cargo"
     # A repo-local identity: `version.sh tag` makes an annotated tag, which
@@ -115,6 +116,11 @@ else
     fail "bump updated both plist keys"
 fi
 if grep -q '^VERSION := 0.2.1' "$d/Makefile"; then pass "bump updated Makefile"; else fail "bump updated Makefile"; fi
+if [[ "$(cat "$d/packaging/arch/PKGBUILD")" == $'pkgname=lumina\npkgver=0.2.1\npkgrel=1' ]]; then
+    pass "bump updated PKGBUILD"
+else
+    fail "bump updated PKGBUILD"
+fi
 # The result must pass the gate it feeds.
 if v "$d" check >/dev/null 2>&1; then pass "bumped tree passes check"; else fail "bumped tree passes check"; fi
 # No stray backup files left behind.

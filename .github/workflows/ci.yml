@@ -243,7 +243,8 @@ jobs:
             scripts/tests/release_gates_test.sh \
             scripts/tests/signing_test.sh \
             scripts/tests/merge_gates_test.sh \
-            scripts/tests/release_notes_test.sh
+            scripts/tests/release_notes_test.sh \
+            scripts/tests/cloud_qa_test.sh
 
       - name: version script tests
         run: ./scripts/tests/version_test.sh
@@ -259,3 +260,6 @@ jobs:
 
       - name: release notes tests
         run: ./scripts/tests/release_notes_test.sh
+
+      - name: cloud QA script test
+        run: ./scripts/tests/cloud_qa_test.sh

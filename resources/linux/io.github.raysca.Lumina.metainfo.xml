@@ -63,6 +63,11 @@
   <url type="vcs-browser">https://github.com/raysca/lumina</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.2.1" date="2026-12-06">
+      <description>
+        <p>First full release for Linux and macOS.</p>
+      </description>
+    </release>
     <release version="0.2.0" date="2026-11-20">
       <description>
         <p>First Linux development package.</p>

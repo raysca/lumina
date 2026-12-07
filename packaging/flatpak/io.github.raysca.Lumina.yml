@@ -6,7 +6,7 @@
 #   flatpak-builder --user --install --force-clean build-dir \
 #       packaging/flatpak/io.github.raysca.Lumina.yml
 #
-# Before a release, bump `commit` to the tagged release, regenerate
+# After a release, set `tag` and `commit` to it, regenerate
 # cargo-sources.json with flatpak-cargo-generator.py, and rebuild.
 app-id: io.github.raysca.Lumina
 runtime: org.gnome.Platform
@@ -160,9 +160,9 @@ modules:
       - install -Dm644 resources/fonts/JetBrainsMono-OFL.txt /app/share/licenses/io.github.raysca.Lumina/JetBrainsMono-OFL.txt
       - install -Dm644 resources/icons/LICENSE /app/share/licenses/io.github.raysca.Lumina/icons-LICENSE.txt
     sources:
-      # Flathub wants a tagged release; until the first Linux release tag
-      # exists this pins the last commit that has the whole app tree.
+      # `commit` is the commit `tag` points at; flatpak-builder checks both.
       - type: git
         url: https://github.com/raysca/lumina.git
-        commit: 82dac8162362fa4e6f34ba03f2b3f45dd85e54da
+        tag: v0.2.1
+        commit: 44851546d9950fbb36750c4211b2d36b4cae63cb
       - cargo-sources.json

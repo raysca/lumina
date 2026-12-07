@@ -2106,6 +2106,73 @@ fn is_4k_matches_long_edge_3840() {
     }
 }
 
+/// The plain video search (and its 4K chip) by date walks
+/// idx_media_video_date with no sort; every other query must not use it.
+#[test]
+fn only_plain_video_searches_by_date_use_the_video_index() {
+    let catalog = Catalog::open_in_memory().expect("open catalog");
+    let plan = |(sql, params): (String, Vec<rusqlite::types::Value>)| {
+        catalog
+            .explain_query_plan(&inline_sql_params(&sql, &params))
+            .expect("explain")
+            .join(" | ")
+    };
+    let search =
+        |text: &str, sort| plan(StructuredQuery::parse(text).synthesize_query_sorted(50, 0, sort));
+    for text in ["is:video", "is:video is:4k", "is:video -is:4k"] {
+        for direction in [SortDirection::Descending, SortDirection::Ascending] {
+            let field = SortField::DateTaken;
+            let plan = search(text, SortSpec { field, direction });
+            assert!(
+                plan.contains("idx_media_video_date") && !plan.contains("TEMP B-TREE"),
+                "`{text}` {direction:?} must walk the videos in date order, got: {plan}"
+            );
+        }
+    }
+    let by_name = SortSpec {
+        field: SortField::FileName,
+        ..SortSpec::default()
+    };
+    let others = [
+        search("is:video", by_name),
+        search("is:video year:2012 month:3", SortSpec::default()),
+        search("is:video color:red", SortSpec::default()),
+        search("is:video is:edited", SortSpec::default()),
+        plan(StructuredQuery::parse("is:video is:4k").synthesize_count_query()),
+        plan(lumina_core::SystemAlbum::Videos.synthesize_query_sorted(50, 0, SortSpec::default())),
+    ];
+    for plan in others {
+        assert!(
+            !plan.contains("idx_media_video_date"),
+            "only plain video searches by date may use the video index, got: {plan}"
+        );
+    }
+}
+
+#[test]
+fn migration_adds_the_video_index_idempotently() {
+    let tmp_dir = unique_temp_dir("video_index_migration");
+    let db_path = tmp_dir.join("catalog.db");
+    drop(Catalog::open(&db_path).expect("open fresh catalog"));
+    raw_catalog(&db_path)
+        .execute_batch("DROP INDEX idx_media_video_date; PRAGMA user_version = 29;")
+        .expect("downgrade to v29");
+    for pass in 0..2 {
+        let catalog = Catalog::open(&db_path).expect("a v29 catalog must open and migrate");
+        assert_eq!(catalog.schema_version().unwrap(), SCHEMA_VERSION);
+        drop(catalog);
+        let count: i64 = raw_catalog(&db_path)
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE name = 'idx_media_video_date'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("look up the video index");
+        assert_eq!(count, 1, "pass {pass}: the upgrade creates the video index");
+    }
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+}
+
 #[test]
 fn migration_adds_rotation_index_idempotently() {
     let tmp_dir = unique_temp_dir("rotation_index_migration");
@@ -2431,7 +2498,8 @@ fn city_filter_keeps_the_plan_without_it() {
     // `city:sao` alone walks idx_media_timestamp in sort order.
     for (with, without) in [
         ("city:sao", ""),
-        ("is:video city:sao", "is:video"),
+        // Not `is:video`: alone, it opts in to its own index.
+        ("is:image city:sao", "is:image"),
         ("year:2020 city:sao", "year:2020"),
     ] {
         let (with_plan, without_plan) = (plan(with), plan(without));

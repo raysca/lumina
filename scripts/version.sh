@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # The one place that reads and writes Lumina's version.
 #
-# The version lives in five files that must agree (RELEASING.md):
+# The version lives in six files that must agree (RELEASING.md):
 #   crates/lumina-core/Cargo.toml, crates/lumina-ui-gpui/Cargo.toml,
 #   resources/Info.plist (CFBundleShortVersionString and CFBundleVersion),
-#   Makefile VERSION, and the derived Cargo.lock.
+#   Makefile VERSION, packaging/arch/PKGBUILD pkgver, and the derived Cargo.lock.
 #
 # Usage:
 #   version.sh current                  print the version
@@ -26,6 +26,7 @@ PRIMARY="crates/lumina-ui-gpui/Cargo.toml"
 CORE="crates/lumina-core/Cargo.toml"
 PLIST="resources/Info.plist"
 MAKEFILE="Makefile"
+PKGBUILD="packaging/arch/PKGBUILD"
 
 die() {
     echo "version: $*" >&2
@@ -40,6 +41,7 @@ read_versions() {
     echo "resources/Info.plist CFBundleShortVersionString=$(plist_version "$PLIST")"
     echo "resources/Info.plist CFBundleVersion=$(plist_cfbundle_version "$PLIST")"
     echo "Makefile VERSION=$(sed -n 's/^VERSION := //p' "$MAKEFILE" | head -1)"
+    echo "packaging/arch/PKGBUILD pkgver=$(sed -n 's/^pkgver=//p' "$PKGBUILD")"
 }
 
 # CFBundleVersion is the second plist key; plist_version in common.sh only
@@ -143,6 +145,9 @@ bump() {
     set_plist_version CFBundleVersion "$new"
     sed -i.bak -E "s/^VERSION := .*/VERSION := $new/" "$MAKEFILE"
     rm -f "$MAKEFILE.bak"
+    # A new version starts again at package release 1.
+    sed -i.bak -E -e "s/^pkgver=.*/pkgver=$new/" -e "s/^pkgrel=.*/pkgrel=1/" "$PKGBUILD"
+    rm -f "$PKGBUILD.bak"
     # The workspace crates are path dependencies, so Cargo only re-records
     # their version here; `cargo check -q --workspace` needs no build.
     if ! cargo check -q --workspace 2>/dev/null; then

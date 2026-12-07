@@ -404,7 +404,17 @@ impl StructuredQuery {
         sort: crate::SortSpec,
         geo: GeoIndex,
     ) -> SqlParts {
-        let (where_clause, mut params) = self.where_clause(FtsMatch::Joined, geo);
+        let (mut where_clause, mut params) = self.where_clause(FtsMatch::Joined, geo);
+        // `is:video`, with or without the 4K chip and nothing else, by date:
+        // opt in to idx_media_video_date (see its comment in schema.rs).
+        let plain_video = StructuredQuery {
+            media_type: Some("video".into()),
+            is_4k: self.is_4k,
+            ..Default::default()
+        };
+        if sort.field == crate::SortField::DateTaken && *self == plain_video {
+            where_clause.push_str(" AND m.media_type IS 'video'");
+        }
         let fts_query = build_fts5_expression(&self.fts_terms);
 
         let sql = if !fts_query.is_empty() {
