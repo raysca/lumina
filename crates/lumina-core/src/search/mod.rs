@@ -177,7 +177,14 @@ impl StructuredQuery {
         }
 
         if let Some(ref m_type) = self.media_type {
-            clauses.push("m.media_type = ?".to_string());
+            // With `is:edited` the few edited ids must drive; the unary `+`
+            // keeps SQLite off idx_media_type_date, which would walk the type.
+            let plus = if self.is_edited == Some(true) {
+                "+"
+            } else {
+                ""
+            };
+            clauses.push(format!("{plus}m.media_type = ?"));
             params.push(m_type.clone().into());
         }
 

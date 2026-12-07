@@ -2106,6 +2106,71 @@ fn is_4k_matches_long_edge_3840() {
     }
 }
 
+/// A type filter under the date sort walks idx_media_type_date in order (no
+/// sort), and never displaces a more selective index.
+#[test]
+fn type_filter_walks_the_timeline_without_a_sort() {
+    let catalog = Catalog::open_in_memory().expect("open catalog");
+    let plan = |text: &str| {
+        let (sql, params) =
+            StructuredQuery::parse(text).synthesize_query_sorted(50, 0, SortSpec::default());
+        catalog
+            .explain_query_plan(&inline_sql_params(&sql, &params))
+            .expect("explain")
+            .join(" | ")
+    };
+    for text in ["is:video", "is:image", "is:video is:4k"] {
+        let plan = plan(text);
+        assert!(
+            plan.contains("idx_media_type_date") && !plan.contains("TEMP B-TREE"),
+            "`{text}` must walk the type index in date order, got: {plan}"
+        );
+    }
+    for (text, index) in [
+        ("is:image color:red", "idx_media_color"),
+        ("is:image is:reject", "idx_media_flag"),
+        ("is:image is:favorite", "idx_media_favorite"),
+        ("is:image is:edited", "SEARCH m USING INTEGER PRIMARY KEY"),
+    ] {
+        let plan = plan(text);
+        assert!(
+            plan.contains(index),
+            "`{text}` must be driven by {index}, not by the type, got: {plan}"
+        );
+    }
+}
+
+#[test]
+fn migration_replaces_the_type_index_idempotently() {
+    let tmp_dir = unique_temp_dir("type_index_migration");
+    let db_path = tmp_dir.join("catalog.db");
+    drop(Catalog::open(&db_path).expect("open fresh catalog"));
+    raw_catalog(&db_path)
+        .execute_batch(
+            "DROP INDEX idx_media_type_date; \
+             CREATE INDEX idx_media_type ON media_items(media_type); \
+             PRAGMA user_version = 29;",
+        )
+        .expect("downgrade to v29");
+    for pass in 0..2 {
+        let catalog = Catalog::open(&db_path).expect("a v29 catalog must open and migrate");
+        assert_eq!(catalog.schema_version().unwrap(), SCHEMA_VERSION);
+        drop(catalog);
+        let names: String = raw_catalog(&db_path)
+            .query_row(
+                "SELECT group_concat(name) FROM sqlite_master WHERE name LIKE 'idx_media_type%'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("list type indexes");
+        assert_eq!(
+            names, "idx_media_type_date",
+            "pass {pass}: the upgrade swaps the old type index for the dated one"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+}
+
 #[test]
 fn migration_adds_rotation_index_idempotently() {
     let tmp_dir = unique_temp_dir("rotation_index_migration");

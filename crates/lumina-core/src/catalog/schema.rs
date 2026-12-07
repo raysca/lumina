@@ -206,7 +206,6 @@ impl Catalog {
             CREATE INDEX IF NOT EXISTS idx_media_year_month ON media_items(year DESC, month DESC);
             CREATE INDEX IF NOT EXISTS idx_media_location ON media_items(country_code, admin1_region, city);
             CREATE INDEX IF NOT EXISTS idx_media_camera ON media_items(make, model);
-            CREATE INDEX IF NOT EXISTS idx_media_type ON media_items(media_type);
             CREATE INDEX IF NOT EXISTS idx_media_trashed ON media_items(is_trashed, timestamp_epoch_ms DESC, id DESC) WHERE is_trashed = 1;
             CREATE INDEX IF NOT EXISTS idx_media_favorite ON media_items(is_favorite, timestamp_epoch_ms DESC, id DESC) WHERE is_trashed = 0 AND is_hidden = 0;
             CREATE INDEX IF NOT EXISTS idx_media_rating ON media_items(rating DESC, id DESC) WHERE is_trashed = 0 AND is_hidden = 0;
@@ -717,6 +716,17 @@ impl Catalog {
             [],
         )
         .context("creating the rotation index")?;
+
+        // v30: `is:video` (and the 4K chip) seeks the type and walks it in
+        // timeline order instead of sorting every match on each page. Replaces
+        // idx_media_type. Not partial like the colour and flag indexes: it also
+        // serves queries over trashed rows, and SQLite then prefers those more
+        // selective indexes when a search combines them with a type.
+        conn.execute_batch(
+            "CREATE INDEX IF NOT EXISTS idx_media_type_date ON media_items(media_type, timestamp_epoch_ms DESC, id DESC);
+             DROP INDEX IF EXISTS idx_media_type;",
+        )
+        .context("creating the media type index")?;
 
         // v22: an album's key photo. Purging the media sets it to NULL (the
         // connection enables foreign keys above; SQLite allows a REFERENCES
