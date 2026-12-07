@@ -2106,67 +2106,69 @@ fn is_4k_matches_long_edge_3840() {
     }
 }
 
-/// A type filter under the date sort walks idx_media_type_date in order (no
-/// sort), and never displaces a more selective index.
+/// The plain video search (and its 4K chip) by date walks
+/// idx_media_video_date with no sort; every other query must not use it.
 #[test]
-fn type_filter_walks_the_timeline_without_a_sort() {
+fn only_plain_video_searches_by_date_use_the_video_index() {
     let catalog = Catalog::open_in_memory().expect("open catalog");
-    let plan = |text: &str| {
-        let (sql, params) =
-            StructuredQuery::parse(text).synthesize_query_sorted(50, 0, SortSpec::default());
+    let plan = |(sql, params): (String, Vec<rusqlite::types::Value>)| {
         catalog
             .explain_query_plan(&inline_sql_params(&sql, &params))
             .expect("explain")
             .join(" | ")
     };
-    for text in ["is:video", "is:image", "is:video is:4k"] {
-        let plan = plan(text);
-        assert!(
-            plan.contains("idx_media_type_date") && !plan.contains("TEMP B-TREE"),
-            "`{text}` must walk the type index in date order, got: {plan}"
-        );
+    let search =
+        |text: &str, sort| plan(StructuredQuery::parse(text).synthesize_query_sorted(50, 0, sort));
+    for text in ["is:video", "is:video is:4k", "is:video -is:4k"] {
+        for direction in [SortDirection::Descending, SortDirection::Ascending] {
+            let field = SortField::DateTaken;
+            let plan = search(text, SortSpec { field, direction });
+            assert!(
+                plan.contains("idx_media_video_date") && !plan.contains("TEMP B-TREE"),
+                "`{text}` {direction:?} must walk the videos in date order, got: {plan}"
+            );
+        }
     }
-    for (text, index) in [
-        ("is:image color:red", "idx_media_color"),
-        ("is:image is:reject", "idx_media_flag"),
-        ("is:image is:favorite", "idx_media_favorite"),
-        ("is:image is:edited", "SEARCH m USING INTEGER PRIMARY KEY"),
-    ] {
-        let plan = plan(text);
+    let by_name = SortSpec {
+        field: SortField::FileName,
+        ..SortSpec::default()
+    };
+    let others = [
+        search("is:video", by_name),
+        search("is:video year:2012 month:3", SortSpec::default()),
+        search("is:video color:red", SortSpec::default()),
+        search("is:video is:edited", SortSpec::default()),
+        plan(StructuredQuery::parse("is:video is:4k").synthesize_count_query()),
+        plan(lumina_core::SystemAlbum::Videos.synthesize_query_sorted(50, 0, SortSpec::default())),
+    ];
+    for plan in others {
         assert!(
-            plan.contains(index),
-            "`{text}` must be driven by {index}, not by the type, got: {plan}"
+            !plan.contains("idx_media_video_date"),
+            "only plain video searches by date may use the video index, got: {plan}"
         );
     }
 }
 
 #[test]
-fn migration_replaces_the_type_index_idempotently() {
-    let tmp_dir = unique_temp_dir("type_index_migration");
+fn migration_adds_the_video_index_idempotently() {
+    let tmp_dir = unique_temp_dir("video_index_migration");
     let db_path = tmp_dir.join("catalog.db");
     drop(Catalog::open(&db_path).expect("open fresh catalog"));
     raw_catalog(&db_path)
-        .execute_batch(
-            "DROP INDEX idx_media_type_date; \
-             CREATE INDEX idx_media_type ON media_items(media_type); \
-             PRAGMA user_version = 29;",
-        )
+        .execute_batch("DROP INDEX idx_media_video_date; PRAGMA user_version = 29;")
         .expect("downgrade to v29");
     for pass in 0..2 {
         let catalog = Catalog::open(&db_path).expect("a v29 catalog must open and migrate");
         assert_eq!(catalog.schema_version().unwrap(), SCHEMA_VERSION);
         drop(catalog);
-        let names: String = raw_catalog(&db_path)
+        let count: i64 = raw_catalog(&db_path)
             .query_row(
-                "SELECT group_concat(name) FROM sqlite_master WHERE name LIKE 'idx_media_type%'",
+                "SELECT COUNT(*) FROM sqlite_master WHERE name = 'idx_media_video_date'",
                 [],
                 |row| row.get(0),
             )
-            .expect("list type indexes");
-        assert_eq!(
-            names, "idx_media_type_date",
-            "pass {pass}: the upgrade swaps the old type index for the dated one"
-        );
+            .expect("look up the video index");
+        assert_eq!(count, 1, "pass {pass}: the upgrade creates the video index");
     }
     let _ = std::fs::remove_dir_all(&tmp_dir);
 }
@@ -2496,7 +2498,8 @@ fn city_filter_keeps_the_plan_without_it() {
     // `city:sao` alone walks idx_media_timestamp in sort order.
     for (with, without) in [
         ("city:sao", ""),
-        ("is:video city:sao", "is:video"),
+        // Not `is:video`: alone, it opts in to its own index.
+        ("is:image city:sao", "is:image"),
         ("year:2020 city:sao", "year:2020"),
     ] {
         let (with_plan, without_plan) = (plan(with), plan(without));

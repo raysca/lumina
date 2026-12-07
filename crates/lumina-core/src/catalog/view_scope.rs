@@ -97,7 +97,7 @@ pub struct ViewTotals {
 
 /// Per (year, month) count and sums over the view, so one pass gives the
 /// totals and the month band counts. Videos plan: `SEARCH m USING INDEX
-/// idx_media_type_date (media_type=?)` then `USE TEMP B-TREE FOR GROUP BY`
+/// idx_media_type (media_type=?)` then `USE TEMP B-TREE FOR GROUP BY`
 /// (an album seeks `album_items`). Accepted: one background pass per
 /// revision, not a frame query.
 fn totals_sql(scope: &ViewScope) -> Result<SqlParts> {
@@ -340,7 +340,7 @@ mod tests {
         let album = explain(&catalog, totals_sql(&ViewScope::Album(1)).unwrap());
         println!("totals videos: {videos}\ntotals album: {album}");
         assert!(
-            videos.contains("idx_media_type_date") && videos.matches("TEMP B-TREE").count() <= 1,
+            videos.contains("idx_media_type") && videos.matches("TEMP B-TREE").count() <= 1,
             "Videos totals seek the kind index, at most one GROUP BY b-tree: {videos}"
         );
         assert!(

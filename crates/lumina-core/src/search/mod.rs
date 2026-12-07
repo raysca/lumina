@@ -177,14 +177,7 @@ impl StructuredQuery {
         }
 
         if let Some(ref m_type) = self.media_type {
-            // With `is:edited` the few edited ids must drive; the unary `+`
-            // keeps SQLite off idx_media_type_date, which would walk the type.
-            let plus = if self.is_edited == Some(true) {
-                "+"
-            } else {
-                ""
-            };
-            clauses.push(format!("{plus}m.media_type = ?"));
+            clauses.push("m.media_type = ?".to_string());
             params.push(m_type.clone().into());
         }
 
@@ -411,7 +404,17 @@ impl StructuredQuery {
         sort: crate::SortSpec,
         geo: GeoIndex,
     ) -> SqlParts {
-        let (where_clause, mut params) = self.where_clause(FtsMatch::Joined, geo);
+        let (mut where_clause, mut params) = self.where_clause(FtsMatch::Joined, geo);
+        // `is:video`, with or without the 4K chip and nothing else, by date:
+        // opt in to idx_media_video_date (see its comment in schema.rs).
+        let plain_video = StructuredQuery {
+            media_type: Some("video".into()),
+            is_4k: self.is_4k,
+            ..Default::default()
+        };
+        if sort.field == crate::SortField::DateTaken && *self == plain_video {
+            where_clause.push_str(" AND m.media_type IS 'video'");
+        }
         let fts_query = build_fts5_expression(&self.fts_terms);
 
         let sql = if !fts_query.is_empty() {
