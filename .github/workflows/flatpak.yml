@@ -67,6 +67,7 @@ jobs:
           # manifest pins (Flathub uses that pin for tagged releases). Build the
           # checked-out tree through the same git source path.
           sed -e "s#url: https://github.com/raysca/lumina.git#url: file://$GITHUB_WORKSPACE#" \
+              -e '/^        tag: /d' \
               -e "s#^        commit: .*#        commit: $GITHUB_SHA#" \
               packaging/flatpak/io.github.raysca.Lumina.yml \
               > packaging/flatpak/ci.yml

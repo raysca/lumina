@@ -3,7 +3,7 @@
 This manifest is the Flathub build for Lumina. It is checked in so the
 packaging decisions are reviewable, and `.github/workflows/flatpak.yml` builds
 it when the packaging inputs change. It is still a draft until the GUI checks
-below pass on a Linux desktop and the release is tagged.
+below pass on a Linux desktop.
 
 ## What it declares
 
@@ -34,7 +34,6 @@ below pass on a Linux desktop and the release is tagged.
 ## Not bundled yet
 
 - **HEIC/HEIF and RAW previews**: still unsupported on Linux in this tree.
-- The manifest pins a main commit, not a release tag; Flathub wants a tag.
 
 ## Flathub listing checklist
 
@@ -51,11 +50,12 @@ below pass on a Linux desktop and the release is tagged.
       absolute `raw.githubusercontent.com` URLs, which resolve once the files
       are on `main`.
 - [x] Sandbox permissions justified above.
-- [ ] A release tag and a manifest `commit` pointing at it (currently a main
-      commit).
+- [x] A release tag (v0.2.1), with the manifest's `tag` and `commit` on it.
+      That tag's metainfo still lists 0.2.0 as the newest release, so software
+      centres would show 0.2.0; the next tag fixes it.
 - [x] A local aarch64 build (GNOME 50) compiled, installed and launched under
       Xvfb, with ffmpeg, curl and yt-dlp inside `/app/bin`.
-- [ ] A green Flatpak CI run on x86_64 (the job builds every push that changes
+- [x] A green Flatpak CI run on x86_64 (the job builds every push that changes
       the packaging inputs).
 - [ ] The manual checks above on a Linux desktop.
 - [ ] An open Flathub pull request.
@@ -83,5 +83,5 @@ below pass on a Linux desktop and the release is tagged.
    python3 flatpak-cargo-generator.py ../../Cargo.lock -o cargo-sources.json
    ```
 
-8. Bump the git `commit` to the release tag and open the Flathub pull
+8. Set the git `tag` and `commit` to the release and open the Flathub pull
    request.

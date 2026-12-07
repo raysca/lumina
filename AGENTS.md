@@ -440,10 +440,9 @@ A change is done only when all applicable items are true:
 
 - Semantic/AI search is not implemented in this tree; do not describe it as
   complete.
-- The updater has nothing to offer until the next tag publishes: the only
-  published release (v0.2.0) is a pre-release, which the stable channel (and
-  Linux) skips. Tagged releases now publish as normal releases, so every
-  channel finds the next one. The stable channel's notarization half is still
+- v0.2.1 is the first normal release, so every update channel can find it.
+  Updating an installed copy to a published release has not been checked end
+  to end. The stable channel's notarization half is still
   unexercised: it needs Developer ID signing, which the project does not have.
 - OS-level UI interaction tests require Accessibility permission; skip explicitly.
 - AccessKit roles cover the text fields and many controls but not all, and

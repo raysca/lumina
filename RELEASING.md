@@ -4,7 +4,7 @@
 
 | Platform | Status | Current artifacts |
 | --- | --- | --- |
-| macOS 12+ (arm64 + x86_64) | **Supported** (preview tagged; no full release yet) | Universal `Lumina.app`, `.zip`, `.dmg` |
+| macOS 12+ (arm64 + x86_64) | **Supported** (ad-hoc signed; not notarized yet) | Universal `Lumina.app`, `.zip`, `.dmg` |
 | Windows (x86_64; arm64 later) | **Planned, not supported yet** | None today |
 | Linux (x86_64; arm64 later) | **Supported** (manual desktop pass not yet recorded) | Signed Ubuntu 24.04 amd64 `.deb` (glibc 2.39+) with `SHA256SUMS-linux.txt`; Flatpak via Flathub (draft) |
 
@@ -83,10 +83,9 @@ What users get:
   requirement and be notarized), whatever `releases/latest` offered it.
 
 Do not describe an ad-hoc build as signed or notarized; its updates are
-verified by the project key, not by Apple. v0.2.0 was published by hand as a
-pre-release under the old rules, so `releases/latest` answers 404 until the
-next tag publishes; Lumina reads that as "no published release yet", not as
-a failed connection.
+verified by the project key, not by Apple. v0.2.1 is the first normal
+release. If `releases/latest` ever answers 404, Lumina reads that as "no
+published release yet", not as a failed connection.
 
 ### Signed without notarization
 
