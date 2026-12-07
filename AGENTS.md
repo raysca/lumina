@@ -19,7 +19,7 @@ Lumina is a local-first macOS and Linux photo and video manager:
   `.deb`). Windows is a planned release target. See `RELEASING.md` and
   `docs/linux.md`.
 - Version is synchronized across `crates/*/Cargo.toml`, `resources/Info.plist`,
-  and the `Makefile`; release builds fail on mismatch.
+  the `Makefile` and `packaging/arch/PKGBUILD`; release builds fail on mismatch.
 
 Core promises: local-first with no background network or telemetry (the
 network is used only for a URL the user asks to import, see §5.4); user data
@@ -403,7 +403,7 @@ data safety, or required documentation. Those are part of the feature.
 - Do not commit generated files, screenshots, build artifacts, or secrets.
 - Before committing: `cargo fmt --all -- --check`, clippy, tests, and the relevant
   smoke/bench checks. Report anything skipped.
-- Keep versions in sync across Cargo, Info.plist, and the Makefile. Change them
+- Keep versions in sync across Cargo, Info.plist, the Makefile and the PKGBUILD. Change them
   only with `make release-prep BUMP=<part>` (or `scripts/version.sh bump`); it
   rewrites every source and `Cargo.lock`. `scripts/version.sh check` verifies
   them.

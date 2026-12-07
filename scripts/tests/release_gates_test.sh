@@ -48,6 +48,8 @@ EOF
 </dict>
 </plist>
 EOF
+    mkdir -p "$dir/packaging/arch"
+    echo 'pkgver=0.2.0' > "$dir/packaging/arch/PKGBUILD"
     cat > "$dir/Makefile" <<'EOF'
 .PHONY: all
 VERSION := 0.2.0

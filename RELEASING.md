@@ -26,6 +26,7 @@ rewrites every source below and `Cargo.lock` in one step. They must stay in sync
 1. `crates/*/Cargo.toml` `version`
 2. `resources/Info.plist` `CFBundleShortVersionString` / `CFBundleVersion`
 3. `Makefile` `VERSION`
+4. `packaging/arch/PKGBUILD` `pkgver`
 
 `./scripts/version.sh check` verifies them and names every mismatch.
 
@@ -190,8 +191,8 @@ make release-prep BUMP=patch      # or BUMP=minor / BUMP=major; default patch
 ```
 
 `release-prep` rewrites every version source (`crates/*/Cargo.toml`,
-`resources/Info.plist` both keys, `Makefile` `VERSION`) and `Cargo.lock` in one
-go, and refuses a dirty tree. It prints the commit and PR to open:
+`resources/Info.plist` both keys, `Makefile` `VERSION`,
+`packaging/arch/PKGBUILD` `pkgver`) and `Cargo.lock` in one go, and refuses a dirty tree. It prints the commit and PR to open:
 
 ```bash
 git checkout -b release/v0.2.1
