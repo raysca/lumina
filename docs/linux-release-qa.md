@@ -10,7 +10,9 @@ keep the result with the release.
 - **The shipped amd64 `.deb`:** `scripts/cloud_qa_linux.sh up` creates a
   throwaway Hetzner Ubuntu 24.04 desktop (XFCE over Remote Desktop, through an
   SSH tunnel) with the package from the latest green CI run on `main`
-  installed; `down` deletes it. No GPU, so judge behaviour, not speed.
+  installed; `down` deletes it. If you forget, a timer on your computer
+  deletes it after 4 hours (`LUMINA_QA_HOURS`), unless the computer was
+  restarted. No GPU, so judge behaviour, not speed.
 - **GNOME, Wayland, sound, USB:** a local VM. On an arm64 host, build the
   package inside it with `scripts/package_linux.sh` and record "arm64, built
   from source".
