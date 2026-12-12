@@ -40,6 +40,14 @@ pub fn commands() -> &'static [Command] {
         cmd(Preferences, "command.preferences", "⌘,", "settings preferences config cache"),
         cmd(SettingsDownloads, "command.settings_downloads", "", "preferences concurrency simultaneous url video"),
         cmd(ResetPreferences, "command.reset_preferences", "", "settings preferences restore default layout sort sidebar columns"),
+        cmd(SetAppearance(crate::config::AppearanceMode::Light), "command.appearance_light", "", "theme appearance light table bright color scheme"),
+        cmd(SetAppearance(crate::config::AppearanceMode::StudioGrey), "command.appearance_studio_grey", "", "theme appearance studio grey gray neutral grading color scheme"),
+        cmd(SetAppearance(crate::config::AppearanceMode::Dark), "command.appearance_dark", "", "theme appearance darkroom dark night color scheme"),
+        cmd(SetAppearance(crate::config::AppearanceMode::System), "command.appearance_system", "", "theme appearance system auto os default color scheme"),
+        cmd(SetAccent(crate::config::AccentScheme::Amber), "command.accent_amber", "", "accent color scheme amber gold safelight"),
+        cmd(SetAccent(crate::config::AccentScheme::Silver), "command.accent_silver", "", "accent color scheme silver monochrome neutral grey"),
+        cmd(SetAccent(crate::config::AccentScheme::Cobalt), "command.accent_cobalt", "", "accent color scheme cobalt blue"),
+        cmd(SetAccent(crate::config::AccentScheme::Teal), "command.accent_teal", "", "accent color scheme teal cyan"),
         cmd(About, "command.about", "", "version info"),
         cmd(EmptyTrash, "command.empty_trash", "", "trash recently deleted delete permanently"),
         cmd(RestoreAll, "command.restore_all", "", "trash recently deleted undelete recover"),
@@ -221,10 +229,10 @@ mod table_tests {
             .fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
                 (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
             });
-        assert_eq!(table.len(), 166, "command count changed");
+        assert_eq!(table.len(), 174, "command count changed");
         assert_eq!(
             hash,
-            2_223_492_193_305_506_298,
+            12_043_025_126_682_384_750,
             "command table changed:\n{}",
             rows.join("\n")
         );

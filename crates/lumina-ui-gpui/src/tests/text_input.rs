@@ -771,7 +771,9 @@ fn a_system_appearance_change_switches_the_palette_live() {
     let (view, vcx) = cx.add_window_view(LuminaApp::new_in_window);
     let start = crate::theme::appearance();
     let flipped = match start {
-        crate::theme::Appearance::Dark => crate::theme::Appearance::Light,
+        crate::theme::Appearance::Dark | crate::theme::Appearance::StudioGrey => {
+            crate::theme::Appearance::Light
+        }
         crate::theme::Appearance::Light => crate::theme::Appearance::Dark,
     };
     let before = crate::theme::t1();

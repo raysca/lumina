@@ -479,6 +479,9 @@ pub struct GridZoomGesture {
 
 pub struct LuminaApp {
     pub config: AppConfig,
+    /// Last OS appearance reported by GPUI, used when
+    /// `config.appearance_mode == AppearanceMode::System`.
+    pub(crate) system_appearance: crate::theme::Appearance,
     pub grid_state: Option<GridState>,
     pub selected_item: Option<MediaItem>,
     pub selected_index: Option<usize>,
@@ -741,10 +744,13 @@ impl LuminaApp {
     /// The app as a window's root view, with keyboard focus on it so key
     /// events and the text input handler (app/text_input.rs) reach it.
     pub fn new_in_window(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let app = Self::new(cx);
+        let mut app = Self::new(cx);
+        app.system_appearance = window.appearance().into();
+        crate::theme::set_appearance(app.resolved_appearance());
+        crate::theme::set_accent_scheme(app.config.accent_scheme);
         window.focus(&app.focus_handle, cx);
         // The palette follows the system appearance as it changes (Auto
-        // switches at dusk); main.rs set the one it opened with.
+        // switches at dusk) whenever Settings › Appearance is System.
         cx.observe_window_appearance(window, |this, window, cx| {
             this.apply_system_appearance(window.appearance().into(), cx);
         })
@@ -825,9 +831,16 @@ impl LuminaApp {
         })
         .detach();
 
+        // OS appearance can only be Light or Dark; clamp in case a prior unit
+        // test on this thread left the thread-local palette on StudioGrey.
+        let system_appearance = match crate::theme::appearance() {
+            crate::theme::Appearance::Light => crate::theme::Appearance::Light,
+            _ => crate::theme::Appearance::Dark,
+        };
         #[cfg_attr(test, allow(unused_mut))]
         let mut app = Self {
             config: config.clone(),
+            system_appearance,
             grid_state: None,
             selected_item: None,
             selected_index: None,
@@ -977,6 +990,9 @@ impl LuminaApp {
             levels: Default::default(),
             selected_tags_request: 0,
         };
+
+        crate::theme::set_appearance(app.resolved_appearance());
+        crate::theme::set_accent_scheme(app.config.accent_scheme);
 
         // A settings file that had to be set aside is surfaced before a
         // library error, so the user knows their layout was reset.

@@ -484,6 +484,80 @@ pub struct AppConfig {
         deserialize_with = "lenient_ui_text_scale"
     )]
     pub ui_text_scale: f32,
+    /// Settings › General › Appearance: System, Light, Studio Grey, or Dark.
+    #[serde(default, deserialize_with = "lenient")]
+    pub appearance_mode: AppearanceMode,
+    /// Settings › General › Accent: Amber, Silver, Cobalt, or Teal.
+    #[serde(default, deserialize_with = "lenient")]
+    pub accent_scheme: AccentScheme,
+}
+
+/// Settings › General › Appearance choice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AppearanceMode {
+    #[default]
+    System,
+    Light,
+    StudioGrey,
+    Dark,
+}
+
+impl AppearanceMode {
+    /// Display order in Settings › General.
+    pub const ALL: [Self; 4] = [Self::System, Self::Light, Self::StudioGrey, Self::Dark];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::System => "System",
+            Self::Light => "Light",
+            Self::StudioGrey => "Studio Grey",
+            Self::Dark => "Dark",
+        }
+    }
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::System => "system",
+            Self::Light => "light",
+            Self::StudioGrey => "studio-grey",
+            Self::Dark => "dark",
+        }
+    }
+}
+
+/// Settings › General › Accent color choice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AccentScheme {
+    #[default]
+    Amber,
+    Silver,
+    Cobalt,
+    Teal,
+}
+
+impl AccentScheme {
+    /// Display order in Settings › General.
+    pub const ALL: [Self; 4] = [Self::Amber, Self::Silver, Self::Cobalt, Self::Teal];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Amber => "Amber",
+            Self::Silver => "Silver",
+            Self::Cobalt => "Cobalt",
+            Self::Teal => "Teal",
+        }
+    }
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Amber => "amber",
+            Self::Silver => "silver",
+            Self::Cobalt => "cobalt",
+            Self::Teal => "teal",
+        }
+    }
 }
 
 /// Supported UI text scale factors (100%, 115%, 125%, 150%).
@@ -695,6 +769,8 @@ impl Default for AppConfig {
             auto_update_check: false,
             last_update_check_secs: None,
             ui_text_scale: default_ui_text_scale(),
+            appearance_mode: AppearanceMode::default(),
+            accent_scheme: AccentScheme::default(),
         }
     }
 }
@@ -735,6 +811,8 @@ impl AppConfig {
         self.album_panel_hidden = d.album_panel_hidden;
         self.launch_view = d.launch_view;
         self.ui_text_scale = d.ui_text_scale;
+        self.appearance_mode = d.appearance_mode;
+        self.accent_scheme = d.accent_scheme;
     }
 
     /// Loads the config once for startup and caches the result, including a
@@ -1876,5 +1954,42 @@ mod tests {
             },
             "Last viewed still restores the whole session"
         );
+    }
+
+    #[test]
+    fn appearance_and_accent_roundtrip_lenient_and_reset() {
+        let dir = std::env::temp_dir().join(format!(
+            "lumina-appearance-cfg-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let path = dir.join("config.json");
+        let mut cfg = AppConfig {
+            appearance_mode: AppearanceMode::StudioGrey,
+            accent_scheme: AccentScheme::Silver,
+            ..AppConfig::default()
+        };
+        cfg.save_to(&path).unwrap();
+        let loaded = AppConfig::load_from(&path);
+        assert_eq!(loaded.appearance_mode, AppearanceMode::StudioGrey);
+        assert_eq!(loaded.accent_scheme, AccentScheme::Silver);
+
+        // Unknown tokens fall back to defaults instead of corrupting the config.
+        std::fs::write(
+            &path,
+            r#"{"appearance_mode": "neon-green", "accent_scheme": "rainbow"}"#,
+        )
+        .unwrap();
+        let fallback = AppConfig::load_from(&path);
+        assert_eq!(fallback.appearance_mode, AppearanceMode::System);
+        assert_eq!(fallback.accent_scheme, AccentScheme::Amber);
+
+        // Reset to defaults restores System + Amber.
+        cfg.reset_ui_preferences();
+        assert_eq!(cfg.appearance_mode, AppearanceMode::System);
+        assert_eq!(cfg.accent_scheme, AccentScheme::Amber);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

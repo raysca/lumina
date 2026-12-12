@@ -21,6 +21,8 @@ impl LuminaApp {
             CommandId::Rescan => self.rescan_library(cx),
             CommandId::Preferences => self.open_preferences(cx),
             CommandId::ResetPreferences => self.prompt_reset_preferences(cx),
+            CommandId::SetAppearance(mode) => self.set_appearance_mode(mode, cx),
+            CommandId::SetAccent(scheme) => self.set_accent_scheme(scheme, cx),
             CommandId::SettingsDownloads => {
                 self.open_preferences_at(crate::app::preferences::PreferencesTab::Downloads, cx)
             }

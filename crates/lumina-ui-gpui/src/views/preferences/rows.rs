@@ -99,6 +99,45 @@ pub(super) fn row(label: &'static str, description: Option<&'static str>, contro
         .child(controls)
 }
 
+/// A two-line stacked row for wide multi-option controls (e.g. 4-option Theme
+/// and Accent bars) so every segment stays single-line and inside the card
+/// even at the minimum `720×520` Settings window width.
+pub(super) fn row_stacked(
+    label: &'static str,
+    description: Option<&'static str>,
+    control: impl IntoElement,
+) -> Div {
+    div()
+        .w_full()
+        .py(px(12.0))
+        .flex()
+        .flex_col()
+        .items_start()
+        .gap(px(10.0))
+        .child(
+            div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .text_size(theme::TEXT_BODY)
+                        .line_height(px(18.0))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(theme::t1())
+                        .child(label),
+                )
+                .children(description.map(|text| {
+                    div()
+                        .text_size(theme::TEXT_SMALL)
+                        .line_height(px(16.0))
+                        .text_color(theme::t2())
+                        .child(text)
+                })),
+        )
+        .child(control)
+}
+
 /// The controls of a row, 8 px apart. It may shrink (a path pill
 /// truncates); its buttons do not.
 pub(super) fn controls() -> Div {

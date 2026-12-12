@@ -180,11 +180,13 @@ pub fn segmented_item(id: impl Into<ElementId>, active: bool) -> Stateful<Div> {
         .id(id)
         .h(px(28.0))
         .px(px(12.0))
+        .flex_shrink_0()
         .flex()
         .flex_row()
         .items_center()
         .justify_center()
         .gap_1()
+        .whitespace_nowrap()
         .rounded(RADIUS_MD)
         .text_size(TEXT_SMALL)
         .cursor_pointer();

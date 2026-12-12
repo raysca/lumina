@@ -12,6 +12,10 @@ pub enum CommandId {
     Preferences,
     /// Settings › Reset to defaults (asks first).
     ResetPreferences,
+    /// Settings › General › Theme (System, Light, Studio Grey, Dark).
+    SetAppearance(crate::config::AppearanceMode),
+    /// Settings › General › Accent (Amber, Silver, Cobalt, Teal).
+    SetAccent(crate::config::AccentScheme),
     /// Settings on its Downloads category.
     SettingsDownloads,
     About,
@@ -222,8 +226,8 @@ impl Command {
             DeleteLibrary => Icon::Trash,
             Rescan => Icon::RotateCw,
             ResetPreferences => Icon::RefreshCw,
-            Preferences | SettingsDownloads | SortDate | SortName | SortSize | SortRating
-            | SortAsc | SortDesc => Icon::Sliders,
+            Preferences | SettingsDownloads | SetAppearance(_) | SetAccent(_) | SortDate
+            | SortName | SortSize | SortRating | SortAsc | SortDesc => Icon::Sliders,
             About | ToggleInspector | GetInfo | ShowLicense | ShowAcknowledgements => Icon::Info,
             Shortcuts => Icon::Zap,
             CheckForUpdates => Icon::ArrowDownToLine,

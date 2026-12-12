@@ -618,6 +618,143 @@ fn general_shows_general_rows_and_launch_view() {
     });
 }
 
+#[core::prelude::v1::test]
+fn general_appearance_and_accent_switch_live_revert_on_save_error_and_reset() {
+    use crate::config::{AccentScheme, AppearanceMode};
+    use crate::theme::Appearance;
+
+    let (_dir, engine) = seed_library("prefs_color_scheme", 2);
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, engine);
+    // Check both the minimum (720×520) and default (860×620) Settings window sizes
+    // so Theme and Accent segments stay single-line and inside their row card.
+    view.update(vcx, |app, cx| app.open_preferences(cx));
+    for (w, h) in [(720.0, 520.0), (860.0, 620.0)] {
+        vcx.simulate_resize(gpui::size(gpui::px(w), gpui::px(h)));
+        render_ui(vcx);
+        let app_row = vcx
+            .debug_bounds("settings-row-appearance")
+            .expect("settings-row-appearance");
+        let app_ctl = vcx
+            .debug_bounds("settings-appearance")
+            .expect("settings-appearance");
+        let acc_row = vcx
+            .debug_bounds("settings-row-accent")
+            .expect("settings-row-accent");
+        let acc_ctl = vcx
+            .debug_bounds("settings-accent")
+            .expect("settings-accent");
+        assert!(
+            app_ctl.right() <= app_row.right() + gpui::px(0.5),
+            "Theme control stays inside row at {w}×{h}: ctl={app_ctl:?} row={app_row:?}"
+        );
+        assert!(
+            acc_ctl.right() <= acc_row.right() + gpui::px(0.5),
+            "Accent control stays inside row at {w}×{h}: ctl={acc_ctl:?} row={acc_row:?}"
+        );
+        for selector in [
+            "settings-appearance-system",
+            "settings-appearance-light",
+            "settings-appearance-studio-grey",
+            "settings-appearance-dark",
+            "settings-accent-amber",
+            "settings-accent-silver",
+            "settings-accent-cobalt",
+            "settings-accent-teal",
+        ] {
+            let b = vcx
+                .debug_bounds(selector)
+                .unwrap_or_else(|| panic!("Settings › General renders {selector} at {w}×{h}"));
+            assert!(
+                (f32::from(b.size.height) - 28.0).abs() <= 0.5,
+                "{selector} stays single-line 28px at {w}×{h}: {b:?}"
+            );
+        }
+    }
+    vcx.simulate_resize(gpui::size(gpui::px(1280.0), gpui::px(840.0)));
+    render_ui(vcx);
+
+    // Explicit Studio Grey overrides OS appearance changes until System is re-selected.
+    click(vcx, "settings-appearance-studio-grey");
+    view.update(vcx, |app, cx| {
+        assert_eq!(app.config.appearance_mode, AppearanceMode::StudioGrey);
+        assert_eq!(crate::theme::appearance(), Appearance::StudioGrey);
+        app.apply_system_appearance(Appearance::Light, cx);
+        assert_eq!(
+            crate::theme::appearance(),
+            Appearance::StudioGrey,
+            "an explicit Studio Grey choice must not be overridden by OS appearance updates"
+        );
+    });
+
+    // Switching back to System adopts the latest OS appearance immediately.
+    click(vcx, "settings-appearance-system");
+    view.update(vcx, |app, _| {
+        assert_eq!(app.config.appearance_mode, AppearanceMode::System);
+        assert_eq!(
+            crate::theme::appearance(),
+            Appearance::Light,
+            "System mode follows the recorded OS appearance"
+        );
+    });
+
+    // Accent swatches switch the live accent color immediately.
+    let amber = crate::theme::accent();
+    click(vcx, "settings-accent-cobalt");
+    view.update(vcx, |app, _| {
+        assert_eq!(app.config.accent_scheme, AccentScheme::Cobalt);
+        assert_eq!(crate::theme::accent_scheme(), AccentScheme::Cobalt);
+        assert_ne!(crate::theme::accent(), amber);
+    });
+
+    // A failed save reverts both config and live theme tokens (AGENTS.md §2).
+    crate::app::state::SAVE_FAILS.with(|f| f.set(true));
+    click(vcx, "settings-appearance-dark");
+    click(vcx, "settings-accent-teal");
+    crate::app::state::SAVE_FAILS.with(|f| f.set(false));
+    view.update(vcx, |app, _| {
+        assert_eq!(app.config.appearance_mode, AppearanceMode::System);
+        assert_eq!(crate::theme::appearance(), Appearance::Light);
+        assert_eq!(app.config.accent_scheme, AccentScheme::Cobalt);
+        assert_eq!(crate::theme::accent_scheme(), AccentScheme::Cobalt);
+        assert!(app.error_message.is_some());
+    });
+
+    // Command palette keyboard flow: typing "grey" must pick Studio Grey (not System),
+    // and typing "silver" switches to Silver; Reset restores System + Amber.
+    view.update(vcx, |app, cx| app.close_preferences(cx));
+    render_ui(vcx);
+    focus_app(vcx, &view);
+    keystrokes(vcx, "secondary-k");
+    type_text(vcx, "grey");
+    keystrokes(vcx, "enter");
+    view.update(vcx, |app, _| {
+        assert_eq!(
+            app.config.appearance_mode,
+            AppearanceMode::StudioGrey,
+            "⌘K 'grey' selects Theme: Studio Grey rather than Theme: System"
+        );
+        assert_eq!(crate::theme::appearance(), Appearance::StudioGrey);
+    });
+
+    keystrokes(vcx, "secondary-k");
+    type_text(vcx, "silver");
+    keystrokes(vcx, "enter");
+    view.update(vcx, |app, cx| {
+        assert_eq!(app.config.accent_scheme, AccentScheme::Silver);
+        assert_eq!(crate::theme::accent_scheme(), AccentScheme::Silver);
+        app.confirm_reset_preferences(cx);
+        assert_eq!(app.config.appearance_mode, AppearanceMode::System);
+        assert_eq!(app.config.accent_scheme, AccentScheme::Amber);
+        assert_eq!(crate::theme::appearance(), Appearance::Light);
+        assert_eq!(crate::theme::accent_scheme(), AccentScheme::Amber);
+    });
+
+    // Leave thread-local test theme in default state for any subsequent tests.
+    crate::theme::set_appearance(Appearance::Dark);
+    crate::theme::set_accent_scheme(AccentScheme::Amber);
+}
+
 /// UI preferences away from their defaults, plus library, session and
 /// editor values Reset must keep.
 fn changed_config() -> crate::config::AppConfig {

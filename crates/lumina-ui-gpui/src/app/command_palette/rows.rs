@@ -192,6 +192,8 @@ impl LuminaApp {
             CommandId::Compare => self.grid_state.is_some() && !self.is_fullscreen_viewer,
             CommandId::Slideshow => self.grid_state.is_some() && !self.compare_holds_view(),
             CommandId::SlideshowInterval(secs) => self.config.slideshow_interval_secs != secs,
+            CommandId::SetAppearance(mode) => self.config.appearance_mode != mode,
+            CommandId::SetAccent(scheme) => self.config.accent_scheme != scheme,
             CommandId::ToggleDownloads => !self.downloads.entries.is_empty(),
             CommandId::ShowAllDownloads => {
                 self.grid_state.is_some()

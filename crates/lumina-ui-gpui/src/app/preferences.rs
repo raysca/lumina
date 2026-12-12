@@ -288,6 +288,48 @@ impl LuminaApp {
         cx.notify();
     }
 
+    /// Settings › General › Appearance: System, Light, Studio Grey, or Dark.
+    /// Rolls back config without mutating the live palette if saving fails.
+    pub fn set_appearance_mode(
+        &mut self,
+        mode: crate::config::AppearanceMode,
+        cx: &mut Context<Self>,
+    ) {
+        let previous = self.config.appearance_mode;
+        if previous == mode {
+            return;
+        }
+        self.config.appearance_mode = mode;
+        if !self.save_config() {
+            self.config.appearance_mode = previous;
+            cx.notify();
+            return;
+        }
+        self.sync_theme(cx);
+        cx.notify();
+    }
+
+    /// Settings › General › Accent: Amber, Silver, Cobalt, or Teal.
+    /// Rolls back config without mutating the live palette if saving fails.
+    pub fn set_accent_scheme(
+        &mut self,
+        scheme: crate::config::AccentScheme,
+        cx: &mut Context<Self>,
+    ) {
+        let previous = self.config.accent_scheme;
+        if previous == scheme {
+            return;
+        }
+        self.config.accent_scheme = scheme;
+        if !self.save_config() {
+            self.config.accent_scheme = previous;
+            cx.notify();
+            return;
+        }
+        self.sync_theme(cx);
+        cx.notify();
+    }
+
     /// Settings › Downloads › Simultaneous downloads. Raising it starts
     /// waiting rows at once; lowering it lets running jobs finish. A failed
     /// save puts the old number back and shows the error banner.
@@ -376,6 +418,7 @@ impl LuminaApp {
             self.sort = sort;
             self.clear_selection(cx);
         }
+        self.sync_theme(cx);
     }
 
     /// The libraries Settings lists: the open one first, then every recent,

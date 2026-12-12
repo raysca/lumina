@@ -3,10 +3,10 @@
 
 use gpui::*;
 
-use super::rows::{controls, row, row_button, section, value};
+use super::rows::{controls, row, row_button, row_stacked, section, value};
 use crate::app::preferences::SettingsButton;
 use crate::app::LuminaApp;
-use crate::config::LaunchView;
+use crate::config::{AccentScheme, AppearanceMode, LaunchView};
 use crate::theme;
 
 pub(super) fn render_general(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> AnyElement {
@@ -15,6 +15,24 @@ pub(super) fn render_general(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> An
         .flex()
         .flex_col()
         .gap(px(14.0))
+        .child(section(
+            "APPEARANCE",
+            None,
+            [
+                row_stacked(
+                    "Theme",
+                    Some("Surround luminance for browsing and color-accurate review."),
+                    appearance_control(app, cx),
+                )
+                .debug_selector(|| "settings-row-appearance".to_string()),
+                row_stacked(
+                    "Accent",
+                    Some("Selection rings, active controls and playheads."),
+                    accent_control(app, cx),
+                )
+                .debug_selector(|| "settings-row-accent".to_string()),
+            ],
+        ))
         .child(section(
             "GENERAL",
             None,
@@ -119,6 +137,67 @@ fn text_scale_control(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> Stateful<
                 .child(label)
                 .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
                     this.set_ui_text_scale(scale, cx);
+                })),
+        );
+    }
+    group
+}
+
+fn appearance_control(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> Stateful<Div> {
+    let current = app.config.appearance_mode;
+    let mut group = theme::segmented("settings-appearance")
+        .debug_selector(|| "settings-appearance".to_string())
+        .role(Role::RadioGroup)
+        .aria_label("Theme");
+    for mode in AppearanceMode::ALL {
+        let on = mode == current;
+        let id: SharedString = format!("settings-appearance-{}", mode.id()).into();
+        let label = mode.label();
+        group = group.child(
+            theme::segmented_item(id.clone(), on)
+                .debug_selector(move || id.to_string())
+                .role(Role::RadioButton)
+                .aria_label(label)
+                .aria_toggled(if on { Toggled::True } else { Toggled::False })
+                .child(label)
+                .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
+                    this.set_appearance_mode(mode, cx);
+                })),
+        );
+    }
+    group
+}
+
+fn accent_control(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> Stateful<Div> {
+    let current = app.config.accent_scheme;
+    let mut group = theme::segmented("settings-accent")
+        .debug_selector(|| "settings-accent".to_string())
+        .role(Role::RadioGroup)
+        .aria_label("Accent");
+    for scheme in AccentScheme::ALL {
+        let on = scheme == current;
+        let id: SharedString = format!("settings-accent-{}", scheme.id()).into();
+        let label = scheme.label();
+        let swatch = theme::accent_swatch_color(scheme);
+        group = group.child(
+            theme::segmented_item(id.clone(), on)
+                .debug_selector(move || id.to_string())
+                .role(Role::RadioButton)
+                .aria_label(label)
+                .aria_toggled(if on { Toggled::True } else { Toggled::False })
+                .gap(px(6.0))
+                .child(
+                    div()
+                        .size(px(10.0))
+                        .flex_none()
+                        .rounded_full()
+                        .bg(swatch)
+                        .border_1()
+                        .border_color(theme::line_rim()),
+                )
+                .child(label)
+                .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
+                    this.set_accent_scheme(scheme, cx);
                 })),
         );
     }

@@ -344,7 +344,7 @@ impl ViewerTransport {
                             .w(relative(width))
                             .border_x_1()
                             .border_color(theme::accent_on_media())
-                            .bg(theme::accent_soft())
+                            .bg(theme::accent_soft_on_media())
                     }))
                     .children(chapter_ticks.into_iter().enumerate().map(|(i, pct)| {
                         div()
@@ -368,7 +368,9 @@ impl ViewerTransport {
                             .debug_selector(|| "video-played".to_string())
                             .w(relative(progress_pct as f32))
                             .rounded_l(theme::RADIUS_XS)
-                            .when(!has_frames, |played| played.bg(theme::accent_soft())),
+                            .when(!has_frames, |played| {
+                                played.bg(theme::accent_soft_on_media())
+                            }),
                     )
                     // Hover needle indicator, hidden while a scrub owns the playhead.
                     .child(if let Some(hover_pct) = hover_pct {

@@ -193,16 +193,23 @@ fn editor_style() -> InputEditorStyle {
 }
 
 impl LuminaApp {
-    /// Switches the palette to the system's `appearance` and, when it
-    /// changed, redraws every window. Colours are read while elements are
-    /// built, except the open field's caret and selection, which the input
-    /// keeps: those are set again here.
-    pub(crate) fn apply_system_appearance(
-        &mut self,
-        appearance: crate::theme::Appearance,
-        cx: &mut Context<Self>,
-    ) {
-        if !crate::theme::set_appearance(appearance) {
+    /// Resolves `config.appearance_mode` against the last reported OS appearance.
+    pub(crate) fn resolved_appearance(&self) -> crate::theme::Appearance {
+        match self.config.appearance_mode {
+            crate::config::AppearanceMode::System => self.system_appearance,
+            crate::config::AppearanceMode::Light => crate::theme::Appearance::Light,
+            crate::config::AppearanceMode::StudioGrey => crate::theme::Appearance::StudioGrey,
+            crate::config::AppearanceMode::Dark => crate::theme::Appearance::Dark,
+        }
+    }
+
+    /// Synchronizes the global theme tokens with `self.config` and
+    /// `self.system_appearance`, redrawing every window and refreshing active
+    /// text-input caret/selection colors when anything changed.
+    pub(crate) fn sync_theme(&mut self, cx: &mut Context<Self>) {
+        let app_changed = crate::theme::set_appearance(self.resolved_appearance());
+        let acc_changed = crate::theme::set_accent_scheme(self.config.accent_scheme);
+        if !app_changed && !acc_changed {
             return;
         }
         if let Some(field) = self.field_input.as_ref() {
@@ -214,6 +221,17 @@ impl LuminaApp {
             }
         }
         cx.refresh_windows();
+    }
+
+    /// Records the system's `appearance` and switches the palette live when
+    /// Settings › Appearance is set to System.
+    pub(crate) fn apply_system_appearance(
+        &mut self,
+        appearance: crate::theme::Appearance,
+        cx: &mut Context<Self>,
+    ) {
+        self.system_appearance = appearance;
+        self.sync_theme(cx);
     }
 }
 
