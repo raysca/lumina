@@ -330,8 +330,12 @@ impl LuminaApp {
         let toast = div()
             .id("toast")
             .debug_selector(|| "toast".to_string())
+            .role(Role::Status)
+            .aria_label(message.clone())
             .w(px(480.0))
-            .h(px(62.0))
+            .max_w_full()
+            .min_h(px(48.0))
+            .py(px(10.0))
             .relative()
             .overflow_hidden()
             .occlude()
@@ -343,17 +347,16 @@ impl LuminaApp {
             .items_center()
             .gap(px(12.0))
             .px(px(14.0))
-            .bg(theme::bg_float())
+            .bg(theme::hud_surface())
             .border_1()
-            .border_color(theme::line_2())
+            .border_color(theme::line_rim())
             .rounded(theme::RADIUS_XL)
-            // media_scrim is exactly black at 65 %, the design's toast shadow.
             .shadow(vec![BoxShadow::new(
                 px(0.0),
-                px(6.0),
-                theme::media_scrim().into(),
+                px(8.0),
+                theme::photo_shadow_color().into(),
             )
-            .blur_radius(px(12.0))])
+            .blur_radius(px(20.0))])
             .child(
                 div()
                     .debug_selector(|| "toast-accent".to_string())

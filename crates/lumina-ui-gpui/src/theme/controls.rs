@@ -2,8 +2,7 @@
 //! controls, tooltips and label swatches. Callers add content and handlers.
 use super::*;
 use gpui::{
-    div, px, rgba, AnyView, App, Context, Div, ElementId, Render, Rgba, SharedString, Stateful,
-    Window,
+    div, px, AnyView, App, Context, Div, ElementId, Render, Rgba, SharedString, Stateful, Window,
 };
 
 fn control_base(id: impl Into<ElementId>) -> Stateful<Div> {
@@ -34,7 +33,7 @@ pub fn control(id: impl Into<ElementId>) -> Stateful<Div> {
 /// border is transparent so it sizes like `control_on`.
 pub fn control_ghost(id: impl Into<ElementId>) -> Stateful<Div> {
     control_base(id)
-        .border_color(rgba(0x00000000))
+        .border_color(gpui::transparent_black())
         .hover(|s| s.bg(bg_3()))
         .text_color(t2())
 }
@@ -82,7 +81,7 @@ pub fn menu(id: impl Into<ElementId>) -> Stateful<Div> {
         .id(id)
         .bg(bg_float())
         .border_1()
-        .border_color(line())
+        .border_color(line_rim())
         .rounded(RADIUS_LG)
         .shadow_lg()
         .p(px(4.0))
@@ -119,15 +118,15 @@ pub fn label_dot(color: Rgba) -> Div {
     div().size(px(8.0)).rounded_full().bg(color)
 }
 
-/// Floating HUD / panel container with subtle border and elevation.
+/// Floating HUD / panel container with specular rim and elevation.
 pub fn hud_panel(id: impl Into<ElementId>) -> Stateful<Div> {
     div()
         .id(id)
-        .bg(bg_float())
+        .bg(hud_surface())
         .border_1()
-        .border_color(line())
+        .border_color(line_rim())
         .rounded(RADIUS_LG)
-        .shadow_md()
+        .shadow_lg()
 }
 
 /// Small keyboard shortcut tag (e.g. `⌘I`, `Space`).
@@ -258,6 +257,13 @@ pub fn label_swatch(
     let base = div()
         .id(ElementId::NamedInteger(prefix.into(), idx as u64))
         .debug_selector(move || format!("{prefix}-{idx}"))
+        .role(gpui::Role::Button)
+        .aria_label(name)
+        .aria_toggled(if selected {
+            gpui::Toggled::True
+        } else {
+            gpui::Toggled::False
+        })
         .tooltip(tooltip_label(name))
         .size(px(22.0))
         .rounded_full()

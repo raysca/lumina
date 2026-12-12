@@ -194,11 +194,11 @@ impl LuminaApp {
 
         // ⌘[ / ⌘]: browsing Back / Forward. Secondary modifier only, so the
         // viewer's plain [ / ] previous/next shortcuts keep working.
-        if cmd_or_ctrl && key == "[" {
+        if cmd_or_ctrl && !keystroke.modifiers.shift && !keystroke.modifiers.alt && key == "[" {
             self.navigate_back(cx);
             return;
         }
-        if cmd_or_ctrl && key == "]" {
+        if cmd_or_ctrl && !keystroke.modifiers.shift && !keystroke.modifiers.alt && key == "]" {
             self.navigate_forward(cx);
             return;
         }
@@ -226,13 +226,17 @@ impl LuminaApp {
         }
 
         // Cmd+/: keyboard shortcut cheat sheet
-        if cmd_or_ctrl && key == "/" {
+        if cmd_or_ctrl && !keystroke.modifiers.alt && key == "/" {
             self.toggle_shortcuts_overlay(cx);
             return;
         }
 
         // Cmd+K: command palette
-        if cmd_or_ctrl && key.eq_ignore_ascii_case("k") {
+        if cmd_or_ctrl
+            && !keystroke.modifiers.shift
+            && !keystroke.modifiers.alt
+            && key.eq_ignore_ascii_case("k")
+        {
             if self.command_palette_open {
                 self.close_command_palette(cx);
             } else {
@@ -241,12 +245,18 @@ impl LuminaApp {
             return;
         }
 
-        // ⌃⌘S: Show/Hide Sidebar. After the modal shield above, so a sheet,
-        // the palette or a focused field keeps it, like every other shortcut.
-        if ctrl_cmd
+        // ⌃⌘S (and Ctrl+B on Linux): Show/Hide Sidebar. After the modal shield
+        // above, so a sheet, the palette or a focused field keeps it.
+        let linux_sidebar = !cx.platform_info().is_mac()
+            && cmd_or_ctrl
             && !keystroke.modifiers.shift
             && !keystroke.modifiers.alt
-            && key.eq_ignore_ascii_case("s")
+            && key.eq_ignore_ascii_case("b");
+        if (ctrl_cmd
+            && !keystroke.modifiers.shift
+            && !keystroke.modifiers.alt
+            && key.eq_ignore_ascii_case("s"))
+            || linux_sidebar
         {
             self.toggle_sidebar(cx);
             return;
@@ -319,10 +329,13 @@ impl LuminaApp {
             return;
         }
 
-        if cmd_or_ctrl && !ctrl_cmd && key.eq_ignore_ascii_case("f") {
-            if self.focus_search_field(cx) {
-                self.search_query.clear();
-            }
+        if cmd_or_ctrl
+            && !ctrl_cmd
+            && !keystroke.modifiers.shift
+            && !keystroke.modifiers.alt
+            && key.eq_ignore_ascii_case("f")
+        {
+            self.focus_search_field(cx);
             return;
         }
 

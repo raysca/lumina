@@ -48,8 +48,9 @@ pub(crate) struct CompareState {
     pub(crate) textures: HashMap<MediaId, Arc<RenderImage>>,
     /// Items whose decode gave up ("No preview").
     pub(crate) failed: HashSet<MediaId>,
-    /// One zoom/pan for every pane, so they move together. It never has a
-    /// canvas: presets are multiples of Fit and Z toggles Fit / 2x.
+    /// One zoom/pan for every pane, so they move together. The focused pane
+    /// populates its canvas geometry on render so Actual (⌘1) and Fill (⌘3)
+    /// presets resolve cleanly alongside Fit/2x/4x.
     pub(crate) view: ViewerState,
     pub(crate) generation: u64,
     /// The compare set's grid selection by id, taken at open and widened by
@@ -268,6 +269,14 @@ impl LuminaApp {
             "escape" => self.close_compare(cx),
             "left" | "right" if plain && !m.shift => {
                 self.move_compare_focus(if key == "left" { -1 } else { 1 }, false, cx)
+            }
+            "up" | "down" if plain && !m.shift => {
+                let cols = self
+                    .compare
+                    .as_ref()
+                    .map(|s| columns(s.items.len()) as isize)
+                    .unwrap_or(1);
+                self.move_compare_focus(if key == "up" { -cols } else { cols }, false, cx)
             }
             "tab" if plain => self.move_compare_focus(if m.shift { -1 } else { 1 }, true, cx),
             "backspace" | "delete" if plain && !m.shift => self.drop_compare_pane(cx),

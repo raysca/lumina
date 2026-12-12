@@ -78,11 +78,14 @@ pub(super) fn transport_height(this: &LuminaApp) -> f32 {
 }
 
 /// The accent time pill hanging under the playhead at `pct` of the track.
+/// Anchored to the left/right edges at the ends of the track so it never clips.
 fn playhead_pill(pct: f32, time: f64) -> Div {
     let text: SharedString = format_clock(time, false).into();
     // ponytail: width from Inter's tabular digit advance (11px * 0.62) plus
     // padding; colons are narrower, so it errs wide.
     let width = text.chars().count() as f32 * 6.8 + 14.0;
+    // Slide smoothly from left-aligned (0%) through centered to right-aligned (100%).
+    let edge_offset = -width * pct.clamp(0.0, 1.0);
     div()
         .absolute()
         .top(px(STRIP_HEIGHT + PLAYHEAD_OVERHANG))
@@ -92,13 +95,13 @@ fn playhead_pill(pct: f32, time: f64) -> Div {
             div()
                 .debug_selector(|| "video-playhead-time".to_string())
                 .absolute()
-                .left(px(-width / 2.0))
+                .left(px(edge_offset))
                 .w(px(width))
                 .h(px(PILL_HEIGHT))
                 .rounded(theme::RADIUS_SM)
                 .bg(theme::bg_float())
                 .border_1()
-                .border_color(theme::line_2())
+                .border_color(theme::line_rim())
                 .flex()
                 .items_center()
                 .justify_center()
@@ -244,6 +247,11 @@ impl ViewerTransport {
                     })
                     .id("video-scrubber-track")
                     .debug_selector(|| "video-scrubber".to_string())
+                    .role(Role::Slider)
+                    .aria_label(crate::i18n::t("pip.seek"))
+                    .aria_numeric_value(current_time)
+                    .aria_min_numeric_value(0.0)
+                    .aria_max_numeric_value(duration.max(0.0))
                     .w_full()
                     .h(px(STRIP_HEIGHT))
                     .relative()
@@ -321,7 +329,7 @@ impl ViewerTransport {
                                 .bottom_0()
                                 .right_0()
                                 .left(relative(progress_pct as f32))
-                                .rounded_r(px(3.0))
+                                .rounded_r(theme::RADIUS_XS)
                                 .bg(theme::strip_dim()),
                         )
                     })
@@ -335,7 +343,7 @@ impl ViewerTransport {
                             .left(relative(start))
                             .w(relative(width))
                             .border_x_1()
-                            .border_color(theme::accent())
+                            .border_color(theme::accent_on_media())
                             .bg(theme::accent_soft())
                     }))
                     .children(chapter_ticks.into_iter().enumerate().map(|(i, pct)| {
@@ -359,7 +367,7 @@ impl ViewerTransport {
                             .left_0()
                             .debug_selector(|| "video-played".to_string())
                             .w(relative(progress_pct as f32))
-                            .rounded_l(px(3.0))
+                            .rounded_l(theme::RADIUS_XS)
                             .when(!has_frames, |played| played.bg(theme::accent_soft())),
                     )
                     // Hover needle indicator, hidden while a scrub owns the playhead.
@@ -394,17 +402,17 @@ impl ViewerTransport {
                             .left(relative(progress_pct as f32))
                             .ml(px(-1.0))
                             .w(px(2.0))
-                            .bg(theme::accent()),
+                            .bg(theme::accent_on_media()),
                     )
                     .child(
                         div()
                             .absolute()
-                            .top(px(-PLAYHEAD_OVERHANG - 4.0))
+                            .top(px(-PLAYHEAD_OVERHANG - 2.0))
                             .left(relative(progress_pct as f32))
-                            .ml(px(-5.0))
-                            .size(px(10.0))
+                            .ml(px(-4.5))
+                            .size(px(9.0))
                             .rounded_full()
-                            .bg(theme::accent()),
+                            .bg(theme::accent_on_media()),
                     )
                     .child(playhead_pill(progress_pct as f32, current_time))
                     // Time badge, with the nearest strip frame once there

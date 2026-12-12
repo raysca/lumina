@@ -41,9 +41,18 @@ impl MediaContextMenu {
         };
         let is_trash = app.selection == AlbumSelection::Trash;
         let in_album = matches!(app.selection, AlbumSelection::Album(_));
-        let is_fav = item.is_favorite;
-        let is_video = item.media_type == lumina_core::MediaType::Video;
         let in_viewer = app.is_fullscreen_viewer;
+        let selected_count = app.get_selected_ids().len();
+        let can_compare =
+            !in_viewer && (2..=crate::app::present::COMPARE_MAX).contains(&selected_count);
+        // Match `batch_toggle_favorite`: "Unfavorite" only when every selected item
+        // is already favorited; otherwise clicking will favorite the selection.
+        let is_fav = if selected_count > 1 {
+            app.get_selected_items().iter().all(|it| it.is_favorite)
+        } else {
+            item.is_favorite
+        };
+        let is_video = item.media_type == lumina_core::MediaType::Video;
         let path = item.path.clone();
         let is_missing = app.missing_items.contains(&item.id);
 
@@ -109,6 +118,8 @@ impl MediaContextMenu {
                 div()
                     .id("media-context-menu-popover")
                     .debug_selector(|| "context-menu".to_string())
+                    .role(Role::Menu)
+                    .aria_label("Item actions")
                     .occlude()
                     .absolute()
                     .left(px(x))
@@ -118,21 +129,26 @@ impl MediaContextMenu {
                     .overflow_y_scroll()
                     .bg(theme::bg_float())
                     .border_1()
-                    .border_color(theme::line_2())
+                    .border_color(theme::line_rim())
                     .rounded(theme::RADIUS_LG)
                     .shadow_2xl()
                     .p_1()
                     .flex()
                     .flex_col()
                     .gap_0p5()
-                    // 1. Open in Viewer (not inside the viewer itself)
+                    // 1. Open in Viewer / Play Video (not inside the viewer itself)
                     .children((!in_viewer).then(|| {
                         let item_for_viewer = item.clone();
+                        let (label, shortcut) = if is_video {
+                            ("Play Video", Some("Space"))
+                        } else {
+                            ("Open in Viewer", Some("Space"))
+                        };
                         Self::render_menu_item(
                             &hover,
                             "preview-menu-btn",
-                            "Open in Viewer",
-                            Some("Space"),
+                            label,
+                            shortcut,
                             false,
                             cx.listener(move |this, _e: &ClickEvent, _w, cx| {
                                 this.close_context_menu(cx);
@@ -140,18 +156,17 @@ impl MediaContextMenu {
                             }),
                         )
                     }))
-                    // 2. Play Video (if video)
-                    .children((is_video && !in_viewer).then(|| {
-                        let item_for_vid = item.clone();
+                    // 2. Compare (2–9 selected items in the grid)
+                    .children(can_compare.then(|| {
                         Self::render_menu_item(
                             &hover,
-                            "play-video-menu-btn",
-                            "Play Video",
-                            Some("↵"),
+                            "compare-menu-btn",
+                            crate::i18n::t("command.compare"),
+                            Some("C"),
                             false,
-                            cx.listener(move |this, _e: &ClickEvent, _w, cx| {
+                            cx.listener(|this, _e: &ClickEvent, _w, cx| {
                                 this.close_context_menu(cx);
-                                this.open_viewer(item_for_vid.clone(), cx);
+                                this.open_compare(cx);
                             }),
                         )
                     }))
@@ -247,17 +262,19 @@ impl MediaContextMenu {
                             }),
                         )
                     }))
-                    .child(Self::render_menu_item(
-                        &hover,
-                        "context-new-album-with-selection",
-                        crate::i18n::t("command.new_album_with_selection"),
-                        None,
-                        false,
-                        cx.listener(|this, _e: &ClickEvent, _w, cx| {
-                            this.close_context_menu(cx);
-                            this.new_album_with_selection(cx);
-                        }),
-                    ))
+                    .children((!is_trash).then(|| {
+                        Self::render_menu_item(
+                            &hover,
+                            "context-new-album-with-selection",
+                            crate::i18n::t("command.new_album_with_selection"),
+                            None,
+                            false,
+                            cx.listener(|this, _e: &ClickEvent, _w, cx| {
+                                this.close_context_menu(cx);
+                                this.new_album_with_selection(cx);
+                            }),
+                        )
+                    }))
                     // 11. Export...
                     .child(Self::render_menu_item(
                         &hover,

@@ -291,13 +291,17 @@ fn section_header(
     let selector = format!("downloads-section-{key}");
     let action_selector = format!("downloads-section-{key}-action");
     let label: SharedString = t(&format!("downloads.section_{key}_action")).into();
-    // Retry all only when a failure can be retried.
-    let can_act = key != "attention"
-        || app
+    // Active pause/resume already lives in the page header; retry all shows
+    // only when a failure can be retried.
+    let can_act = match key {
+        "active" => false,
+        "attention" => app
             .downloads
             .entries
             .iter()
-            .any(|e| e.row.state == DownloadState::Failed && e.row.can_retry);
+            .any(|e| e.row.state == DownloadState::Failed && e.row.can_retry),
+        _ => true,
+    };
     let action = div()
         .id(SharedString::from(action_selector.clone()))
         .debug_selector(move || action_selector.clone())

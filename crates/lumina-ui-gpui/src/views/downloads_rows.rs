@@ -123,11 +123,20 @@ fn plain() -> (Rgba, Rgba) {
 }
 
 /// ✕: cancels a running row or removes any row.
-fn remove_button(id: i64, title: &SharedString, cx: &mut Context<LuminaApp>) -> Stateful<Div> {
+fn remove_button(
+    id: i64,
+    running: bool,
+    title: &SharedString,
+    cx: &mut Context<LuminaApp>,
+) -> Stateful<Div> {
     icon_button(
         format!("downloads-screen-remove-{id}"),
         Icon::X,
-        t("downloads.remove"),
+        t(if running {
+            "downloads.cancel"
+        } else {
+            "downloads.remove"
+        }),
         title,
         None,
         plain(),
@@ -275,7 +284,7 @@ pub(crate) fn card_row(
         ),
         _ => None,
     };
-    let remove = remove_button(id, &title, cx);
+    let remove = remove_button(id, row.state == DownloadState::Running, &title, cx);
     row_shell(app, entry, cx)
         .px(px(16.0))
         .py(px(14.0))
@@ -383,7 +392,7 @@ pub(crate) fn queued_row(
     };
     let lead = mono(format!("{}", n + 1), theme::t3()).w(px(16.0));
     let title = title_of(entry);
-    let remove = remove_button(id, &title, cx);
+    let remove = remove_button(id, false, &title, cx);
     compact_row(app, entry, lead, meta, theme::t2(), cx)
         .when(before.is_some() && id > 0, |r| {
             r.child(

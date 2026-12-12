@@ -18,46 +18,84 @@ pub(crate) const PILL_HEIGHT: f32 = 42.0;
 const PILL_BOTTOM: f32 = 24.0;
 
 impl LuminaApp {
-    /// The pill's bottom offset in the grid column, or `None` where it is
-    /// hidden: the map, Duplicates, an empty or loading view, the viewer.
-    pub(crate) fn zoom_pill_bottom(&self) -> Option<f32> {
-        let hidden = self.selection == AlbumSelection::Duplicates
+    /// Whether the zoom pill's controls apply to the current view.
+    pub(crate) fn zoom_pill_shown(&self) -> bool {
+        !(self.selection == AlbumSelection::Duplicates
             || self.map_shown()
             || self.is_fullscreen_viewer
-            || self.displayed_count() == 0;
-        (!hidden).then(|| {
-            if self.selection_dock_shown() {
-                ABOVE_DOCK
-            } else {
-                PILL_BOTTOM
-            }
-        })
+            || self.displayed_count() == 0)
     }
 
-    pub(crate) fn render_zoom_pill(&self, cx: &mut Context<Self>) -> AnyElement {
-        let Some(bottom) = self.zoom_pill_bottom() else {
-            return Empty.into_any_element();
+    /// True when the grid column is wide enough to tuck the zoom pill to the
+    /// right of the centred selection dock on the same horizontal row without
+    /// overlapping or occluding any dock button.
+    pub(crate) fn zoom_pill_fits_beside_dock(&self) -> bool {
+        let (sidebar_w, right_w) = self.panel_widths();
+        let win_w = self
+            .window_bounds
+            .map_or(crate::views::grid::DEFAULT_WINDOW_WIDTH, |(_, _, w, _)| w);
+        let rail_w = if self.timeline_rail_shown() {
+            crate::views::grid::YEAR_RAIL_WIDTH
+        } else {
+            0.0
         };
-        let pill = div()
+        let center_w = (win_w - sidebar_w - right_w - rail_w).max(0.0);
+        // Conservative upper bounds for the centred dock (with Share on macOS)
+        // and the zoom pill (wider in Mosaic with Years/Months/Days).
+        let dock_w = 520.0;
+        let pill_w = if self.mosaic_shown() { 260.0 } else { 84.0 };
+        center_w >= dock_w + 2.0 * (pill_w + 32.0)
+    }
+
+    /// The standalone zoom pill's bottom offset in the grid column, or `None`
+    /// when hidden or paired side-by-side inside the selection dock's single
+    /// bottom floating shelf. On narrow canvases where pairing would overlap
+    /// the dock, it stacks cleanly above at [`ABOVE_DOCK`].
+    pub(crate) fn zoom_pill_bottom(&self) -> Option<f32> {
+        if !self.zoom_pill_shown() {
+            return None;
+        }
+        if self.selection_dock_shown() {
+            (!self.zoom_pill_fits_beside_dock()).then_some(ABOVE_DOCK)
+        } else {
+            Some(PILL_BOTTOM)
+        }
+    }
+
+    /// The floating pill itself, shared between standalone mode (`PILL_HEIGHT`)
+    /// and the unified bottom shelf beside the selection dock (`DOCK_HEIGHT`).
+    pub(crate) fn render_zoom_pill_card(
+        &self,
+        height: f32,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        div()
             .id("grid-zoom-pill")
             .debug_selector(|| "grid-zoom-pill".to_string())
             // Clicks on the pill (its padding included) must not reach the
             // grid, which would clear the selection or start a marquee.
             .occlude()
-            .h(px(PILL_HEIGHT))
+            .h(px(height))
             .px(px(6.0))
             .flex()
             .flex_row()
             .items_center()
             .gap(px(3.0))
             .rounded_full()
-            .bg(theme::bg_float())
+            .bg(theme::hud_surface())
             .border_1()
-            .border_color(theme::line_2())
+            .border_color(theme::line_rim())
             .shadow_lg()
             .children(self.render_group_segments(cx))
             .child(self.zoom_pill_button("grid-zoom-out", Icon::ZoomOut, -1, cx))
-            .child(self.zoom_pill_button("grid-zoom-in", Icon::ZoomIn, 1, cx));
+            .child(self.zoom_pill_button("grid-zoom-in", Icon::ZoomIn, 1, cx))
+    }
+
+    pub(crate) fn render_zoom_pill(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(bottom) = self.zoom_pill_bottom() else {
+            return Empty.into_any_element();
+        };
+        let pill = self.render_zoom_pill_card(PILL_HEIGHT, cx);
         // The wrapper has no hitbox, so the grid around the pill still gets
         // clicks and marquee drags.
         div()

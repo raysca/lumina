@@ -57,7 +57,24 @@ pub(super) fn stage_width(this: &LuminaApp) -> Option<f32> {
 pub struct MediaViewer;
 
 impl MediaViewer {
+    #[cfg(test)]
     pub fn render(this: &LuminaApp, cx: &mut Context<LuminaApp>) -> AnyElement {
+        Self::render_inner(this, None, cx)
+    }
+
+    pub fn render_in_window(
+        this: &LuminaApp,
+        window: &Window,
+        cx: &mut Context<LuminaApp>,
+    ) -> AnyElement {
+        Self::render_inner(this, Some(window), cx)
+    }
+
+    fn render_inner(
+        this: &LuminaApp,
+        window: Option<&Window>,
+        cx: &mut Context<LuminaApp>,
+    ) -> AnyElement {
         let item = match this.selected_item.as_ref() {
             Some(it) => it,
             None => return Empty.into_any_element(),
@@ -94,7 +111,10 @@ impl MediaViewer {
                 Some(hide) => div()
                     .w_full()
                     .child(crate::motion::fade_out(
-                        div().w_full().child(ViewerTopBar::render(this, item, cx)),
+                        div()
+                            .w_full()
+                            .bg(theme::immersive_hud_bg())
+                            .child(ViewerTopBar::render(this, item, window, cx)),
                         ElementId::NamedInteger("viewer-hud-top-out".into(), hide),
                     ))
                     .into_any_element(),
@@ -103,13 +123,16 @@ impl MediaViewer {
         } else if is_immersive {
             // The HUD fades back in after an idle hide.
             crate::motion::fade_in(
-                div().w_full().child(ViewerTopBar::render(this, item, cx)),
+                div()
+                    .w_full()
+                    .bg(theme::immersive_hud_bg())
+                    .child(ViewerTopBar::render(this, item, window, cx)),
                 "viewer-hud-top-in",
                 crate::motion::HUD_IN,
             )
             .into_any_element()
         } else {
-            ViewerTopBar::render(this, item, cx).into_any_element()
+            ViewerTopBar::render(this, item, window, cx).into_any_element()
         };
         let transport = if presenting || !is_video || this.video.in_pip {
             Empty.into_any_element()
@@ -119,7 +142,10 @@ impl MediaViewer {
                 Some(hide) => div()
                     .w_full()
                     .child(crate::motion::fade_out(
-                        div().w_full().child(ViewerTransport::render(this, cx)),
+                        div()
+                            .w_full()
+                            .bg(theme::immersive_hud_bg())
+                            .child(ViewerTransport::render(this, cx)),
                         ElementId::NamedInteger("viewer-hud-transport-out".into(), hide),
                     ))
                     .into_any_element(),
@@ -127,7 +153,10 @@ impl MediaViewer {
             }
         } else if is_immersive {
             crate::motion::fade_in(
-                div().w_full().child(ViewerTransport::render(this, cx)),
+                div()
+                    .w_full()
+                    .bg(theme::immersive_hud_bg())
+                    .child(ViewerTransport::render(this, cx)),
                 "viewer-hud-transport-in",
                 crate::motion::HUD_IN,
             )
@@ -246,9 +275,6 @@ impl MediaViewer {
                     .child(
                         div()
                             .id("viewer-hud-top")
-                            // Over the black immersive backdrop: the bar
-                            // takes the stage colour, as the transport does.
-                            .bg(theme::bg_stage())
                             .absolute()
                             .top_0()
                             .left_0()
@@ -263,7 +289,6 @@ impl MediaViewer {
                             .bottom_0()
                             .left_0()
                             .right(transport_right)
-                            .bg(theme::bg_stage())
                             .child(transport),
                     )
             });
@@ -286,6 +311,9 @@ impl MediaViewer {
                 div()
                     .id("viewer-info-drawer")
                     .debug_selector(|| "viewer-info-drawer".to_string())
+                    .on_hover(cx.listener(|this, on: &bool, _w, _cx| {
+                        this.set_pointer_on_hud(*on);
+                    }))
                     // Keep clicks inside the panel from reaching the media
                     // canvas or the grid behind.
                     .occlude()

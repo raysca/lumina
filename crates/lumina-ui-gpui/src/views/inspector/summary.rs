@@ -11,7 +11,9 @@ use crate::i18n::{t, t_with};
 use crate::icons::{render_icon, Icon};
 use crate::theme::{self, ChipKind};
 use crate::views::inspector::body::format_bytes;
-use crate::views::inspector::capture::{capture_rows, render_capture_row};
+use crate::views::inspector::capture::{
+    camera_lens_rows, render_capture_row, render_optical_strip,
+};
 use crate::views::inspector::location_card::render_location_section;
 use crate::views::inspector::summary_video::{render_video_sections, VideoPanel};
 use crate::views::inspector::tabs::tags::{render_suggestions, Suggestion};
@@ -32,10 +34,13 @@ pub fn render_summary_body(
     rating: u8,
     star_pop: Option<(u8, ElementId)>,
     color_label: Option<u8>,
+    flag: lumina_core::Flag,
     focal_35mm: Option<u32>,
     video: Option<VideoPanel>,
 ) -> AnyElement {
-    let capture = capture_rows(item, focal_35mm);
+    let camera_rows = camera_lens_rows(item);
+    let optical_strip = render_optical_strip(item, focal_35mm);
+    let has_capture = !camera_rows.is_empty() || optical_strip.is_some();
     let app_info = weak_app.clone();
     let app_reveal = weak_app.clone();
     let path = item.path.clone();
@@ -48,7 +53,7 @@ pub fn render_summary_body(
         .p(px(20.0))
         .flex()
         .flex_col()
-        .gap(px(22.0))
+        .gap(px(20.0))
         .child(render_file_header(item))
         .children(
             video
@@ -57,14 +62,23 @@ pub fn render_summary_body(
                 .flatten(),
         )
         // Rows are omitted one by one and the section with them: no "—" rows.
-        .when(!capture.is_empty(), |body| {
+        .when(has_capture, |body| {
             body.child(
                 section(
                     "inspector.capture",
                     div()
                         .flex()
                         .flex_col()
-                        .children(capture.into_iter().map(render_capture_row)),
+                        .gap_2()
+                        .when(!camera_rows.is_empty(), |col| {
+                            col.child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .children(camera_rows.into_iter().map(render_capture_row)),
+                            )
+                        })
+                        .children(optical_strip),
                 )
                 .debug_selector(|| "inspector-capture".to_string()),
             )
@@ -73,10 +87,18 @@ pub fn render_summary_body(
             "inspector.rating",
             div()
                 .flex()
-                .flex_row()
-                .items_center()
-                .child(render_stars(weak_app.clone(), rating, star_pop))
-                .child(div().flex_1())
+                .flex_col()
+                .gap_2()
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(render_stars(weak_app.clone(), rating, star_pop))
+                        .child(render_flag_pills(weak_app.clone(), flag)),
+                )
                 .child(render_label_dots(weak_app.clone(), color_label)),
         ))
         .children(render_location_section(weak_app.clone(), item))
@@ -129,6 +151,8 @@ pub fn render_summary_body(
                 .child(
                     theme::control("inspector-get-info-btn")
                         .debug_selector(|| "inspector-get-info".to_string())
+                        .role(Role::Button)
+                        .aria_label(t("inspector.get_info"))
                         .flex_1()
                         .justify_center()
                         .tooltip(theme::tooltip_label(t("inspector.get_info_tooltip")))
@@ -142,6 +166,8 @@ pub fn render_summary_body(
                 .child(
                     theme::control("inspector-reveal-btn")
                         .debug_selector(|| "inspector-reveal".to_string())
+                        .role(Role::Button)
+                        .aria_label(t("inspector.reveal"))
                         .flex_1()
                         .justify_center()
                         .child(t("inspector.reveal"))
@@ -289,17 +315,25 @@ pub(super) fn render_stars(
                 theme::rating_unset()
             };
             // 22px targets; clicking the current rating clears it.
+            let star_label = if star == 1 {
+                t("inspector.star_one")
+            } else {
+                t_with("inspector.star_other", &[&star.to_string()])
+            };
             div()
                 .id(ElementId::NamedInteger(
                     "inspector-star".into(),
                     star as u64,
                 ))
                 .debug_selector(move || format!("inspector-star-{star}"))
-                .tooltip(theme::tooltip_label(if star == 1 {
-                    t("inspector.star_one")
+                .role(Role::Button)
+                .aria_label(star_label.clone())
+                .aria_toggled(if filled {
+                    Toggled::True
                 } else {
-                    t_with("inspector.star_other", &[&star.to_string()])
-                }))
+                    Toggled::False
+                })
+                .tooltip(theme::tooltip_label(star_label))
                 .size(px(22.0))
                 .flex()
                 .items_center()
@@ -319,6 +353,63 @@ pub(super) fn render_stars(
                     }
                 })
         }))
+}
+
+fn render_flag_pills(weak_app: WeakEntity<LuminaApp>, flag: lumina_core::Flag) -> Div {
+    let pill = |id: &'static str,
+                target: lumina_core::Flag,
+                icon: Icon,
+                label: String,
+                active_color: Rgba| {
+        let on = flag == target;
+        let app = weak_app.clone();
+        div()
+            .id(id)
+            .debug_selector(move || id.to_string())
+            .role(Role::Button)
+            .aria_label(label.clone())
+            .aria_toggled(if on { Toggled::True } else { Toggled::False })
+            .tooltip(theme::tooltip_label(label))
+            .size(px(24.0))
+            .rounded(theme::RADIUS_SM)
+            .border_1()
+            .border_color(if on { active_color } else { theme::line() })
+            .bg(if on { theme::bg_3() } else { theme::bg_2() })
+            .hover(|s| s.bg(theme::bg_3()))
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .child(render_icon(
+                icon,
+                theme::ICON_XS,
+                if on { active_color } else { theme::t2() },
+            ))
+            .on_click(move |_e, _w, cx| {
+                if let Some(app) = app.upgrade() {
+                    app.update(cx, |this, cx| this.set_flag_selected(target, cx));
+                }
+            })
+    };
+    div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap_1()
+        .child(pill(
+            "inspector-flag-pick",
+            lumina_core::Flag::Pick,
+            Icon::Check,
+            format!("{} (P)", t("command.flag_pick")),
+            theme::positive(),
+        ))
+        .child(pill(
+            "inspector-flag-reject",
+            lumina_core::Flag::Reject,
+            Icon::X,
+            format!("{} (X)", t("command.flag_reject")),
+            theme::danger(),
+        ))
 }
 
 fn render_label_dots(weak_app: WeakEntity<LuminaApp>, color_label: Option<u8>) -> Div {
@@ -471,7 +562,7 @@ fn render_tag_remove(weak_app: WeakEntity<LuminaApp>, tag: String) -> Stateful<D
         .aria_label(t_with("inspector.remove_tag_label", &[&tag]))
         .tooltip(theme::tooltip_label(t("inspector.remove_tag")))
         .flex_none()
-        .size(px(14.0))
+        .size(px(20.0))
         .flex()
         .items_center()
         .justify_center()

@@ -179,6 +179,32 @@ fn albums_overview_counts_albums_and_its_tabs_take_clicks_keys_and_palette() {
         );
     });
 
+    // On Smart Albums tab, both clicking and pressing Enter on the focused
+    // primary CTA open the Smart Album builder.
+    click(vcx, "new-album-page-btn");
+    view.update(vcx, |app, cx| {
+        assert!(
+            app.album_draft.modal_open,
+            "New Smart Album button opens the Smart Album builder on the Smart Albums tab"
+        );
+        app.close_album_builder(cx);
+        app.albums.overview.focus = Some(crate::app::albums_overview::OverviewFocus::NewAlbum);
+        cx.notify();
+    });
+    render_ui(vcx);
+    focus_app(vcx, &view);
+    keystrokes(vcx, "enter");
+    view.update(vcx, |app, cx| {
+        assert!(
+            app.album_draft.modal_open,
+            "Enter on focused New Smart Album button opens the Smart Album builder"
+        );
+        app.close_album_builder(cx);
+    });
+    render_ui(vcx);
+
+    // Back on the Albums tab, the header primary CTA creates a new album.
+    run_palette_command(vcx, &view, "Show Albums Tab");
     click(vcx, "new-album-page-btn");
     let albums = engine.list_albums_with_counts();
     assert_eq!(albums.len(), 3, "New Album creates an album in the catalog");

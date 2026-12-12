@@ -302,21 +302,25 @@ fn zoom_pill_buttons_walk_the_size_ladder() {
     click(vcx, "grid-zoom-out");
     assert_eq!(columns(&view, vcx), 4, "grid-zoom-out walks 3 → 4");
 
-    // A click on the pill's padding is absorbed: it must not reach the grid
-    // and clear the selection.
+    // Selecting an item pairs the selection dock and the zoom pill on one
+    // single horizontal floating shelf (never vertically double-stacked), and
+    // a click on the pill's padding is absorbed rather than clearing selection.
     view.update(vcx, |app, cx| app.select_index(0, cx));
     render_ui(vcx);
-    let pill = vcx.debug_bounds("grid-zoom-pill").unwrap();
+    let pill = vcx
+        .debug_bounds("grid-zoom-pill")
+        .expect("the zoom pill stays reachable beside the selection dock");
     let dock = vcx
         .debug_bounds("multi-select-action-dock")
         .expect("the selection dock shows");
     assert!(
         (f32::from(dock.size.height) - crate::app::render::overlays::DOCK_HEIGHT).abs() <= 0.5,
-        "DOCK_HEIGHT matches the drawn dock, which the pill and toast stack on: dock={dock:?}"
+        "DOCK_HEIGHT matches the drawn dock, which toasts stack on: dock={dock:?}"
     );
     assert!(
-        pill.bottom() <= dock.top(),
-        "the pill stacks above the selection dock: pill={pill:?} dock={dock:?}"
+        (f32::from(pill.center().y) - f32::from(dock.center().y)).abs() <= 1.0
+            && dock.right() <= pill.left(),
+        "the zoom pill sits beside the selection dock on one horizontal shelf: pill={pill:?} dock={dock:?}"
     );
     vcx.simulate_click(
         gpui::point(pill.left() + gpui::px(2.0), pill.center().y),
@@ -328,13 +332,13 @@ fn zoom_pill_buttons_walk_the_size_ladder() {
         "a click on the pill must not fall through to the grid"
     );
 
-    // A toast stacks above the pill and the dock.
+    // A toast stacks directly above the single floating shelf.
     view.update(vcx, |app, cx| app.show_toast("Saved", cx));
     render_ui(vcx);
     let toast = vcx.debug_bounds("toast").expect("toast");
     assert!(
-        toast.bottom() <= pill.top(),
-        "the toast stacks above the pill: toast={toast:?} pill={pill:?}"
+        toast.bottom() <= dock.top() && toast.bottom() <= pill.top(),
+        "the toast stacks above the single floating shelf: toast={toast:?} dock={dock:?} pill={pill:?}"
     );
     view.update(vcx, |app, cx| {
         app.clear_selection(cx);

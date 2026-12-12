@@ -3,6 +3,7 @@
 //! Original and Done. Keys are in
 //! `app/keymap/modals/`; state and actions in `app/quick_edit.rs`.
 
+use gpui::prelude::FluentBuilder;
 use gpui::*;
 
 use crate::app::crop::CropAspect;
@@ -188,8 +189,11 @@ pub fn render(this: &LuminaApp, cx: &mut Context<LuminaApp>) -> AnyElement {
                 .flex_row()
                 .items_center()
                 .gap_3()
-                // Traffic lights spacer, as in the top bar.
-                .child(div().w(px(64.0)))
+                // Traffic lights spacer on macOS windowed only, as in the top bar.
+                .when(
+                    cfg!(target_os = "macos") && !this.is_immersive_fullscreen,
+                    |left| left.child(div().w(px(64.0))),
+                )
                 .child(
                     bar_button(
                         "edit-cancel",

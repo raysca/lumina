@@ -125,7 +125,7 @@ pub(crate) struct PageTab {
     pub active: bool,
 }
 
-/// The tab bar under the page header: 51.5 high,
+/// The tab bar under the page header: 52 high,
 /// tabs 34 high with a mono count. The active tab sits on bg-2; it takes
 /// the focus ring while the bar has keyboard focus (`focused`). A click
 /// calls `on_select` with the tab's id.
@@ -142,7 +142,7 @@ pub(crate) fn page_tabs(
         .role(Role::TabList)
         .aria_label(label.into())
         .w_full()
-        .h(px(51.5))
+        .h(px(52.0))
         .flex_shrink_0()
         .px(px(28.0))
         .border_b_1()
@@ -226,9 +226,9 @@ pub(crate) fn text_marker(kind: &'static str, text: &SharedString) -> Option<Div
     })
 }
 
-/// 32×32 header button: bg-2, 8px radius, `line` outline, 15px icon; bg-3
-/// and t1 while `on`. `selector` doubles as the element id. `label` is the
-/// accessible name; the tooltip adds the `shortcut`.
+/// 32×32 borderless studio header button: transparent idle, `bg-2` on hover,
+/// `bg-3` with a specular rim while `on`. `selector` doubles as the element id.
+/// `label` is the accessible name; the tooltip adds the `shortcut`.
 pub(crate) fn header_icon_button(
     selector: &'static str,
     icon: Icon,
@@ -252,11 +252,22 @@ pub(crate) fn header_icon_button(
         .flex()
         .items_center()
         .justify_center()
-        .rounded(theme::RADIUS_LG)
+        .rounded(theme::RADIUS_MD)
         .border_1()
-        .border_color(theme::line())
-        .bg(if on { theme::bg_3() } else { theme::bg_2() })
-        .hover(|s| s.bg(theme::bg_3()))
+        .border_color(if on {
+            theme::line_rim()
+        } else {
+            theme::card_surface()
+        })
+        .bg(if on {
+            theme::bg_3()
+        } else {
+            theme::card_surface()
+        })
+        .hover(|s| {
+            s.bg(if on { theme::bg_3() } else { theme::bg_2() })
+                .border_color(theme::line())
+        })
         .cursor_pointer()
         .child(render_icon(
             icon,
@@ -265,8 +276,9 @@ pub(crate) fn header_icon_button(
         ))
 }
 
-/// The header's primary action: accent, 8px radius, 32 high, icon 14 and a
-/// 12.5/600 label.
+/// The header's primary action: quiet elevated neutral studio pill (`bg-2` with
+/// `line_rim`), keeping Optical Amber reserved for selection and modal commits
+/// so nothing in the top bar biases photo color judgment.
 pub(crate) fn header_primary_button(
     selector: &'static str,
     icon: Icon,
@@ -287,14 +299,16 @@ pub(crate) fn header_primary_button(
         .flex_row()
         .items_center()
         .gap(px(7.0))
-        .rounded(theme::RADIUS_LG)
-        .bg(theme::accent())
-        .hover(|s| s.bg(theme::accent_hover()))
+        .rounded(theme::RADIUS_MD)
+        .bg(theme::bg_2())
+        .border_1()
+        .border_color(theme::line_rim())
+        .hover(|s| s.bg(theme::bg_3()))
         .cursor_pointer()
         .text_size(theme::TEXT_SMALL)
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(theme::on_accent())
-        .child(render_icon(icon, theme::ICON_SM, theme::on_accent()))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(theme::t1())
+        .child(render_icon(icon, theme::ICON_SM, theme::t2()))
         .child(label)
 }
 

@@ -36,6 +36,8 @@ pub(super) fn render_albums_section(
                 .aria_label(t("command.show_albums"))
                 .tooltip(theme::tooltip_label(t("command.show_albums")))
                 .cursor_pointer()
+                .rounded(theme::RADIUS_SM)
+                .hover(|s| s.bg(theme::bg_2()))
                 .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
                     this.show_albums_overview(cx);
                 }))
@@ -44,9 +46,9 @@ pub(super) fn render_albums_section(
                 .justify_between()
                 .items_center()
                 .px(px(10.0))
-                // 5px under the label: this plus the rows gap of 3.
-                .pb(px(2.0))
-                .child(theme::section_label(t("sidebar.albums"))),
+                .py(px(2.0))
+                .child(theme::section_label(t("sidebar.albums")))
+                .child(render_icon(Icon::ChevronRight, theme::ICON_XS, theme::t3())),
         )
         .children(
             this.albums
@@ -133,11 +135,15 @@ fn render_album_row(this: &LuminaApp, album: &Album, cx: &mut Context<LuminaApp>
             .debug_selector(move || format!("{name}-{id}"))
             .role(Role::Button)
             .aria_label(t(tooltip))
-            // Row actions appear on hover only, like the smart albums'.
-            .opacity(0.0)
+            // Visible when the row is active (keyboard-accessible) or hovered, like smart albums.
+            .opacity(if is_active { 1.0 } else { 0.0 })
             .group_hover("album-row", |s| s.opacity(1.0))
-            .px_1()
+            .size(px(20.0))
+            .flex()
+            .items_center()
+            .justify_center()
             .rounded(theme::RADIUS_SM)
+            .hover(|s| s.bg(theme::bg_3()))
             .cursor_pointer()
             .tooltip(theme::tooltip_label(t(tooltip)))
             .child(render_icon(icon, theme::ICON_XS, theme::t2()))

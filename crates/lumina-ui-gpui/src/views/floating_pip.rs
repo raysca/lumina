@@ -82,7 +82,7 @@ pub struct FloatingPipPlayerView {
 fn pip_control(
     id: &'static str,
     icon: Icon,
-    icon_size: f32,
+    icon_size: Pixels,
     label: impl Into<SharedString>,
 ) -> Stateful<Div> {
     let label = label.into();
@@ -99,11 +99,11 @@ fn pip_control(
         .items_center()
         .justify_center()
         .cursor_pointer()
-        .child(render_icon(icon, px(icon_size), theme::on_media()))
+        .child(render_icon(icon, icon_size, theme::on_media()))
 }
 
 /// Round transport control (skip, play, mute).
-fn pip_button(id: &'static str, icon: Icon, icon_size: f32, label: String) -> Stateful<Div> {
+fn pip_button(id: &'static str, icon: Icon, icon_size: Pixels, label: String) -> Stateful<Div> {
     pip_control(id, icon, icon_size, label)
         .rounded_full()
         .hover(|s| s.bg(theme::media_scrim()))
@@ -111,7 +111,7 @@ fn pip_button(id: &'static str, icon: Icon, icon_size: f32, label: String) -> St
 
 /// Square top-right control on a scrim (Expand, Close).
 fn pip_chrome_button(id: &'static str, icon: Icon, label: String) -> Stateful<Div> {
-    pip_control(id, icon, 12.0, label)
+    pip_control(id, icon, theme::ICON_XS, label)
         .rounded(theme::RADIUS_MD)
         .bg(theme::media_scrim())
         .hover(|s| s.bg(theme::media_scrim().alpha(0.85)))
@@ -230,9 +230,12 @@ impl Render for FloatingPipPlayerView {
             .debug_selector(|| "pip-scrub-track".to_string())
             .role(Role::Slider)
             .aria_label(t("pip.seek"))
+            .aria_numeric_value(current_time)
+            .aria_min_numeric_value(0.0)
+            .aria_max_numeric_value(duration.max(0.0))
             .flex_1()
             .min_w_0()
-            .h(px(14.0))
+            .h(px(20.0))
             .relative()
             .cursor_pointer()
             .on_mouse_down(MouseButton::Left, {
@@ -264,13 +267,13 @@ impl Render for FloatingPipPlayerView {
                 }
             })
             .child(div().absolute().inset_0())
-            // 4px rail, played portion in accent.
+            // 4px rail, played portion in accent_on_media (always luminous over black).
             .child(
                 div()
                     .absolute()
                     .left_0()
                     .right_0()
-                    .top(px(5.0))
+                    .top(px(8.0))
                     .h(px(4.0))
                     .rounded_full()
                     .bg(theme::on_media().opacity(0.2))
@@ -279,14 +282,14 @@ impl Render for FloatingPipPlayerView {
                             .h_full()
                             .w(relative(progress))
                             .rounded_full()
-                            .bg(theme::accent()),
+                            .bg(theme::accent_on_media()),
                     ),
             )
             // 10px knob centred on the playhead.
             .child(
                 div()
                     .absolute()
-                    .top(px(2.0))
+                    .top(px(5.0))
                     .left(relative(progress))
                     .ml(px(-5.0))
                     .size(px(10.0))
@@ -329,7 +332,7 @@ impl Render for FloatingPipPlayerView {
             // own shadow and corner clip come from macOS.
             .rounded(theme::RADIUS_XL)
             .border_1()
-            .border_color(theme::line_2())
+            .border_color(theme::pip_border())
             .relative()
             .overflow_hidden()
             // Video surface; drags the window from anywhere.
@@ -496,7 +499,7 @@ impl Render for FloatingPipPlayerView {
                                 pip_button(
                                     "pip-skip-back",
                                     Icon::StepBack,
-                                    13.0,
+                                    theme::ICON_SM,
                                     t(if has_chapters {
                                         "pip.previous_chapter"
                                     } else {
@@ -509,7 +512,7 @@ impl Render for FloatingPipPlayerView {
                                 pip_button(
                                     "pip-play-pause",
                                     if is_playing { Icon::Pause } else { Icon::Play },
-                                    16.0,
+                                    theme::ICON_MD,
                                     t(if is_playing { "pip.pause" } else { "pip.play" }),
                                 )
                                 .on_click(on_app(LuminaApp::toggle_video_play)),
@@ -518,7 +521,7 @@ impl Render for FloatingPipPlayerView {
                                 pip_button(
                                     "pip-skip-forward",
                                     Icon::StepForward,
-                                    13.0,
+                                    theme::ICON_SM,
                                     t(if has_chapters {
                                         "pip.next_chapter"
                                     } else {
@@ -538,7 +541,7 @@ impl Render for FloatingPipPlayerView {
                                     } else {
                                         Icon::Volume
                                     },
-                                    13.0,
+                                    theme::ICON_SM,
                                     t(if is_muted { "pip.unmute" } else { "pip.mute" }),
                                 )
                                 .on_click(on_app(LuminaApp::toggle_video_mute)),

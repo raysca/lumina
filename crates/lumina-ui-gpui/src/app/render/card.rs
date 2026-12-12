@@ -25,9 +25,9 @@ const BADGE_H: f32 = 18.0;
 /// How far the selection ring reaches outside the tile: a 1px gap plus the
 /// 2px border. Half the 6px tile gap, so adjacent selected rings never meet.
 const RING_OUTSET: f32 = 3.0;
-/// Corner radius of a captioned Videos thumb (5 in the design; the theme
-/// has 4 and 6 only).
-const VIDEO_THUMB_RADIUS: f32 = 5.0;
+/// Corner radius of a captioned Videos thumb (aligned with the optical
+/// contact-sheet `RADIUS_XS` tile geometry).
+const VIDEO_THUMB_RADIUS: f32 = 2.0;
 
 impl LuminaApp {
     /// Renders the card for `item` at view position `index`. `size` is the
@@ -94,7 +94,7 @@ impl LuminaApp {
         } else if album_tiles {
             (px(ALBUM_TILE_RADIUS), RING_OUTSET)
         } else {
-            (theme::RADIUS_SM, RING_OUTSET)
+            (theme::RADIUS_XS, RING_OUTSET)
         };
         let in_trash = self.selection == AlbumSelection::Trash;
         let has_texture = tex.is_some();
@@ -109,7 +109,13 @@ impl LuminaApp {
                 .as_ref()
                 .is_some_and(|s| s.thumb_is_fresh(item.id));
         let photo_background: Background = if has_texture {
-            theme::card_surface().into()
+            // In Fit mode, give non-square thumbnails a quiet darkroom mat so
+            // selection rings never float in empty background void.
+            if fit_mode {
+                theme::bg_1().into()
+            } else {
+                theme::card_surface().into()
+            }
         } else {
             linear_gradient(
                 135.0,
@@ -345,7 +351,7 @@ impl LuminaApp {
                             }))
                             .h(px(BADGE_H))
                             .px(px(5.0))
-                            .rounded(theme::RADIUS_SM)
+                            .rounded(theme::RADIUS_XS)
                             .bg(theme::media_scrim())
                             .flex()
                             .flex_row()
@@ -472,7 +478,7 @@ fn square_badge(id: ElementId, label: &'static str, icon: Icon, color: Rgba) -> 
         .role(Role::Image)
         .aria_label(label)
         .size(px(20.0))
-        .rounded(theme::RADIUS_SM)
+        .rounded(theme::RADIUS_XS)
         .bg(theme::media_scrim())
         .flex()
         .items_center()
@@ -504,14 +510,15 @@ fn missing_badge(item_id_num: usize) -> impl IntoElement {
     .debug_selector(move || format!("grid-missing-badge-{item_id_num}"))
 }
 
-/// Favourite: an outline heart on the photo with no backing.
+/// Favourite: a heart on a matching dark scrim so it stays legible over light photos.
 fn fav_badge(item_id_num: usize) -> impl IntoElement {
-    div()
-        .id(("media-card-fav", item_id_num as u64))
-        .debug_selector(move || format!("media-card-fav-{item_id_num}"))
-        .role(Role::Image)
-        .aria_label("Favorite")
-        .child(render_icon(Icon::Heart, theme::ICON_SM, theme::on_media()))
+    square_badge(
+        ("media-card-fav", item_id_num as u64).into(),
+        "Favorite",
+        Icon::Heart,
+        theme::on_media(),
+    )
+    .debug_selector(move || format!("media-card-fav-{item_id_num}"))
 }
 
 /// Selection-mode check circle: accent with a check when selected, a
@@ -533,10 +540,14 @@ fn check_circle(item_id_num: usize, selected: bool) -> Stateful<Div> {
         .items_center()
         .justify_center()
         .when(selected, |d| {
-            d.bg(theme::accent()).child(
+            d.bg(theme::accent_on_media()).child(
                 div()
                     .debug_selector(move || format!("media-card-check-mark-{item_id_num}"))
-                    .child(render_icon(Icon::Check, theme::ICON_SM, theme::on_accent())),
+                    .child(render_icon(
+                        Icon::Check,
+                        theme::ICON_SM,
+                        theme::on_accent_media(),
+                    )),
             )
         })
         .when(!selected, |d| d.bg(theme::check_idle()))
@@ -551,7 +562,7 @@ fn pill_badge(id: ElementId) -> Stateful<Div> {
         .bottom(px(BADGE_INSET))
         .h(px(BADGE_H))
         .px(px(6.0))
-        .rounded(theme::RADIUS_SM)
+        .rounded(theme::RADIUS_XS)
         .bg(theme::media_scrim())
         .font_family(theme::FONT_SANS)
         .font_features(theme::tabular_figures())

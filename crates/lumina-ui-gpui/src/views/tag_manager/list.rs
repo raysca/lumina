@@ -249,6 +249,9 @@ fn render_row(
     div()
         .id(ElementId::Name(format!("modal-tag-row-{tag}").into()))
         .debug_selector(move || row_selector.clone())
+        .role(Role::ListItem)
+        .aria_label(tag.to_string())
+        .aria_selected(focused)
         .relative()
         .w_full()
         .h(px(ROW_HEIGHT))
@@ -472,6 +475,12 @@ enum Check {
 fn checkbox(id: impl Into<ElementId>, state: Check) -> Stateful<Div> {
     div()
         .id(id)
+        .role(Role::CheckBox)
+        .aria_toggled(match state {
+            Check::On => Toggled::True,
+            Check::Mixed => Toggled::Mixed,
+            Check::Off => Toggled::False,
+        })
         .size(px(16.0))
         .flex_shrink_0()
         .rounded(theme::RADIUS_SM)

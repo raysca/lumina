@@ -41,10 +41,9 @@ impl LuminaEngine {
         }
         let report = self.import_sidecars_locked(&ids)?;
         if let Some((path, err)) = report.failed.first() {
-            log::warn!(
-                "could not read {} sidecar(s) back, first {path:?}: {err}",
-                report.failed.len()
-            );
+            let n = report.failed.len();
+            let noun = if n == 1 { "sidecar" } else { "sidecars" };
+            log::warn!("could not read {n} {noun} back, first {path:?}: {err}");
         }
         self.catalog.set_config(SIDECAR_RECOVERY_KEY, "0")?;
         // Edits made while the key was set skipped these sidecars; write
@@ -112,16 +111,14 @@ impl LuminaEngine {
             }
         }
         if let Some((first, err)) = report.failed.first() {
-            log::warn!(
-                "could not write {} XMP sidecar(s), first {first:?}: {err}",
-                report.failed.len()
-            );
+            let n = report.failed.len();
+            let noun = if n == 1 { "sidecar" } else { "sidecars" };
+            log::warn!("could not write {n} XMP {noun}, first {first:?}: {err}");
         }
         if let Some(first) = report.skipped_foreign.first() {
-            log::warn!(
-                "left {} XMP sidecar(s) written by another app unchanged, first {first:?}",
-                report.skipped_foreign.len()
-            );
+            let n = report.skipped_foreign.len();
+            let noun = if n == 1 { "sidecar" } else { "sidecars" };
+            log::warn!("left {n} XMP {noun} written by another app unchanged, first {first:?}");
         }
         Ok(report)
     }

@@ -20,6 +20,13 @@
       "skillPath": "skills/frontend-design/SKILL.md",
       "source": "anthropics/skills",
       "sourceType": "github"
+    },
+    "video-shotcraft": {
+      "commit": "24243efc76d8b73f5d21345f3bd077eb68ad7777",
+      "computedHash": "e300dd92a97d430bb56cd1c6d5eca8044a2ac9efe2fa6df21043844cc2a6edeb",
+      "skillPath": "SKILL.md",
+      "source": "Vincentwei1021/video-shotcraft",
+      "sourceType": "github"
     }
   },
   "version": 2

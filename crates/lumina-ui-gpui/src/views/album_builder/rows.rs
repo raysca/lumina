@@ -211,6 +211,8 @@ pub(super) fn square_button(
     let sel = selector.clone();
     theme::control(ElementId::Name(selector.into()))
         .debug_selector(move || sel.clone())
+        .role(Role::Button)
+        .aria_label(tooltip)
         .flex_none()
         .size(px(32.0))
         .rounded(theme::RADIUS_LG)
@@ -529,7 +531,7 @@ fn render_scoped_row(
                 .border_color(if invalid {
                     theme::danger()
                 } else {
-                    rgba(0x00000000)
+                    theme::card_surface()
                 })
                 .child(
                     row_control(picker(

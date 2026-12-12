@@ -313,8 +313,8 @@ fn volume_slider(this: &LuminaApp, cx: &mut Context<LuminaApp>) -> impl IntoElem
         .tooltip(theme::tooltip_label(label))
         .flex_none()
         .w(px(62.0))
-        // A taller hit area than the 4px track.
-        .h(px(16.0))
+        // 20px minimum desktop hit target over the 4px track.
+        .h(px(20.0))
         .flex()
         .items_center()
         .cursor_pointer()

@@ -439,8 +439,8 @@ impl LuminaApp {
         cx.notify();
     }
 
-    /// Retry on the error banner: read the points again.
-    fn retry_map_points(&mut self, cx: &mut Context<Self>) {
+    /// Retry on the error banner or map notice: read the points again.
+    pub(crate) fn retry_map_points(&mut self, cx: &mut Context<Self>) {
         self.map.failed = false;
         self.map.loaded = None;
         self.refresh_map_points(cx);

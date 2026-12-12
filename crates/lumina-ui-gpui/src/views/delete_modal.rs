@@ -127,7 +127,7 @@ impl DeleteConfirmModal {
                             .text_size(theme::TEXT_LARGE)
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(theme::t1())
-                            .child(title),
+                            .child(title.clone()),
                     )
                     .child(
                         div()
@@ -272,6 +272,8 @@ impl DeleteConfirmModal {
                 div()
                     .id("delete-confirm-dialog")
                     .debug_selector(|| "delete-confirm-dialog".to_string())
+                    .role(Role::AlertDialog)
+                    .aria_label(title.clone())
                     .on_mouse_down(MouseButton::Left, |_e, _w, cx| {
                         cx.stop_propagation();
                     })
@@ -279,8 +281,8 @@ impl DeleteConfirmModal {
                     .p_5()
                     .bg(theme::bg_1())
                     .border_1()
-                    .border_color(theme::line_2())
-                    .rounded(theme::RADIUS_LG)
+                    .border_color(theme::line_rim())
+                    .rounded(theme::RADIUS_XL)
                     .shadow_2xl()
                     .flex()
                     .flex_col()
@@ -288,6 +290,9 @@ impl DeleteConfirmModal {
                     .child(header)
                     .child(
                         div()
+                            .id("delete-modal-radio-group")
+                            .role(Role::RadioGroup)
+                            .aria_label("Removal options")
                             .flex()
                             .flex_col()
                             .gap_2()
@@ -447,7 +452,7 @@ fn render_option_card(
                                 .font_weight(FontWeight::SEMIBOLD)
                                 // The permanent option's title is always red.
                                 .text_color(if is_destructive {
-                                    theme::label_red()
+                                    theme::danger()
                                 } else {
                                     theme::t1()
                                 })

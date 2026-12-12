@@ -101,8 +101,8 @@ fn differences_list_only_fields_that_differ() {
             "{field} is the same on both copies, so it has no chip"
         );
     }
-    assert!(vcx.debug_bounds("duplicates-kind-all").is_some());
     assert!(vcx.debug_bounds("duplicates-kind-exact").is_some());
+    assert!(vcx.debug_bounds("duplicates-kind-similar").is_some());
     assert!(
         vcx.debug_bounds("duplicates-sorted").is_some(),
         "the filter row says how the groups are sorted"

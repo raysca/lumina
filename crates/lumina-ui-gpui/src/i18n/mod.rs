@@ -454,7 +454,7 @@ mod tests {
         );
         assert_eq!(
             ungrouped("import.cancelled", 2),
-            "Import cancelled after 2 items"
+            "Import canceled after 2 items"
         );
         assert_eq!(ungrouped("import.imported", 1), "Imported 1 item");
         assert_eq!(ungrouped("preferences.thumbnails", 0), "0 thumbnails");

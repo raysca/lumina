@@ -99,7 +99,7 @@ impl LuminaApp {
 
         div()
             .debug_selector(|| "status-bar".to_string())
-            .h(px(28.0))
+            .h(px(24.0))
             .w_full()
             .bg(theme::bg_0())
             .border_t_1()
@@ -111,8 +111,10 @@ impl LuminaApp {
             .items_center()
             .child(
                 div()
-                    .text_size(theme::TEXT_SMALL)
-                    .text_color(theme::t2())
+                    .font_family(theme::FONT_SANS)
+                    .font_features(theme::tabular_figures())
+                    .text_size(theme::TEXT_CAPTION)
+                    .text_color(theme::t3())
                     .child({
                         let sel_count = if !self.selected_indices.is_empty() {
                             self.selected_indices.len()
@@ -126,7 +128,12 @@ impl LuminaApp {
                         } else {
                             String::new()
                         };
-                        format!("{} of {} selected{}", sel_count, total_count, year_str)
+                        format!(
+                            "{} of {} selected{}",
+                            crate::i18n::count(sel_count),
+                            crate::i18n::count(total_count),
+                            year_str
+                        )
                     }),
             )
             .child(
@@ -188,6 +195,8 @@ impl LuminaApp {
                             div()
                                 .id("import-cancel-running")
                                 .debug_selector(|| "import-cancel-running".to_string())
+                                .role(Role::Button)
+                                .aria_label("Cancel import")
                                 .px_2()
                                 .rounded(theme::RADIUS_SM)
                                 .cursor_pointer()

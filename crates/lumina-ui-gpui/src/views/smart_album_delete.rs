@@ -43,13 +43,31 @@ pub(crate) fn confirm_dialog(
     confirm: Handler,
     cx: &mut Context<LuminaApp>,
 ) -> AnyElement {
+    confirm_dialog_styled(prefix, heading, body, buttons, true, cancel, confirm, cx)
+}
+
+/// Like [`confirm_dialog`], with `destructive` choosing between red `danger`
+/// and primary `accent` styling for the confirm button.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn confirm_dialog_styled(
+    prefix: &'static str,
+    heading: String,
+    body: String,
+    buttons: (SharedString, SharedString),
+    destructive: bool,
+    cancel: Handler,
+    confirm: Handler,
+    cx: &mut Context<LuminaApp>,
+) -> AnyElement {
     let name = move |part: &str| format!("{prefix}-{part}");
     let button = |part: &str, label: SharedString| {
         let selector = name(part);
         div()
             .id(ElementId::Name(selector.clone().into()))
             .debug_selector(move || selector.clone())
-            .h(px(30.0))
+            .role(Role::Button)
+            .aria_label(label.clone())
+            .h(px(32.0))
             .px_3()
             .rounded(theme::RADIUS_MD)
             .cursor_pointer()
@@ -81,6 +99,8 @@ pub(crate) fn confirm_dialog(
             div()
                 .id(ElementId::Name(dialog.clone().into()))
                 .debug_selector(move || dialog.clone())
+                .role(Role::AlertDialog)
+                .aria_label(heading.clone())
                 .occlude()
                 .on_mouse_down(MouseButton::Left, |_e, _w, cx| {
                     cx.stop_propagation();
@@ -89,8 +109,8 @@ pub(crate) fn confirm_dialog(
                 .p_5()
                 .bg(theme::bg_1())
                 .border_1()
-                .border_color(theme::line_2())
-                .rounded(theme::RADIUS_LG)
+                .border_color(theme::line_rim())
+                .rounded(theme::RADIUS_XL)
                 .shadow_2xl()
                 .flex()
                 .flex_col()
@@ -133,10 +153,24 @@ pub(crate) fn confirm_dialog(
                         )
                         .child(
                             button("confirm", buttons.1)
-                                .bg(theme::danger())
-                                .hover(|s| s.opacity(0.9))
+                                .bg(if destructive {
+                                    theme::danger()
+                                } else {
+                                    theme::accent()
+                                })
+                                .hover(|s| {
+                                    if destructive {
+                                        s.opacity(0.9)
+                                    } else {
+                                        s.bg(theme::accent_hover())
+                                    }
+                                })
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(theme::bg_0())
+                                .text_color(if destructive {
+                                    theme::bg_0()
+                                } else {
+                                    theme::on_accent()
+                                })
                                 .child(theme::kbd("↵"))
                                 .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
                                     confirm(this, cx)

@@ -284,7 +284,7 @@ fn rows_are_buttons_with_labels() {
     assert!(shown(vcx, 1), "row 1 has its selector");
     assert_eq!(
         crate::i18n::t("inspector.bookmarks"),
-        "BOOKMARKS",
+        "Bookmarks",
         "the title comes from the catalog"
     );
 }

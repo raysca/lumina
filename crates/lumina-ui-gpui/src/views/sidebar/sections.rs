@@ -24,7 +24,7 @@ pub(super) fn render_library_section(
                 .px(px(10.0))
                 // 5px under the label: this plus the rows gap of 3.
                 .pb(px(2.0))
-                .child(theme::section_label("LIBRARY"))
+                .child(theme::section_label("Library"))
                 .child(
                     div()
                         .id("change-folder-btn")
@@ -106,8 +106,12 @@ pub(super) fn render_user_smart_album_row(
             // Visible when the row is active (keyboard-accessible) or hovered.
             .opacity(if is_active { 1.0 } else { 0.0 })
             .group_hover("smart-album-row", |s| s.opacity(1.0))
-            .px_1()
+            .size(px(20.0))
+            .flex()
+            .items_center()
+            .justify_center()
             .rounded(theme::RADIUS_SM)
+            .hover(|s| s.bg(theme::bg_3()))
             .cursor_pointer()
             .tooltip(theme::tooltip_label("Edit rules"))
             .child(crate::icons::render_icon(
@@ -129,8 +133,12 @@ pub(super) fn render_user_smart_album_row(
             // Visible when the row is active (keyboard-accessible) or hovered.
             .opacity(if is_active { 1.0 } else { 0.0 })
             .group_hover("smart-album-row", |s| s.opacity(1.0))
-            .px_1()
+            .size(px(20.0))
+            .flex()
+            .items_center()
+            .justify_center()
             .rounded(theme::RADIUS_SM)
+            .hover(|s| s.bg(theme::bg_3()))
             .cursor_pointer()
             .tooltip(theme::tooltip_label("Delete smart album"))
             .child(crate::icons::render_icon(
@@ -167,11 +175,13 @@ pub(super) fn render_smart_albums_section(
                 .px(px(10.0))
                 // 5px under the label: this plus the rows gap of 3.
                 .pb(px(2.0))
-                .child(theme::section_label("SMART ALBUMS"))
+                .child(theme::section_label("Smart Albums"))
                 .child(
                     div()
                         .id("new-smart-album-btn")
                         .debug_selector(|| "new-smart-album".to_string())
+                        .role(Role::Button)
+                        .aria_label("New smart album")
                         .w(px(20.0))
                         .h(px(20.0))
                         .rounded(theme::RADIUS_SM)
@@ -250,7 +260,7 @@ pub(super) fn render_tags_section(
                 .px(px(10.0))
                 // 5px under the label: this plus the rows gap of 3.
                 .pb(px(2.0))
-                .child(theme::section_label("TAGS")),
+                .child(theme::section_label("Organize")),
         )
         .children(
             nav_entries(this)

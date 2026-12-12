@@ -47,10 +47,10 @@ impl LuminaApp {
             // which would clear the selection the dock acts on.
             .occlude()
             .p(px(5.0))
-            .bg(theme::bg_float())
+            .bg(theme::hud_surface())
             .border_1()
-            .border_color(theme::line_2())
-            .rounded(theme::RADIUS_LG)
+            .border_color(theme::line_rim())
+            .rounded(theme::RADIUS_XL)
             .shadow_lg()
             .flex()
             .flex_row()
@@ -134,16 +134,23 @@ impl LuminaApp {
                 );
         }
 
+        let pill_right = if self.timeline_rail_shown() {
+            crate::views::grid::YEAR_RAIL_WIDTH + 16.0
+        } else {
+            16.0
+        };
         div()
             .absolute()
             .bottom(px(DOCK_BOTTOM))
             .left_0()
             .right_0()
-            // Centre on the grid, not the grid plus the year rail.
+            // Centre the selection dock on the grid, not the grid plus the year rail.
             .when(self.timeline_rail_shown(), |d| {
                 d.pr(px(crate::views::grid::YEAR_RAIL_WIDTH))
             })
             .flex()
+            .flex_row()
+            .items_center()
             .justify_center()
             .child(
                 dock.child(
@@ -154,6 +161,22 @@ impl LuminaApp {
                             this.clear_selection(cx);
                         })),
                 ),
+            )
+            // Keep the zoom / group pill reachable on the same horizontal row,
+            // tucked on the right when the canvas is wide enough so the
+            // selection dock stays dead-centred and never collides or occludes
+            // buttons on narrow canvases (where `render_zoom_pill` stacks above).
+            .when(
+                self.zoom_pill_shown() && self.zoom_pill_fits_beside_dock(),
+                |row| {
+                    row.child(
+                        div()
+                            .absolute()
+                            .right(px(pill_right))
+                            .bottom_0()
+                            .child(self.render_zoom_pill_card(DOCK_HEIGHT, cx)),
+                    )
+                },
             )
             .into_any_element()
     }
@@ -166,7 +189,11 @@ impl LuminaApp {
 
     /// Fullscreen viewer modal overlay
     /// Fades in on every open (a fade, so under Reduce Motion too).
-    pub(crate) fn render_viewer_modal(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(crate) fn render_viewer_modal(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let open = self.viewer_shown();
         let viewer = if open {
             div()
@@ -176,9 +203,9 @@ impl LuminaApp {
                 // fullscreen viewer. Children painted after this hitbox (the
                 // viewer itself) stay interactive.
                 .occlude()
-                .child(
-                    self.render_slideshow_stage(MediaViewer::render(self, cx).into_any_element()),
-                )
+                .child(self.render_slideshow_stage(
+                    MediaViewer::render_in_window(self, window, cx).into_any_element(),
+                ))
                 .into_any_element()
         } else {
             Empty.into_any_element()

@@ -1,11 +1,11 @@
-//! Lumina theme tokens ("Safelight"): neutral graphite surfaces with a
-//! single amber accent, named after the `lumina.pen` design variables.
+//! Lumina theme tokens ("Safelight v2 — Optical Studio"): strictly achromatic
+//! darkroom surfaces with a restrained Optical Amber accent.
 //!
-//! Rules: solid fills + 1px `line` borders, depth from the bg-0..bg-3 steps
-//! (GPUI has no backdrop blur, so translucent design surfaces are drawn
-//! opaque), shadows only on floating panels. Amber is the single accent and
-//! means selection or the primary action; keyboard focus is the neutral
-//! `focus_ring`.
+//! Rules: achromatic `bg_0..bg_3` surface steps keep photo color judgment true,
+//! borderless toolbar chrome lets media command the room, and `line_rim` adds a
+//! crisp specular edge to floating panels and HUDs (GPUI has no backdrop blur).
+//! Optical Amber is reserved for selection, active stars, playheads, and modal
+//! primary actions; keyboard focus is always the neutral `focus_ring`.
 use gpui::{div, prelude::*, px, rgb, rgba, Div, Pixels, Rems, Rgba, SharedString};
 
 mod controls;
@@ -193,85 +193,121 @@ macro_rules! tokens_alpha {
     };
 }
 
-// The `lumina.pen` variables: (dark, dark+high-contrast, light, light+high-contrast).
+/// Resolves an alpha colour across `(Appearance, increased_contrast)`.
+macro_rules! tokens_alpha_adaptive {
+    ($($(#[$m:meta])* $name:ident = ($dark:literal, $dark_hc:literal, $light:literal, $light_hc:literal);)*) => {
+        $($(#[$m])* #[inline] pub fn $name() -> Rgba {
+            let hex = match (appearance(), increased_contrast()) {
+                (Appearance::Dark, false) => $dark,
+                (Appearance::Dark, true) => $dark_hc,
+                (Appearance::Light, false) => $light,
+                (Appearance::Light, true) => $light_hc,
+            };
+            rgba(hex)
+        })*
+    };
+}
+
+// Optical Studio tokens: (dark, dark+high-contrast, light, light+high-contrast).
 tokens! {
     /// Main canvas and inset fields.
-    bg_0 = (0x0E0E0F, 0x080809, 0xF5F5F4, 0xFFFFFF);
+    bg_0 = (0x0C0C0D, 0x080809, 0xF8F8F7, 0xFFFFFF);
     /// Sidebar, cards, panels and dialogs.
-    bg_1 = (0x151516, 0x111112, 0xEBEBEA, 0xF2F2F0);
+    bg_1 = (0x141415, 0x101011, 0xEFEFEE, 0xF4F4F3);
     /// Buttons, fields, chips, badges and hover.
-    bg_2 = (0x1C1C1E, 0x1A1A1C, 0xE1E1E0, 0xE6E6E4);
+    bg_2 = (0x1D1D1F, 0x1A1A1C, 0xE4E4E3, 0xE8E8E7);
     /// Selected row or segment, control hover, tracks.
-    bg_3 = (0x262628, 0x262628, 0xD4D4D2, 0xD6D6D4);
-    /// 1px outlines.
-    line = (0x2A2A2C, 0x48484A, 0xD1D1CF, 0x8E8E8C);
+    bg_3 = (0x28282A, 0x2B2B2D, 0xD8D8D7, 0xD4D4D3);
+    /// 1px structural dividers and subtle outlines.
+    line = (0x242426, 0x48484A, 0xD4D4D2, 0x8E8E8C);
     /// Stronger outlines.
-    line_2 = (0x3A3A3C, 0x646466, 0xB8B8B6, 0x6E6E6C);
+    line_2 = (0x363638, 0x646466, 0xBABAB8, 0x6E6E6C);
     /// Primary text.
-    t1 = (0xF4F4F2, 0xFFFFFF, 0x141415, 0x000000);
+    t1 = (0xF5F5F4, 0xFFFFFF, 0x141415, 0x000000);
     /// Secondary text, idle row labels and icons.
-    t2 = (0xA3A3A1, 0xC8C8C6, 0x4A4A48, 0x2C2C2B);
+    t2 = (0xA8A8AA, 0xCECED0, 0x4C4C4E, 0x2E2E30);
     /// Section labels, placeholders and meta lines: 4.5:1 or better on
     /// bg-0/bg-1, so essential text stays AA there.
-    t3 = (0x858583, 0xA8A8A6, 0x5C5C5A, 0x454544);
-    accent = (0xE9A23B, 0xF0AE4A, 0x7A4400, 0x663800);
-    danger = (0xE8584F, 0xFF6B61, 0xB8251E, 0x991610);
-    /// Orange, not amber: a warning must not read as a selection.
-    warn = (0xEE8A3C, 0xF27D30, 0x994400, 0x803600);
-    positive = (0x5BC27A, 0x6FD68E, 0x186E34, 0x105727);
+    t3 = (0x868688, 0xACACAE, 0x606062, 0x464648);
+    /// Optical Amber: selection rings, stars, playheads, modal primary CTAs.
+    accent = (0xF0A83C, 0xF6B856, 0x8E4600, 0x743800);
+    danger = (0xEE5D54, 0xFF736A, 0xC02921, 0x991811);
+    /// Orange, distinct from amber: a warning must not read as a selection.
+    warn = (0xE8742C, 0xF2843D, 0xA83E00, 0x8A3200);
+    positive = (0x4CC37A, 0x66D992, 0x166E36, 0x0E5427);
 }
 
 tokens_alpha! {
     /// Accent wash: selected cards, drag marquee.
-    accent_soft = 0xE9A23B26;
+    accent_soft = 0xF0A83C26;
     /// Positive wash: the link preview's ready tick. The alpha
     /// follows `accent_soft`.
-    positive_soft = 0x5BC27A26;
+    positive_soft = 0x4CC37A26;
     /// Accent-tinted 1 px outlines: the empty search's Drop chips.
-    accent_outline = 0xE9A23B59;
+    accent_outline = 0xF0A83C59;
     /// Danger wash: error banners and panels.
-    danger_soft = 0xE8584F1F;
+    danger_soft = 0xEE5D541F;
     /// Danger-tinted 1 px outlines: a failed card or danger row, and the
     /// unreachable-library glyph.
-    danger_outline = 0xE8584F4D;
+    danger_outline = 0xEE5D544D;
 }
 
-// Colours the app needs that the design has no variable for.
+tokens_alpha_adaptive! {
+    /// Immersive fullscreen HUD backdrop: translucent dark over cinema black in
+    /// Dark mode, translucent warm canvas in Light mode so adaptive HUD text
+    /// (`t1`/`t2`/`accent`) meets WCAG AA in both appearances.
+    immersive_hud_bg = (0x0C0C0DE8, 0x080809F5, 0xF6F6F5EC, 0xFFFFFFFA);
+    /// Crisp 1px specular rim on floating menus, popovers, HUDs and modals.
+    line_rim = (0xFFFFFF1A, 0xFFFFFF40, 0x0000001A, 0x0000004D);
+    /// Floating HUD surface (bottom dock, zoom pill): high-opacity tint.
+    hud_surface = (0x18181AEF, 0x141416FA, 0xFFFFFFF2, 0xFFFFFFFF);
+    /// Viewer photo drop shadow: deep in Dark, airy in Light.
+    photo_shadow_color = (0x000000A6, 0x000000BF, 0x00000028, 0x00000040);
+}
+
+// Colours the app needs that the base palette has no slot for.
 tokens! {
     /// Letterbox behind media (stays dark in all appearances).
     bg_media = (0x000000, 0x000000, 0x000000, 0x000000);
     /// Viewer, Compare and Map stage: near-black in Dark, the canvas
     /// colour in Light, so the chrome drawn on it follows the theme.
-    bg_stage = (0x09090A, 0x040405, 0xF5F5F4, 0xFFFFFF);
+    bg_stage = (0x080809, 0x040405, 0xF6F6F5, 0xFFFFFF);
     /// Where a photo is drawn while it loads or after it fails, and behind
     /// photos letterboxed for comparison: black in Dark, a neutral fill on
     /// the Light stage. Video and full-screen media keep `bg_media`.
-    bg_canvas = (0x000000, 0x000000, 0xE1E1E0, 0xE6E6E4);
+    bg_canvas = (0x000000, 0x000000, 0xE4E4E3, 0xE8E8E7);
     /// Menus, popovers, tooltips and HUDs.
-    bg_float = (0x1A1A1C, 0x18181A, 0xFFFFFF, 0xFFFFFF);
+    bg_float = (0x1E1E20, 0x18181A, 0xFFFFFF, 0xFFFFFF);
     /// Text and icons on an `accent` fill.
-    on_accent = (0x1A1206, 0x1A1206, 0xFFFFFF, 0xFFFFFF);
+    on_accent = (0x171005, 0x140D04, 0xFFFFFF, 0xFFFFFF);
+    /// Text and icons on an `accent_on_media` fill (always dark ink on luminous amber).
+    on_accent_media = (0x171005, 0x140D04, 0x171005, 0x140D04);
     /// Text and icons over media and `media_scrim`.
     on_media = (0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF);
-    /// `accent` over media and its scrims (grid badges, PiP badge): the
-    /// Dark values in both appearances, since the surface is always dark.
-    accent_on_media = (0xE9A23B, 0xF0AE4A, 0xE9A23B, 0xF0AE4A);
+    /// `accent` over media and its scrims (grid badges, PiP scrub, playhead):
+    /// the Dark values in both appearances, since the surface is always dark.
+    accent_on_media = (0xF0A83C, 0xF6B856, 0xF0A83C, 0xF6B856);
     /// `danger` over media and its scrims.
-    danger_on_media = (0xE8584F, 0xFF6B61, 0xE8584F, 0xFF6B61);
+    danger_on_media = (0xEE5D54, 0xFF736A, 0xEE5D54, 0xFF736A);
+    /// Outer border for always-dark PiP window (dark-tuned in both appearances).
+    pip_border = (0x363638, 0x5C5C5E, 0x363638, 0x5C5C5E);
+    /// Offline mini-map & Places land fill (distinct from `map_water` in Light too).
+    map_land = (0x2A2A2D, 0x3E3E42, 0xC8C8C6, 0xA8A8A6);
+    /// Offline mini-map & Places ocean fill.
+    map_water = (0x0F0F11, 0x09090B, 0xF4F4F2, 0xFFFFFF);
     /// The volume slider's empty track on the transport bar. Decorative:
     /// the filled part (`t1`) shows the level.
     volume_track = (0x2F2F30, 0x48484A, 0xC6C6C4, 0x9A9A98);
-    /// Hovered `accent` fill (the design has no hover state).
-    accent_hover = (0xF2B65E, 0xF7C274, 0x613600, 0x4D2A00);
+    /// Hovered `accent` fill.
+    accent_hover = (0xF5BA62, 0xFAC77A, 0x733800, 0x5A2B00);
     /// Shortcut hints on an `accent` fill (a hovered menu row).
-    accent_hint = (0x5A4214, 0x5A4214, 0xFFE8C2, 0xFFE8C2);
+    accent_hint = (0x523B12, 0x523B12, 0xFFE8C2, 0xFFE8C2);
     /// Keyboard focus on fields and controls. Neutral: amber means selection.
-    focus_ring = (0xAAAAA8, 0xD4D4D2, 0x525250, 0x3A3A38);
-    /// Selected sidebar row and rail button: amber at 14% over bg-1, drawn
-    /// opaque. Its label is t1, its icon and count amber.
-    bg_selected = (0x33291B, 0x3D301E, 0xE8DEC8, 0xE3D5B8);
-    /// The album selection bar's fill: a dark amber band.
-    accent_surface = (0x17120B, 0x1C150C, 0xFBF2E0, 0xF7EBD2);
+    focus_ring = (0xB4B4B6, 0xDCDCDD, 0x545456, 0x343436);
+    /// Selected sidebar row and rail button: subtle warm graphite over bg-1.
+    bg_selected = (0x24211D, 0x2F2920, 0xE7DFD2, 0xDFD3BF);
+    /// The album selection bar's fill: a subtle dark amber band.
+    accent_surface = (0x17130C, 0x1C160D, 0xFBF3E4, 0xF7EBD2);
     /// The album selection bar's bottom border, and the line
     /// of the viewer's original-offline bar.
     warn_border = (0x3A2E1A, 0x5E4928, 0xE0C484, 0xB89448);
@@ -292,12 +328,12 @@ tokens! {
     /// Bar fills in charts and usage tracks (the Tags page usage column).
     chart_grey = (0x4E4E52, 0x6E6E72, 0x989896, 0x6E6E6C);
     /// The back plate of an album card's stack (frame Back2).
-    plate = (0x2A2A2C, 0x3E3E40, 0xD4D4D2, 0xB4B4B2);
+    plate = (0x242426, 0x3E3E40, 0xD4D4D2, 0xB4B4B2);
     /// The middle plate of an album card's stack (frame Back1).
-    plate_2 = (0x3A3A3C, 0x525254, 0xC2C2C0, 0x9C9C9A);
+    plate_2 = (0x343436, 0x525254, 0xC2C2C0, 0x9C9C9A);
 
     // Metadata marks. Grid cards draw them white on a scrim over the photo.
-    rating = (0xE9A23B, 0xF0AE4A, 0x7A4400, 0x663800);
+    rating = (0xF0A83C, 0xF6B856, 0x8E4600, 0x743800);
     /// Empty star outlines: dimmer than text, still 3:1 on every surface.
     rating_unset = (0x77797F, 0x98989D, 0x6E6E73, 0x525257);
     label_red = (0xE5484D, 0xFF6368, 0xE5484D, 0xC92D32);
@@ -533,6 +569,35 @@ mod tests {
         };
         let (x, y) = (l(a), l(b));
         (x.max(y) + 0.05) / (x.min(y) + 0.05)
+    }
+
+    #[core::prelude::v1::test]
+    fn immersive_hud_text_meets_aa_over_media_in_both_modes() {
+        let composite = |fg: Rgba, bg: Rgba| Rgba {
+            r: fg.r * fg.a + bg.r * (1.0 - fg.a),
+            g: fg.g * fg.a + bg.g * (1.0 - fg.a),
+            b: fg.b * fg.a + bg.b * (1.0 - fg.a),
+            a: 1.0,
+        };
+        for (app, hc) in [
+            (Appearance::Dark, false),
+            (Appearance::Dark, true),
+            (Appearance::Light, false),
+            (Appearance::Light, true),
+        ] {
+            with_palette(app, hc, || {
+                // Worst-case backing: black letterbox behind translucent HUD bar.
+                let over_black = composite(immersive_hud_bg(), bg_media());
+                for (name, fg) in [("t1", t1()), ("t2", t2()), ("accent", accent())] {
+                    let ratio = contrast(fg, over_black);
+                    assert!(
+                        ratio >= 4.5,
+                        "immersive HUD {name} on immersive_hud_bg ({app:?}, hc={hc}): \
+                         {ratio:.2}:1 < 4.5:1"
+                    );
+                }
+            });
+        }
     }
 
     #[core::prelude::v1::test]

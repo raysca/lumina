@@ -54,6 +54,8 @@ pub struct StacksState {
     pub list: StacksList,
     /// The stack ↑/↓ move between and ↵ acts on.
     pub focused: usize,
+    /// Stacks whose "+k more" overflow was expanded to scroll all members.
+    pub expanded: HashSet<usize>,
     /// Bumped per read and per reset, so only the latest read lands.
     request: u64,
     pub scroll: UniformListScrollHandle,
@@ -181,6 +183,7 @@ impl StacksState {
         self.tab = DuplicatesTab::Exact;
         self.list = StacksList::Loading;
         self.focused = 0;
+        self.expanded.clear();
         self.request += 1;
     }
 
@@ -211,6 +214,7 @@ impl LuminaApp {
         }
         self.stacks.tab = tab;
         self.stacks.focused = 0;
+        self.stacks.expanded.clear();
         self.clear_selection(cx);
         if tab == DuplicatesTab::Similar {
             self.load_stacks(cx);
@@ -254,6 +258,7 @@ impl LuminaApp {
         };
         self.stacks.request += 1;
         self.stacks.list = StacksList::Loading;
+        self.stacks.expanded.clear();
         let key = (self.library_generation, self.stacks.request);
         #[cfg(test)]
         let fail = STACKS_LOAD_FAILS.with(std::cell::Cell::get);
@@ -353,6 +358,30 @@ impl LuminaApp {
             return None;
         }
         Some(ids)
+    }
+
+    /// Toggles Pick on a single member of stack `index` directly from the
+    /// Similar shots card without creating a hidden grid selection.
+    pub(crate) fn toggle_stack_member_pick(
+        &mut self,
+        index: usize,
+        id: MediaId,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(ids) = self.live_members(index, cx) else {
+            return;
+        };
+        if !ids.contains(&id) {
+            return;
+        }
+        self.focus_stack(index, cx);
+        self.set_flag_on(&[id], Flag::Pick, false, cx);
+    }
+
+    /// Expands stack `index` horizontally so every member can be inspected and picked.
+    pub(crate) fn expand_stack(&mut self, index: usize, cx: &mut Context<Self>) {
+        self.stacks.expanded.insert(index);
+        self.focus_stack(index, cx);
     }
 
     /// "Keep picks, reject the rest": needs a pick (else a toast says so),

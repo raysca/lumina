@@ -10,7 +10,8 @@ use crate::app::crop::Corner;
 use crate::app::LuminaApp;
 use crate::theme;
 
-const HANDLE: f32 = 14.0;
+const HANDLE_HIT: f32 = 20.0;
+const HANDLE_VISUAL: f32 = 12.0;
 
 /// `size` contain-fitted to a frame of `aspect` (w / h).
 fn contain((w, h): (f32, f32), aspect: f32) -> (f32, f32) {
@@ -52,10 +53,19 @@ pub fn render(this: &LuminaApp, cx: &mut Context<LuminaApp>) -> Option<AnyElemen
                 "Drag to resize the crop (⌥ arrows resize)",
             ))
             .absolute()
-            .size(px(HANDLE))
-            .bg(theme::on_media())
-            .rounded(theme::RADIUS_XS)
+            .size(px(HANDLE_HIT))
+            .flex()
+            .items_center()
+            .justify_center()
             .cursor(CursorStyle::Crosshair)
+            .child(
+                div()
+                    .size(px(HANDLE_VISUAL))
+                    .bg(theme::on_media())
+                    .rounded(theme::RADIUS_XS)
+                    .border_1()
+                    .border_color(theme::bg_media()),
+            )
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, e: &MouseDownEvent, _w, cx| {

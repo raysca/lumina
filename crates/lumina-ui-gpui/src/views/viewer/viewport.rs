@@ -95,7 +95,7 @@ fn photo_shadow(image_size: Size<DevicePixels>) -> impl IntoElement {
                 picture,
                 Corners::all(PHOTO_RADIUS),
                 &[BoxShadow {
-                    color: theme::media_scrim().into(),
+                    color: theme::photo_shadow_color().into(),
                     offset: point(px(0.0), px(16.0)),
                     blur_radius: px(48.0),
                     spread_radius: px(0.0),
@@ -343,7 +343,7 @@ impl ViewerViewport {
                             .relative()
                             .w_full()
                             .h_full()
-                            .rounded(theme::RADIUS_LG)
+                            .rounded(PHOTO_RADIUS)
                             .overflow_hidden()
                             .bg(theme::bg_media())
                             .children(surface_layer)
@@ -354,7 +354,7 @@ impl ViewerViewport {
                         div()
                             .debug_selector(|| "viewer-stage-failed".to_string())
                             .size_full()
-                            .rounded(theme::RADIUS_LG)
+                            .rounded(PHOTO_RADIUS)
                             .bg(theme::bg_canvas())
                             .flex()
                             .flex_col()
@@ -385,7 +385,7 @@ impl ViewerViewport {
                         div()
                             .debug_selector(|| "viewer-stage-placeholder".to_string())
                             .size_full()
-                            .rounded(theme::RADIUS_LG)
+                            .rounded(PHOTO_RADIUS)
                             .bg(theme::bg_canvas())
                             .into_any_element()
                     })

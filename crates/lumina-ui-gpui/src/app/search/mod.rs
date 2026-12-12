@@ -363,8 +363,18 @@ impl LuminaApp {
     }
 
     /// Runs a quick filter: toggles its token in the query (D8).
+    /// When currently browsing the Videos collection with no query, keeps the
+    /// video scope (`is:video`) unless toggling `is:video` / `is:photo` itself.
     pub(crate) fn toggle_quick_filter(&mut self, token: &str, cx: &mut Context<Self>) {
-        let query = toggle_query_token(&self.search_query, token);
+        let base = if self.selection == AlbumSelection::System(lumina_core::SystemAlbum::Videos)
+            && self.search_query.trim().is_empty()
+            && !matches!(token, "is:video" | "is:photo")
+        {
+            "is:video".to_string()
+        } else {
+            self.search_query.clone()
+        };
+        let query = toggle_query_token(&base, token);
         self.set_search_query(&query, cx);
     }
 

@@ -95,7 +95,7 @@ impl LuminaApp {
                     .child(if covered {
                         Empty.into_any_element()
                     } else if self.search_screen_shown() {
-                        self.render_search_header(cx).into_any_element()
+                        self.render_search_header(window, cx).into_any_element()
                     } else if let Some(id) = self.album_page_album() {
                         crate::views::album_page::header::render(self, id, window, cx)
                             .into_any_element()

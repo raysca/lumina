@@ -139,7 +139,7 @@ pub fn render(app: &LuminaApp, scan: &FirstScanState, cx: &mut Context<LuminaApp
                             .flex()
                             .flex_col()
                             .gap_2()
-                            .child(theme::section_label("JUST ADDED"))
+                            .child(theme::section_label("Just added"))
                             .child(
                                 div()
                                     .id("first-scan-just-added")

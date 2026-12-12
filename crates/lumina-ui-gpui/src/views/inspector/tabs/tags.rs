@@ -193,7 +193,11 @@ pub fn render_tags_section(
                     div()
                         .text_size(theme::TEXT_SMALL)
                         .text_color(theme::t2())
-                        .child(format!("{} tags", tags.len())),
+                        .child(if tags.len() == 1 {
+                            "1 tag".to_string()
+                        } else {
+                            format!("{} tags", crate::i18n::count(tags.len()))
+                        }),
                 ),
         )
         .child(if tags.is_empty() {
@@ -254,7 +258,15 @@ pub fn render_tags_section(
                         .child(
                             div()
                                 .id(ElementId::Name(format!("remove-tag-{}", tag_name).into()))
+                                .role(Role::Button)
+                                .aria_label(format!("Remove tag {tag_name}"))
                                 .tooltip(theme::tooltip_label("Remove tag"))
+                                .size(px(20.0))
+                                .rounded_full()
+                                .hover(|s| s.bg(theme::line_2()))
+                                .flex()
+                                .items_center()
+                                .justify_center()
                                 .cursor_pointer()
                                 .child(render_icon(Icon::X, theme::ICON_XS, theme::t1()))
                                 .on_click(move |_e, _window, cx| {
@@ -268,7 +280,7 @@ pub fn render_tags_section(
                 }))
                 .into_any_element()
         })
-        .child(theme::section_label("ADD"))
+        .child(theme::section_label("Add tag"))
         // Always visible; clicking focuses it, Enter adds, Esc clears.
         .child(
             div()

@@ -306,39 +306,39 @@ pub fn render(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> AnyElement {
         .debug_selector(|| "network-import-backdrop".to_string())
         .absolute()
         .inset_0()
-        .bg(theme::scrim())
+        .occlude()
+        .bg(theme::modal_dim())
         .flex()
         .items_center()
         .justify_center()
         // 16 px each side: below 676 px the card is the window minus 32.
         .px(px(16.0))
-        .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
-            this.close_network_import_dialog(cx);
-        }))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, _e: &MouseDownEvent, _w, cx| {
+                this.close_network_import_dialog(cx);
+            }),
+        )
         .child(
             div()
                 .id("network-import-card")
                 .debug_selector(|| "network-import-card".to_string())
+                .role(Role::Dialog)
+                .aria_label(crate::i18n::t("net_import.title"))
                 .occlude()
                 .w_full()
                 .max_w(px(644.0))
                 .bg(theme::bg_1())
                 .border_1()
-                .border_color(theme::line_2())
-                .rounded(theme::RADIUS_2XL)
+                .border_color(theme::line_rim())
+                .rounded(theme::RADIUS_XL)
                 .overflow_hidden()
-                // key_photo_scrim is exactly black at 70 %, the design's shadow.
-                .shadow(vec![BoxShadow::new(
-                    px(0.0),
-                    px(24.0),
-                    theme::key_photo_scrim().into(),
-                )
-                .blur_radius(px(64.0))])
+                .shadow_2xl()
                 .flex()
                 .flex_col()
-                .on_click(cx.listener(|_this, _e: &ClickEvent, _w, _cx| {
-                    // Stop click propagation to backdrop
-                }))
+                .on_mouse_down(MouseButton::Left, |_e, _w, cx| {
+                    cx.stop_propagation();
+                })
                 .child(header)
                 .child(
                     div()

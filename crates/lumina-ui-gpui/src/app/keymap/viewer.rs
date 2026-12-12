@@ -20,10 +20,14 @@ impl LuminaApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        // Full screen: ⌃⌘F. F is Favorite, as in the grid.
-        if keystroke.modifiers.platform
+        // Full screen: ⌃⌘F (macOS) or F11 (Linux / cross-platform). F is Favorite, as in the grid.
+        if (keystroke.modifiers.platform
             && keystroke.modifiers.control
-            && key.eq_ignore_ascii_case("f")
+            && key.eq_ignore_ascii_case("f"))
+            || (!cmd_or_ctrl
+                && !keystroke.modifiers.alt
+                && !keystroke.modifiers.shift
+                && key.eq_ignore_ascii_case("f11"))
         {
             self.toggle_immersive_fullscreen(Some(window), cx);
             return true;

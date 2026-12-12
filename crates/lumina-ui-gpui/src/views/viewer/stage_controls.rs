@@ -129,7 +129,7 @@ fn render_navigator(this: &LuminaApp, cx: &mut Context<LuminaApp>) -> Option<Any
                 .w(relative(w))
                 .h(relative(h))
                 .border_2()
-                .border_color(theme::accent()),
+                .border_color(theme::accent_on_media()),
         )
         .child(
             div()

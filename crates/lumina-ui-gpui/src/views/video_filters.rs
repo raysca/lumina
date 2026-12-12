@@ -95,7 +95,7 @@ impl LuminaApp {
             .role(Role::Toolbar)
             .aria_label(SharedString::from(t("header.filter")))
             .w_full()
-            .h(px(51.5))
+            .h(px(52.0))
             .flex_shrink_0()
             .px(px(28.0))
             .border_b_1()

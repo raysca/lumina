@@ -72,6 +72,7 @@ impl InspectorView {
                 this.get_item_rating(item),
                 this.mark_pop.star(Some(item.id)),
                 this.item_color_labels.get(&item.id).copied(),
+                this.item_flag(item.id),
                 focal_35mm,
                 summary_video::video_panel(this, item),
             ))

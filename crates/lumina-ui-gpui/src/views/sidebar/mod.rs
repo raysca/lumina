@@ -8,6 +8,7 @@ use gpui::prelude::FluentBuilder;
 use gpui::*;
 use lumina_core::SystemAlbum;
 
+use crate::icons::Icon;
 use crate::theme;
 use crate::LuminaApp;
 
@@ -118,6 +119,30 @@ impl SidebarView {
                     .child(albums::render_albums_section(this, cx))
                     .child(sections::render_smart_albums_section(this, cx))
                     .child(sections::render_tags_section(this, cx)),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .pt(px(8.0))
+                    .border_t_1()
+                    .border_color(theme::line())
+                    .child(
+                        theme::nav_item(
+                            "sidebar-settings".to_string(),
+                            Icon::Settings,
+                            &crate::i18n::t("command.preferences"),
+                            0,
+                            false,
+                            this.preferences_open,
+                        )
+                        .aria_label(crate::i18n::t("command.preferences"))
+                        .tooltip(theme::tooltip_label(crate::i18n::keys("Settings… (⌘,)")))
+                        .on_click(cx.listener(
+                            |this, _e: &ClickEvent, _w, cx| {
+                                this.open_preferences(cx);
+                            },
+                        )),
+                    ),
             )
             .into_any_element()
     }

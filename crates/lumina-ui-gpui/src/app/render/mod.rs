@@ -20,7 +20,7 @@ pub(crate) mod overlays;
 pub(crate) mod rail;
 mod shortcuts;
 mod status_bar;
-mod toolbar;
+pub(crate) mod toolbar;
 mod video_caption;
 mod welcome;
 #[cfg(test)]
@@ -122,7 +122,7 @@ impl Render for LuminaApp {
             self.check_recent_availability(cx);
             // Preferences and About paint here: never register an action
             // whose overlay this root does not paint.
-            return self.render_welcome(cx);
+            return self.render_welcome(window, cx);
         }
 
         if let Some(scan) = self.first_scan.clone() {
@@ -199,14 +199,27 @@ impl Render for LuminaApp {
                 }
             }))
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, window, cx| {
+                let win_w: f32 = window.viewport_size().width.into();
+                const MIN_CANVAS_W: f32 = 420.0;
                 if this.is_dragging_sidebar_resizer {
                     let x: f32 = e.position.x.into();
-                    this.sidebar_width = x.clamp(180.0, 320.0);
+                    let right_w = if this.docked_inspector_shown() {
+                        this.inspector_width + 4.0
+                    } else {
+                        0.0
+                    };
+                    let max_sidebar = (win_w - right_w - MIN_CANVAS_W).clamp(180.0, 320.0);
+                    this.sidebar_width = x.clamp(180.0, max_sidebar);
                     cx.notify();
                 } else if this.is_dragging_inspector_resizer {
                     let x: f32 = e.position.x.into();
-                    let win_w: f32 = window.viewport_size().width.into();
-                    this.inspector_width = (win_w - x).clamp(260.0, 380.0);
+                    let left_w = if this.sidebar_collapsed {
+                        crate::views::grid::SIDEBAR_COLLAPSED_WIDTH
+                    } else {
+                        this.sidebar_width + 4.0
+                    };
+                    let max_inspector = (win_w - left_w - MIN_CANVAS_W).clamp(260.0, 380.0);
+                    this.inspector_width = (win_w - x).clamp(260.0, max_inspector);
                     cx.notify();
                 }
             }))
@@ -370,11 +383,16 @@ impl LuminaApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
+        // If the window widened out of compact toolbar mode, drop the overflow
+        // state so its invisible full-window backdrop never traps clicks or keys.
+        if self.toolbar_overflow_open && !self.is_compact_toolbar(window) {
+            self.toolbar_overflow_open = false;
+        }
         let root = root
             // 5b. Compare / survey, under the viewer it can open
-            .child(crate::views::compare::render(self, cx))
+            .child(crate::views::compare::render(self, window, cx))
             // 6. Fullscreen Detail Viewer Modal
-            .child(self.render_viewer_modal(cx));
+            .child(self.render_viewer_modal(window, cx));
         // Each fades in on open and out on close, bottom to top.
         let layers = [
             // 7. Visual Smart Album Builder Modal
@@ -489,6 +507,14 @@ impl LuminaApp {
                 |a, cx| {
                     crate::views::filter_bar::render_filter_menu_overlay(a, cx).into_any_element()
                 },
+                cx,
+            ),
+            // 9d. Compact toolbar overflow menu backdrop
+            self.overlay(
+                "toolbar-overflow-in",
+                |a| &mut a.toolbar_overflow_open,
+                |open| *open,
+                |a, cx| a.render_toolbar_overflow_backdrop(cx).into_any_element(),
                 cx,
             ),
             // 11. Keyboard Shortcuts Cheat Sheet

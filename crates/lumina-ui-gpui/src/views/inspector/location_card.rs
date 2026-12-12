@@ -31,6 +31,12 @@ pub(crate) fn render_location_section(
         .role(Role::Button)
         .aria_label(t("inspector.open_map"))
         .tooltip(theme::tooltip_label(t("inspector.open_map_tooltip")))
+        .min_h(px(20.0))
+        .px(px(4.0))
+        .flex()
+        .items_center()
+        .rounded(theme::RADIUS_SM)
+        .hover(|s| s.bg(theme::bg_2()))
         .text_size(theme::TEXT_CAPTION)
         .text_color(theme::accent())
         .cursor_pointer()
@@ -70,9 +76,12 @@ fn render_card(center: (f32, f32), label: String) -> Stateful<Div> {
             let projection = Projection::new(bounds, CARD_ZOOM, center);
             if let Some(crop) = land_crop(center.0, center.1) {
                 let offset = projection.basemap_offset();
-                window.paint_path(place(&crop.land, projection.scale, offset), theme::bg_3());
+                window.paint_path(
+                    place(&crop.land, projection.scale, offset),
+                    theme::map_land(),
+                );
                 if let Some(holes) = &crop.holes {
-                    window.paint_path(place(holes, projection.scale, offset), theme::bg_stage());
+                    window.paint_path(place(holes, projection.scale, offset), theme::map_water());
                 }
             }
             // Near a pole the centre is clamped, so the pin is drawn where
@@ -107,7 +116,7 @@ fn render_card(center: (f32, f32), label: String) -> Stateful<Div> {
         .rounded(theme::RADIUS_MD)
         .border_1()
         .border_color(theme::line())
-        .bg(theme::bg_stage())
+        .bg(theme::map_water())
         .overflow_hidden()
         .child(map)
         // A long place truncates inside the card.

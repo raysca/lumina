@@ -13,7 +13,7 @@ use crate::views::sidebar::AlbumSelection;
 /// 28×28 borderless icon button; a fill shows on hover, or bg-3 while `on`. The tooltip names the action.
 fn icon_button(id: &'static str, on: bool) -> Stateful<Div> {
     if on {
-        theme::control_on(id).border_color(rgba(0x00000000))
+        theme::control_on(id).border_color(gpui::transparent_black())
     } else {
         theme::control_ghost(id)
     }
@@ -40,7 +40,7 @@ thread_local! {
 /// Whether the app must draw its own window controls. Wayland compositors
 /// without server-side decorations (GNOME) leave the window frameless; macOS
 /// and decorating window managers report `Server`.
-fn draws_own_window_controls(window: &Window) -> bool {
+pub(crate) fn draws_own_window_controls(window: &Window) -> bool {
     #[cfg(test)]
     if FORCE_CLIENT_DECORATIONS.with(|force| force.get()) {
         return true;
@@ -58,8 +58,43 @@ fn window_button(id: &'static str, icon: crate::icons::Icon, label: &'static str
 }
 
 /// Minimize, maximize and close for a client-decorated window.
-fn window_controls(window: &Window) -> Div {
+pub(crate) fn window_controls(window: &Window) -> Div {
+    window_controls_styled(window, false)
+}
+
+/// On-media variant of [`window_controls`] for dark scrim banners (e.g. album
+/// hero covers) so buttons stay legible in Light mode.
+pub(crate) fn window_controls_on_media(window: &Window) -> Div {
+    window_controls_styled(window, true)
+}
+
+fn window_controls_styled(window: &Window, on_media: bool) -> Div {
     let supported = window.window_controls();
+    let btn = |id: &'static str, icon: crate::icons::Icon, label: &'static str| {
+        if on_media {
+            div()
+                .id(id)
+                .debug_selector(move || id.to_string())
+                .role(Role::Button)
+                .aria_label(label)
+                .tooltip(theme::tooltip_label(label))
+                .size(px(30.0))
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(theme::RADIUS_MD)
+                .cursor_pointer()
+                .hover(|s| s.bg(theme::media_scrim()))
+                .child(crate::icons::render_icon(
+                    icon,
+                    theme::ICON_SM,
+                    theme::on_media(),
+                ))
+        } else {
+            window_button(id, icon, label)
+        }
+    };
     div()
         .ml_2()
         .flex()
@@ -67,7 +102,7 @@ fn window_controls(window: &Window) -> Div {
         .gap_1()
         .when(supported.minimize, |row| {
             row.child(
-                window_button("window-minimize", crate::icons::Icon::Minus, "Minimize")
+                btn("window-minimize", crate::icons::Icon::Minus, "Minimize")
                     .on_click(|_, window, _| window.minimize_window()),
             )
         })
@@ -78,12 +113,12 @@ fn window_controls(window: &Window) -> Div {
                 "Maximize"
             };
             row.child(
-                window_button("window-maximize", crate::icons::Icon::Maximize, label)
+                btn("window-maximize", crate::icons::Icon::Maximize, label)
                     .on_click(|_, window, _| window.zoom_window()),
             )
         })
         .child(
-            window_button("window-close", crate::icons::Icon::X, "Close")
+            btn("window-close", crate::icons::Icon::X, "Close")
                 .on_click(|_, window, _| window.remove_window()),
         )
 }
@@ -105,6 +140,14 @@ impl LuminaApp {
         }
         if self.duplicates_review_shown() {
             return Some(crate::views::duplicates::meta(self));
+        }
+        if self.similar_shots_shown() {
+            return match &self.stacks.list {
+                crate::app::stacks::StacksList::Loaded(stacks) => {
+                    Some(crate::i18n::plural("duplicates.groups", stacks.len()))
+                }
+                _ => None,
+            };
         }
         if self.view_loading() && self.cached_active_count().is_none() {
             return None;
@@ -150,6 +193,20 @@ impl LuminaApp {
 
     /// The header's Hide/Show Sidebar button; `SIDEBAR_SHORTCUT` is its keyboard path.
     pub(crate) fn render_sidebar_toggle(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        self.render_sidebar_toggle_colored(theme::t2(), cx)
+    }
+
+    /// Sidebar toggle painted over dark media/scrim (album cover banner): always white.
+    pub(crate) fn render_sidebar_toggle_on_media(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        self.render_sidebar_toggle_colored(theme::on_media(), cx)
+            .hover(|s| s.bg(theme::media_scrim()))
+    }
+
+    fn render_sidebar_toggle_colored(
+        &self,
+        icon_color: Rgba,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let label = format!(
             "{} ({})",
             crate::app::panels::sidebar_toggle_title(self.sidebar_collapsed),
@@ -160,9 +217,10 @@ impl LuminaApp {
             .role(Role::Button)
             .aria_label(label.clone())
             .tooltip(theme::tooltip_label(label))
-            .child(toolbar_icon(
+            .child(crate::icons::render_icon(
                 crate::app::panels::sidebar_toggle_icon(self.sidebar_collapsed),
-                false,
+                theme::ICON_MD,
+                icon_color,
             ))
             .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
                 this.toggle_sidebar(cx);
@@ -186,15 +244,17 @@ impl LuminaApp {
         let toggle = self
             .sidebar_collapsed
             .then(|| self.render_sidebar_toggle(cx).into_any_element());
-        // Review Duplicates: no grid to sort or filter; one merge action.
-        if self.duplicates_review_shown() {
+        // Review Duplicates (both Exact copies and Similar shots): no grid to
+        // sort or filter; Exact copies adds bulk merge actions.
+        if self.duplicates_review_shown() || self.similar_shots_shown() {
+            let show_exact_actions = self.duplicates_review_shown() && self.duplicates_to_review();
             let actions = div()
                 .flex()
                 .flex_row()
                 .items_center()
                 .gap(px(10.0))
                 .children(self.render_downloads_button(window, cx))
-                .when(self.duplicates_to_review(), |bar| {
+                .when(show_exact_actions, |bar| {
                     bar.child(crate::views::duplicates::auto_best_button(cx))
                         .child(crate::views::duplicates::skip_all_button(cx))
                         .child(crate::views::duplicates::merge_all_button(self, cx))
@@ -208,16 +268,19 @@ impl LuminaApp {
                 own_controls,
             ));
         }
-        // The Albums overview and the Tags page have their own actions: no
-        // grid to sort or filter.
+        // The Albums overview, Tags and Downloads pages have their own actions:
+        // no grid to sort or filter. Don't show the Downloads popover button
+        // while already viewing the full Downloads screen.
         if self.non_media_page_shown() {
             let actions = div()
                 .flex()
                 .flex_row()
                 .items_center()
                 .gap(px(10.0))
-                // Running downloads keep their ring and panel here too.
-                .children(self.render_downloads_button(window, cx))
+                .when(
+                    !self.downloads_screen_shown() || self.downloads.open,
+                    |bar| bar.children(self.render_downloads_button(window, cx)),
+                )
                 .when(self.albums_overview_shown(), |bar| {
                     bar.child(crate::views::albums_overview::new_album_button(self, cx))
                 })
@@ -235,9 +298,7 @@ impl LuminaApp {
         }
         // Back/Forward are ⌘[ / ⌘], the Go menu and ⌘K; the design has no
         // header buttons for them.
-        let (sidebar_w, right_w) = self.panel_widths();
-        let win_w: f32 = window.viewport_size().width.into();
-        let compact_toolbar = (win_w - sidebar_w - right_w) < 680.0;
+        let compact_toolbar = self.is_compact_toolbar(window);
 
         let actions = div()
             .flex()
@@ -252,7 +313,9 @@ impl LuminaApp {
                     .child(
                         theme::control("header-restore-all-btn")
                             .debug_selector(|| "header-restore-all-btn".to_string())
-                            .child("Restore All")
+                            .role(Role::Button)
+                            .aria_label(crate::i18n::t("command.restore_all"))
+                            .child(crate::i18n::t("command.restore_all"))
                             .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
                                 this.restore_all_trash(cx);
                             })),
@@ -260,10 +323,12 @@ impl LuminaApp {
                     .child(
                         theme::control("header-empty-trash-btn")
                             .debug_selector(|| "header-empty-trash-btn".to_string())
+                            .role(Role::Button)
+                            .aria_label(crate::i18n::t("command.empty_trash"))
                             .bg(theme::danger_soft())
                             .border_color(theme::danger_border())
                             .text_color(theme::danger())
-                            .child("Empty Trash…")
+                            .child(crate::i18n::t("command.empty_trash"))
                             .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
                                 this.prompt_empty_trash(cx);
                             })),
@@ -419,6 +484,14 @@ impl LuminaApp {
         )
     }
 
+    /// True when the main column is too narrow for every toolbar action and
+    /// collapses secondary buttons into the overflow menu.
+    pub(crate) fn is_compact_toolbar(&self, window: &Window) -> bool {
+        let (sidebar_w, right_w) = self.panel_widths();
+        let win_w: f32 = window.viewport_size().width.into();
+        (win_w - sidebar_w - right_w) < 680.0
+    }
+
     fn toggle_toolbar_overflow(&mut self, cx: &mut Context<Self>) {
         let opening = !self.toolbar_overflow_open;
         self.close_header_popovers();
@@ -426,9 +499,35 @@ impl LuminaApp {
         cx.notify();
     }
 
+    /// Transparent full-window dismiss layer for the compact toolbar overflow popover.
+    pub(crate) fn render_toolbar_overflow_backdrop(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        if !self.toolbar_overflow_open {
+            return Empty.into_any_element();
+        }
+        div()
+            .id("toolbar-overflow-backdrop")
+            .debug_selector(|| "toolbar-overflow-backdrop".to_string())
+            .absolute()
+            .inset_0()
+            .occlude()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _e: &MouseDownEvent, _w, cx| {
+                    this.toolbar_overflow_open = false;
+                    cx.notify();
+                }),
+            )
+            .into_any_element()
+    }
+
     fn render_toolbar_overflow_menu(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         theme::menu("toolbar-overflow-menu")
             .debug_selector(|| "toolbar-overflow-menu".to_string())
+            .role(Role::Menu)
+            .aria_label("More actions")
             .occlude()
             .w(px(200.0))
             .on_mouse_down(MouseButton::Left, |_, _, cx| {
@@ -436,7 +535,7 @@ impl LuminaApp {
             })
             .child(
                 theme::menu_item("overflow-tags-item", false)
-                    .role(Role::Button)
+                    .role(Role::MenuItem)
                     .aria_label(crate::i18n::t("header.tags"))
                     .child(
                         div()
@@ -458,7 +557,7 @@ impl LuminaApp {
             )
             .child(
                 theme::menu_item("overflow-filter-item", false)
-                    .role(Role::Button)
+                    .role(Role::MenuItem)
                     .aria_label(crate::i18n::t("header.filter"))
                     .child(
                         div()
@@ -480,7 +579,7 @@ impl LuminaApp {
             )
             .child(
                 theme::menu_item("overflow-sort-item", false)
-                    .role(Role::Button)
+                    .role(Role::MenuItem)
                     .aria_label(crate::i18n::t_with("header.sort", &[&self.sort_label()]))
                     .child(
                         div()

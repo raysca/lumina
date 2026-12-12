@@ -13,7 +13,7 @@ use crate::theme;
 
 /// The compare overlay, or nothing when compare is closed. Painted below the
 /// viewer, so ↵ shows the viewer on top and its Esc comes back here.
-pub fn render(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> AnyElement {
+pub fn render(app: &LuminaApp, window: &Window, cx: &mut Context<LuminaApp>) -> AnyElement {
     let Some(state) = app.compare.as_ref() else {
         return Empty.into_any_element();
     };
@@ -66,7 +66,7 @@ pub fn render(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> AnyElement {
                 )
             },
         )
-        .child(header(state, cx))
+        .child(header(state, window, cx))
         .child(
             div()
                 .flex_1()
@@ -92,7 +92,8 @@ pub fn render(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> AnyElement {
 
 /// Compare covers the whole window, so its header is the title bar band:
 /// it shares the window controls' line and, on macOS, starts right of them.
-fn header(state: &CompareState, cx: &mut Context<LuminaApp>) -> impl IntoElement {
+fn header(state: &CompareState, window: &Window, cx: &mut Context<LuminaApp>) -> impl IntoElement {
+    let own_controls = crate::app::render::toolbar::draws_own_window_controls(window);
     div()
         .debug_selector(|| "compare-header".to_string())
         .h(px(theme::TITLEBAR_HEIGHT))
@@ -111,7 +112,8 @@ fn header(state: &CompareState, cx: &mut Context<LuminaApp>) -> impl IntoElement
             div()
                 .debug_selector(|| "compare-title".to_string())
                 .flex_none()
-                .text_size(theme::TEXT_BODY)
+                .font_family(theme::FONT_DISPLAY)
+                .text_size(theme::TEXT_LARGE)
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(theme::t1())
                 .child(format!("{} ({})", t("compare.title"), state.items.len())),
@@ -126,6 +128,15 @@ fn header(state: &CompareState, cx: &mut Context<LuminaApp>) -> impl IntoElement
                 .text_size(theme::TEXT_SMALL)
                 .text_color(theme::t2())
                 .truncate()
+                .when(own_controls, |area| {
+                    area.on_mouse_down(MouseButton::Left, |event, window, _| {
+                        if event.click_count >= 2 {
+                            window.zoom_window();
+                        } else {
+                            window.start_window_move();
+                        }
+                    })
+                })
                 .child(t("compare.hint")),
         )
         .child(
@@ -142,6 +153,9 @@ fn header(state: &CompareState, cx: &mut Context<LuminaApp>) -> impl IntoElement
                     this.close_compare(cx);
                 })),
         )
+        .when(own_controls, |header| {
+            header.child(crate::app::render::toolbar::window_controls(window))
+        })
 }
 
 fn pane(
@@ -211,7 +225,7 @@ fn pane(
         .h_full()
         .flex()
         .flex_col()
-        .rounded(theme::RADIUS_LG)
+        .rounded(theme::RADIUS_XS)
         .overflow_hidden()
         .bg(theme::bg_canvas())
         .on_mouse_down(
@@ -245,7 +259,52 @@ fn pane(
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(media),
+                .child(media)
+                .when(focused, |vp| {
+                    let app_entity = cx.entity();
+                    let media_px = state.textures.get(&item.id).map(|tex| {
+                        let s = tex.size(0);
+                        (s.width.0 as f32, s.height.0 as f32)
+                    });
+                    let source_long_px = item.width.max(item.height);
+                    vp.child(
+                        canvas(
+                            move |bounds, window, cx| {
+                                let viewport =
+                                    (f32::from(bounds.size.width), f32::from(bounds.size.height));
+                                let scale = window.scale_factor();
+                                app_entity.update(cx, |this, _| {
+                                    if let Some(cmp) = this.compare.as_mut() {
+                                        let center = (
+                                            f32::from(bounds.origin.x) + viewport.0 / 2.0,
+                                            f32::from(bounds.origin.y) + viewport.1 / 2.0,
+                                        );
+                                        cmp.view.canvas = media_px.and_then(|(mw, mh)| {
+                                            if mh <= 0.0 {
+                                                return None;
+                                            }
+                                            let long = if source_long_px > 0 {
+                                                source_long_px as f32
+                                            } else {
+                                                mw.max(mh)
+                                            };
+                                            crate::views::viewer_state::ViewerCanvas::new(
+                                                viewport,
+                                                center,
+                                                mw / mh,
+                                                long,
+                                                scale,
+                                            )
+                                        });
+                                    }
+                                });
+                            },
+                            |_, _, _, _| {},
+                        )
+                        .absolute()
+                        .inset_0(),
+                    )
+                }),
         )
         .child(
             div()
@@ -254,17 +313,48 @@ fn pane(
                 .py_1()
                 .flex()
                 .flex_row()
+                .items_center()
                 .gap_2()
                 .text_size(theme::TEXT_SMALL)
                 .child(
                     div()
                         .flex_1()
                         .min_w_0()
-                        .overflow_hidden()
+                        .truncate()
                         .text_color(theme::t2())
                         .child(item.file_name.clone()),
                 )
-                .child(div().text_color(theme::accent()).child(marks)),
+                .child(
+                    div()
+                        .flex_none()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_1()
+                        .when(flag != Flag::Unflagged, |d| {
+                            d.child(
+                                div()
+                                    .text_color(if flag == Flag::Reject {
+                                        theme::danger()
+                                    } else {
+                                        theme::positive()
+                                    })
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .child(match flag {
+                                        Flag::Pick => t("command.flag_pick"),
+                                        Flag::Reject => t("command.flag_reject"),
+                                        Flag::Unflagged => String::new(),
+                                    }),
+                            )
+                        })
+                        .when(stars > 0, |d| {
+                            d.child(
+                                div()
+                                    .text_color(theme::rating())
+                                    .child("★".repeat(stars as usize)),
+                            )
+                        }),
+                ),
         )
         .when(focused, |pane| {
             pane.child(
@@ -272,9 +362,9 @@ fn pane(
                     .debug_selector(|| "compare-pane-focused".to_string())
                     .absolute()
                     .inset_0()
-                    .rounded(theme::RADIUS_LG)
+                    .rounded(theme::RADIUS_XS)
                     .border_2()
-                    .border_color(theme::accent()),
+                    .border_color(theme::focus_ring()),
             )
         })
         .into_any_element()

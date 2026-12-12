@@ -449,7 +449,13 @@ impl LuminaApp {
                 }
             }
             "enter" | "return" if plain => match focus {
-                Some(OverviewFocus::NewAlbum) => self.new_album(cx),
+                Some(OverviewFocus::NewAlbum) => {
+                    if self.albums.overview.tab == AlbumsTab::SmartAlbums {
+                        self.open_album_builder(cx);
+                    } else {
+                        self.new_album(cx);
+                    }
+                }
                 Some(OverviewFocus::Sort) => self.toggle_album_sort_menu(cx),
                 Some(OverviewFocus::Card(id)) => self.open_album_card(id, cx),
                 Some(OverviewFocus::SmartCard(id)) => self.open_smart_card(id, cx),

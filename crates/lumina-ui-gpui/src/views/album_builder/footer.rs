@@ -219,18 +219,20 @@ pub(super) fn render_footer(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> imp
     let (status, color) = footer_status(draft);
     let ring = |focused: bool| {
         if focused {
-            theme::t1()
+            theme::focus_ring()
         } else {
             theme::card_surface()
         }
     };
-    let button = |id: &'static str| {
+    let button = |id: &'static str, aria: SharedString| {
         div()
             .id(id)
             .debug_selector(move || id.to_string())
-            .h(px(36.0))
+            .role(Role::Button)
+            .aria_label(aria)
+            .h(px(34.0))
             .px(px(14.0))
-            .rounded(theme::RADIUS_LG)
+            .rounded(theme::RADIUS_MD)
             .border_1()
             .flex()
             .flex_row()
@@ -240,7 +242,7 @@ pub(super) fn render_footer(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> imp
             .cursor_pointer()
     };
     let save_text: SharedString = save_label(draft.editing_album_id.is_some()).into();
-    let save = button("album-builder-save")
+    let save = button("album-builder-save", save_text.clone())
         .children(text_marker("album-builder-save", &save_text))
         .border_color(ring(draft.focus == DraftFocus::Save))
         .font_weight(FontWeight::SEMIBOLD)
@@ -251,7 +253,7 @@ pub(super) fn render_footer(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> imp
                     .hover(|s| s.bg(theme::accent_hover()))
                     .child(save_text.clone())
                     .child(key_hint(
-                        t("smart_album.key_save"),
+                        "↵".into(),
                         theme::on_accent_kbd(),
                         theme::on_accent(),
                     ))
@@ -265,13 +267,14 @@ pub(super) fn render_footer(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> imp
         .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
             this.save_draft_smart_album(cx);
         }));
-    let cancel = button("album-builder-cancel")
+    let cancel_text: SharedString = t("smart_album.cancel").into();
+    let cancel = button("album-builder-cancel", cancel_text.clone())
         .border_color(ring(draft.focus == DraftFocus::Cancel))
         .bg(theme::bg_3())
         .hover(|s| s.bg(theme::plate()))
         .text_color(theme::t1())
         .font_weight(FontWeight::MEDIUM)
-        .child(t("smart_album.cancel"))
+        .child(cancel_text)
         .child(key_hint(
             t("smart_album.key_cancel"),
             theme::bg_0(),

@@ -11,8 +11,8 @@ use crate::app::LuminaApp;
 use crate::i18n::t;
 use crate::theme;
 
-/// Width of a marker's click target; the drawn bar is narrower.
-const MARKER_HIT: f32 = 9.0;
+/// Width of a marker's click target (20px desktop minimum); the drawn bar is narrower.
+const MARKER_HIT: f32 = 20.0;
 
 /// One marker per bookmark, absolute inside the scrub track. A bookmark past
 /// the clip's end is drawn at the end of the track. Pressing one seeks and
@@ -49,7 +49,15 @@ pub(super) fn render_markers(
                 .flex()
                 .justify_center()
                 .cursor_pointer()
-                .child(div().w(px(3.0)).h_full().rounded_full().bg(theme::warn()))
+                .child(
+                    div()
+                        .w(px(4.0))
+                        .h_full()
+                        .rounded_full()
+                        .bg(theme::accent_on_media())
+                        .border_1()
+                        .border_color(theme::bg_media()),
+                )
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _e: &MouseDownEvent, _w, cx| {
@@ -68,8 +76,11 @@ fn row_action(id: ElementId, selector: String, label: String, danger: bool) -> S
         .debug_selector(move || selector.clone())
         .role(Role::Button)
         .aria_label(label.clone())
+        .min_h(px(20.0))
         .px_2()
         .py_0p5()
+        .flex()
+        .items_center()
         .rounded(theme::RADIUS_SM)
         .text_size(theme::TEXT_CAPTION)
         .text_color(if danger { theme::danger() } else { theme::t2() })

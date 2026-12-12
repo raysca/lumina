@@ -148,6 +148,8 @@ pub fn render(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> AnyElement {
             div()
                 .id("import-dialog")
                 .debug_selector(|| "import-dialog".to_string())
+                .role(Role::Dialog)
+                .aria_label(title.clone())
                 .occlude()
                 .on_mouse_down(MouseButton::Left, |_e, _w, cx| {
                     cx.stop_propagation();
@@ -156,8 +158,8 @@ pub fn render(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> AnyElement {
                 .p_5()
                 .bg(theme::bg_1())
                 .border_1()
-                .border_color(theme::line_2())
-                .rounded(theme::RADIUS_LG)
+                .border_color(theme::line_rim())
+                .rounded(theme::RADIUS_XL)
                 .shadow_2xl()
                 .flex()
                 .flex_col()

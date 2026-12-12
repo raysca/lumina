@@ -56,13 +56,15 @@ pub fn render_command_palette(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> A
             div()
                 .id("command-palette")
                 .debug_selector(|| "command-palette".to_string())
+                .role(Role::Dialog)
+                .aria_label(crate::i18n::t("command.command_palette"))
                 .occlude()
                 .w(px(640.0))
                 .max_h(px(480.0))
-                .bg(theme::bg_2())
+                .bg(theme::bg_float())
                 .border_1()
-                .border_color(theme::line_2())
-                .rounded(theme::RADIUS_LG)
+                .border_color(theme::line_rim())
+                .rounded(theme::RADIUS_XL)
                 .overflow_hidden()
                 .shadow_2xl()
                 .flex()
@@ -95,12 +97,14 @@ pub fn render_command_palette(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> A
                                 })
                                 .children(app.field_input_for(TextTarget::Palette)),
                         )
-                        .child(theme::kbd("esc")),
+                        .child(theme::kbd("Esc")),
                 )
                 .child(
                     div()
                         .id("command-list")
                         .debug_selector(|| "command-list".to_string())
+                        .role(Role::ListBox)
+                        .aria_label(crate::i18n::t("command.command_palette"))
                         .flex_1()
                         .min_h(px(0.0))
                         .overflow_y_scroll()
@@ -149,7 +153,7 @@ pub fn render_command_palette(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> A
                                         "search.results",
                                         result_count,
                                     ))
-                                    .replace("{n}", &result_count.to_string()),
+                                    .replace("{n}", &crate::i18n::count(result_count)),
                                 ),
                         ),
                 ),
@@ -171,9 +175,13 @@ fn render_row(
     };
     let selector = row.selector;
     let target = row.target;
+    let aria_title = row.title.clone();
     div()
         .id(("command-row", index as u64))
         .debug_selector(move || selector.clone())
+        .role(Role::ListItem)
+        .aria_label(aria_title)
+        .aria_selected(is_selected)
         .h(px(34.0))
         .flex_shrink_0()
         .px(px(12.0))

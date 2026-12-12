@@ -36,13 +36,16 @@ pub fn render_location_tab(
 
     let app_edit = weak_app.clone();
     let app_nearby = weak_app.clone();
-    let app_remove = weak_app;
+    let app_remove = weak_app.clone();
 
     div()
         .w_full()
         .flex()
         .flex_col()
         .gap_3()
+        .children(
+            crate::views::inspector::location_card::render_location_section(weak_app.clone(), item),
+        )
         .child(
             div()
                 .w_full()
@@ -115,7 +118,9 @@ fn location_button(id: &'static str, label: &'static str, destructive: bool) -> 
     div()
         .id(id)
         .debug_selector(move || id.to_string())
-        .h(px(26.0))
+        .role(Role::Button)
+        .aria_label(label)
+        .h(px(28.0))
         .px_2p5()
         .flex()
         .items_center()
@@ -127,7 +132,7 @@ fn location_button(id: &'static str, label: &'static str, destructive: bool) -> 
         .cursor_pointer()
         .text_size(theme::TEXT_SMALL)
         .text_color(if destructive {
-            theme::label_red()
+            theme::danger()
         } else {
             theme::t1()
         })

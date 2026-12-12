@@ -187,15 +187,34 @@ pub(crate) fn render(
                         // The frame has no sidebar button; with the sidebar
                         // collapsed, mouse users still need a way back.
                         .when(this.sidebar_collapsed, |row| {
-                            row.child(this.render_sidebar_toggle(cx))
+                            row.child(this.render_sidebar_toggle_on_media(cx))
                         })
                         .child(breadcrumb(title.clone(), cx))
+                        .when(
+                            crate::app::render::toolbar::draws_own_window_controls(window),
+                            |row| {
+                                row.child(
+                                    div()
+                                        .id("album-header-drag-area")
+                                        .flex_1()
+                                        .min_w(px(16.0))
+                                        .h_full()
+                                        .on_mouse_down(MouseButton::Left, |event, window, _| {
+                                            if event.click_count >= 2 {
+                                                window.zoom_window();
+                                            } else {
+                                                window.start_window_move();
+                                            }
+                                        }),
+                                )
+                            },
+                        )
                         .children(view_buttons(this, window, cx))
                         .child(
                             ghost_button("album-slideshow-btn", t("command.slideshow").into())
                                 .px(px(11.0))
                                 .tooltip(theme::tooltip_label(t("album_page.slideshow_tooltip")))
-                                .child(render_icon(Icon::Play, theme::ICON_SM, theme::t1()))
+                                .child(render_icon(Icon::Play, theme::ICON_SM, theme::on_media()))
                                 .child(t("command.slideshow"))
                                 .on_click(cx.listener(|this, _e: &ClickEvent, window, cx| {
                                     this.start_slideshow(window, cx);
@@ -220,6 +239,14 @@ pub(crate) fn render(
                                     this.toggle_album_menu(cx);
                                 },
                             )),
+                        )
+                        .when(
+                            crate::app::render::toolbar::draws_own_window_controls(window),
+                            |row| {
+                                row.child(crate::app::render::toolbar::window_controls_on_media(
+                                    window,
+                                ))
+                            },
                         ),
                 )
                 .child(

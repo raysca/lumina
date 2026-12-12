@@ -34,7 +34,7 @@ pub(crate) fn logo() -> Div {
         .items_center()
         .shadow_lg()
         .child(render_icon(
-            Icon::Sparkles,
+            Icon::Aperture,
             theme::ICON_XL,
             theme::on_accent(),
         ))

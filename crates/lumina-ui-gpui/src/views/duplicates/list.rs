@@ -170,7 +170,7 @@ fn row(
                         .justify_center()
                         .when(i == 0, |front| front.border_2().border_color(theme::bg_1()));
                     match tex {
-                        Some(tex) => thumb.child(img(tex).size_full()),
+                        Some(tex) => thumb.child(img(tex).size_full().object_fit(ObjectFit::Cover)),
                         None => thumb.child(render_icon(Icon::Image, theme::ICON_SM, theme::t3())),
                     }
                 })),

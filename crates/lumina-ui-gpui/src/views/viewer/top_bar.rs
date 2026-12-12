@@ -74,9 +74,9 @@ fn rate_card(rating: u8, cx: &mut Context<LuminaApp>) -> Div {
         .debug_selector(|| "viewer-rate-popover".to_string())
         .occlude()
         .p_2()
-        .bg(theme::bg_1())
+        .bg(theme::bg_float())
         .border_1()
-        .border_color(theme::line())
+        .border_color(theme::line_rim())
         .rounded(theme::RADIUS_LG)
         .shadow_2xl()
         .flex()
@@ -129,8 +129,11 @@ impl ViewerTopBar {
     pub fn render(
         this: &LuminaApp,
         item: &MediaItem,
+        window: Option<&Window>,
         cx: &mut Context<LuminaApp>,
     ) -> impl IntoElement {
+        let own_controls = !this.is_immersive_fullscreen
+            && window.is_some_and(crate::app::render::toolbar::draws_own_window_controls);
         let is_inspector_open = this.inspector_open;
         let compact = super::stage_width(this).is_some_and(|w| w < COMPACT_STAGE_WIDTH);
         let is_fav = item.is_favorite;
@@ -141,15 +144,29 @@ impl ViewerTopBar {
         // "23 / 84" in the current view; it truncates first in a narrow
         // stage. Hidden when the viewer has no grid index, and for a video,
         // whose title takes the left instead ([ and ] still step).
+        // On client-decorated windows (Wayland), this non-interactive center
+        // spacer carries the window-drag handler so child buttons never lose
+        // clicks to `start_window_move()`.
         let center_section = div()
+            .id("viewer-top-drag-area")
             .flex()
             .flex_row()
             .items_center()
             .justify_center()
             .flex_1()
+            .h_full()
             .min_w(px(0.0))
             .overflow_hidden()
             .px_2()
+            .when(own_controls, |area| {
+                area.on_mouse_down(MouseButton::Left, |event, window, _| {
+                    if event.click_count >= 2 {
+                        window.zoom_window();
+                    } else {
+                        window.start_window_move();
+                    }
+                })
+            })
             .children(this.selected_index.filter(|_| !is_video).map(|index| {
                 div()
                     .id("viewer-position")
@@ -230,9 +247,10 @@ impl ViewerTopBar {
                     .gap_3()
                     .min_w_0()
                     .when(!is_video, |left| left.flex_shrink_0())
-                    .when(!this.is_immersive_fullscreen, |left| {
-                        left.child(div().flex_none().w(px(64.0)))
-                    })
+                    .when(
+                        cfg!(target_os = "macos") && !this.is_immersive_fullscreen,
+                        |left| left.child(div().flex_none().w(px(64.0))),
+                    )
                     .child(back.flex_none())
                     // 14px from Back (gap_3 is 12).
                     .when(is_video, |left| {
@@ -262,6 +280,11 @@ impl ViewerTopBar {
                                     }),
                                     is_fav,
                                 )
+                                .aria_toggled(if is_fav {
+                                    Toggled::True
+                                } else {
+                                    Toggled::False
+                                })
                                 .child(crate::motion::pop(
                                     render_icon(
                                         if is_fav {
@@ -280,22 +303,38 @@ impl ViewerTopBar {
                                     },
                                 )),
                             )
-                            .child(
-                                bar_button("viewer-rate-btn", t("viewer.rate_tooltip"), rate_open)
-                                    .relative()
-                                    .child(bar_icon(Icon::Star, rate_open))
-                                    .when(rate_open, |button| {
-                                        let rating =
-                                            this.item_ratings.get(&item.id).copied().unwrap_or(0);
-                                        button.child(popover_under(
-                                            Anchor::TopRight,
-                                            rate_card(rating, cx),
-                                        ))
-                                    })
-                                    .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
+                            .child({
+                                let rating = this.item_ratings.get(&item.id).copied().unwrap_or(0);
+                                let rated = rating > 0;
+                                bar_button(
+                                    "viewer-rate-btn",
+                                    t("viewer.rate_tooltip"),
+                                    rate_open || rated,
+                                )
+                                .relative()
+                                .child(render_icon(
+                                    if rated { Icon::StarFilled } else { Icon::Star },
+                                    theme::ICON_MD,
+                                    if rated {
+                                        theme::rating()
+                                    } else if rate_open {
+                                        theme::t1()
+                                    } else {
+                                        theme::t2()
+                                    },
+                                ))
+                                .when(rate_open, |button| {
+                                    button.child(popover_under(
+                                        Anchor::TopRight,
+                                        rate_card(rating, cx),
+                                    ))
+                                })
+                                .on_click(cx.listener(
+                                    |this, _e: &ClickEvent, _w, cx| {
                                         this.toggle_rate_popover(cx);
-                                    })),
-                            )
+                                    },
+                                ))
+                            })
                             .when(can_edit, |right| {
                                 right.child(
                                     bar_button("viewer-edit-btn", t("viewer.edit_tooltip"), false)
@@ -323,6 +362,11 @@ impl ViewerTopBar {
                                     t("viewer.info_tooltip"),
                                     is_inspector_open,
                                 )
+                                .aria_toggled(if is_inspector_open {
+                                    Toggled::True
+                                } else {
+                                    Toggled::False
+                                })
                                 .child(bar_icon(Icon::PanelRight, is_inspector_open))
                                 .on_click(cx.listener(
                                     |this, _e: &ClickEvent, _w, cx| {
@@ -330,6 +374,9 @@ impl ViewerTopBar {
                                     },
                                 )),
                             )
+                    })
+                    .when_some(window.filter(|_| own_controls), |right, win| {
+                        right.child(crate::app::render::toolbar::window_controls(win))
                     }),
             )
     }

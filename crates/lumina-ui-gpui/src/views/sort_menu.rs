@@ -4,6 +4,7 @@ use gpui::*;
 use lumina_core::{SortDirection, SortField};
 
 use crate::app::LuminaApp;
+use crate::icons::{render_icon, Icon};
 use crate::theme;
 
 /// The dismiss backdrop behind the sort card. The card itself hangs from
@@ -25,7 +26,7 @@ pub fn render_sort_menu_overlay(app: &LuminaApp, cx: &mut Context<LuminaApp>) ->
 }
 
 /// The sort field/direction card, 210 wide.
-pub fn sort_menu_card(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> Div {
+pub fn sort_menu_card(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> Stateful<Div> {
     let current = app.sort;
     let fields: [(SortField, &'static str); 4] = [
         (SortField::DateTaken, "sort-field-date"),
@@ -33,29 +34,31 @@ pub fn sort_menu_card(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> Div {
         (SortField::FileSize, "sort-field-size"),
         (SortField::Rating, "sort-field-rating"),
     ];
-    div()
+    theme::menu("sort-menu-card")
         .debug_selector(|| "sort-menu".to_string())
+        .role(Role::Menu)
+        .aria_label("Sort by")
         .w(px(210.0))
-        .p_2()
-        .bg(theme::bg_1())
-        .border_1()
-        .border_color(theme::line())
-        .rounded(theme::RADIUS_LG)
-        .shadow_2xl()
-        .occlude()
-        .flex()
-        .flex_col()
+        .p(px(6.0))
         .gap_1()
-        .child(theme::section_label("SORT BY").px_2().py_1())
+        .occlude()
+        .child(theme::section_label("Sort by").px_2().py_1())
         .children(fields.into_iter().map(|(field, selector)| {
             let label = crate::app::sort::sort_field_name(field);
             let selected = current.field == field;
             div()
                 .id(selector)
                 .debug_selector(move || selector.to_string())
+                .role(Role::MenuItemRadio)
+                .aria_label(label.clone())
+                .aria_toggled(if selected {
+                    Toggled::True
+                } else {
+                    Toggled::False
+                })
+                .h(px(28.0))
                 .px_2()
-                .py_1p5()
-                .rounded(theme::RADIUS_MD)
+                .rounded(theme::RADIUS_SM)
                 .cursor_pointer()
                 .flex()
                 .flex_row()
@@ -69,7 +72,9 @@ pub fn sort_menu_card(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> Div {
                 })
                 .hover(|s| s.bg(theme::bg_3()))
                 .child(label)
-                .child(if selected { "✓" } else { "" })
+                .children(
+                    selected.then(|| render_icon(Icon::Check, theme::ICON_SM, theme::accent())),
+                )
                 .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
                     this.set_sort_field(field, cx);
                 }))
@@ -85,13 +90,22 @@ pub fn sort_menu_card(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> Div {
                     div()
                         .id("sort-direction-asc")
                         .debug_selector(|| "sort-direction-asc".to_string())
+                        .role(Role::MenuItemRadio)
+                        .aria_label("Ascending")
+                        .aria_toggled(if current.direction == SortDirection::Ascending {
+                            Toggled::True
+                        } else {
+                            Toggled::False
+                        })
                         .flex_1()
+                        .h(px(26.0))
                         .px_2()
-                        .py_1()
-                        .rounded(theme::RADIUS_MD)
+                        .rounded(theme::RADIUS_SM)
                         .cursor_pointer()
+                        .flex()
+                        .items_center()
+                        .justify_center()
                         .text_size(theme::TEXT_SMALL)
-                        .text_center()
                         .text_color(if current.direction == SortDirection::Ascending {
                             theme::accent()
                         } else {
@@ -102,6 +116,7 @@ pub fn sort_menu_card(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> Div {
                         } else {
                             theme::bg_2()
                         })
+                        .hover(|s| s.bg(theme::bg_3()))
                         .child("Ascending ↑")
                         .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
                             this.set_sort_direction(SortDirection::Ascending, cx);
@@ -111,13 +126,22 @@ pub fn sort_menu_card(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> Div {
                     div()
                         .id("sort-direction-desc")
                         .debug_selector(|| "sort-direction-desc".to_string())
+                        .role(Role::MenuItemRadio)
+                        .aria_label("Descending")
+                        .aria_toggled(if current.direction == SortDirection::Descending {
+                            Toggled::True
+                        } else {
+                            Toggled::False
+                        })
                         .flex_1()
+                        .h(px(26.0))
                         .px_2()
-                        .py_1()
-                        .rounded(theme::RADIUS_MD)
+                        .rounded(theme::RADIUS_SM)
                         .cursor_pointer()
+                        .flex()
+                        .items_center()
+                        .justify_center()
                         .text_size(theme::TEXT_SMALL)
-                        .text_center()
                         .text_color(if current.direction == SortDirection::Descending {
                             theme::accent()
                         } else {
@@ -128,6 +152,7 @@ pub fn sort_menu_card(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> Div {
                         } else {
                             theme::bg_2()
                         })
+                        .hover(|s| s.bg(theme::bg_3()))
                         .child("Descending ↓")
                         .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
                             this.set_sort_direction(SortDirection::Descending, cx);

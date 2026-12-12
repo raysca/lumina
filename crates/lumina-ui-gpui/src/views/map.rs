@@ -22,7 +22,12 @@ fn diameter(count: usize) -> f32 {
 const MAX_DIAMETER: f32 = 16.0 + 7.0 * 7.0;
 
 /// A centred message over the map (status role).
-fn notice(id: &'static str, title: String, body: String) -> impl IntoElement {
+fn notice(
+    id: &'static str,
+    title: String,
+    body: String,
+    action: Option<AnyElement>,
+) -> impl IntoElement {
     div()
         .id(id)
         .debug_selector(move || id.to_string())
@@ -47,6 +52,7 @@ fn notice(id: &'static str, title: String, body: String) -> impl IntoElement {
                 .text_color(theme::t2())
                 .child(body),
         )
+        .children(action)
 }
 
 fn cluster_label(c: &Cluster) -> String {
@@ -63,11 +69,13 @@ fn cluster_label(c: &Cluster) -> String {
 
 fn pin(index: usize, c: &Cluster, focused: bool, app: Entity<LuminaApp>) -> AnyElement {
     let count = c.count;
+    let label = cluster_label(c);
     div()
         .id(("map-cluster", index))
         .debug_selector(move || format!("map-cluster-{index}"))
         .role(Role::Button)
-        .aria_label(cluster_label(c))
+        .aria_label(label.clone())
+        .tooltip(theme::tooltip_label(label))
         .aria_keyshortcuts("Enter")
         .relative()
         .size(px(diameter(count)))
@@ -127,6 +135,7 @@ fn zoom_button(
         .bg(theme::bg_2())
         .border_color(theme::line())
         .child(render_icon(icon, theme::ICON_SM, theme::t1()))
+        .on_mouse_down(MouseButton::Left, |_e, _w, cx| cx.stop_propagation())
         .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
             this.zoom_map(step, cx);
         }))
@@ -200,18 +209,18 @@ pub fn render(this: &LuminaApp, cx: &mut Context<LuminaApp>) -> AnyElement {
             (projection, pins)
         },
         move |bounds, (projection, mut pins), window, cx| {
-            window.paint_quad(fill(bounds, theme::bg_stage()));
+            window.paint_quad(fill(bounds, theme::map_water()));
             if let Some(basemap) = BASEMAP.as_ref() {
                 // Across the date line the world repeats: each copy on the
                 // map is drawn.
                 for offset in projection.basemap_offsets(bounds.size.width) {
                     window.paint_path(
                         place(&basemap.land, projection.scale, offset),
-                        theme::bg_3(),
+                        theme::map_land(),
                     );
                     if let Some(holes) = &basemap.holes {
                         window
-                            .paint_path(place(holes, projection.scale, offset), theme::bg_stage());
+                            .paint_path(place(holes, projection.scale, offset), theme::map_water());
                     }
                 }
             }
@@ -249,17 +258,30 @@ pub fn render(this: &LuminaApp, cx: &mut Context<LuminaApp>) -> AnyElement {
         .min_w_0()
         .h_full()
         .overflow_hidden()
-        .bg(theme::bg_stage())
+        .bg(theme::map_water())
         .child(layer)
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(|this, e: &MouseDownEvent, _w, cx| this.begin_map_drag(e.position, cx)),
         )
         .when(failed, |map| {
+            let retry_label = t("stacks.retry");
+            let retry_btn = theme::control("map-retry-btn")
+                .debug_selector(|| "map-retry-btn".to_string())
+                .role(Role::Button)
+                .aria_label(retry_label.clone())
+                .mt_1()
+                .child(retry_label)
+                .on_mouse_down(MouseButton::Left, |_e, _w, cx| cx.stop_propagation())
+                .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
+                    this.retry_map_points(cx);
+                }))
+                .into_any_element();
             map.child(notice(
                 "map-error",
                 t("map.error_title"),
                 t("map.error_body"),
+                Some(retry_btn),
             ))
         })
         .when(empty, |map| {
@@ -267,6 +289,7 @@ pub fn render(this: &LuminaApp, cx: &mut Context<LuminaApp>) -> AnyElement {
                 "map-empty",
                 t("map.empty_title"),
                 t("map.empty_body"),
+                None,
             ))
         })
         .child(

@@ -13,7 +13,8 @@ use super::app_actions;
 impl LuminaApp {
     /// The welcome root, before any library is open: the dormant shell
     /// around the welcome, with settings and the toast above it.
-    pub(super) fn render_welcome(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_welcome(&mut self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let own_controls = crate::app::render::toolbar::draws_own_window_controls(window);
         let preferences = self.preferences_layer(cx);
         let library_delete = self.library_delete_layer(cx);
         app_actions(div(), cx)
@@ -67,8 +68,10 @@ impl LuminaApp {
                                 None,
                                 crate::i18n::t("view.all_media"),
                                 Some(crate::i18n::t("header.no_media").into()),
-                                Empty,
-                                false,
+                                div().when(own_controls, |d| {
+                                    d.child(crate::app::render::toolbar::window_controls(window))
+                                }),
+                                own_controls,
                             ))
                             .child(
                                 div()

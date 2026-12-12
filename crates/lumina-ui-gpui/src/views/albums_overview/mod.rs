@@ -78,23 +78,36 @@ pub(crate) fn render(this: &LuminaApp, cx: &mut Context<LuminaApp>) -> AnyElemen
         .into_any_element()
 }
 
-/// The header's primary New Album, the same flow as ⌘N; ↵ runs it while
-/// Tab has focused it.
+/// The header's primary action: New Album on the Albums tab, New Smart Album
+/// on the Smart Albums tab. ↵ runs it while Tab has focused it.
 pub(crate) fn new_album_button(this: &LuminaApp, cx: &mut Context<LuminaApp>) -> Stateful<Div> {
     let focused = this.albums.overview.focus == Some(OverviewFocus::NewAlbum);
-    header_primary_button(
-        "new-album-page-btn",
-        Icon::FolderPlus,
-        t("command.new_album"),
-        t("album.new_tooltip"),
-    )
-    .border_1()
-    .border_color(if focused {
-        theme::focus_ring()
+    let smart_tab = this.albums.overview.tab == AlbumsTab::SmartAlbums;
+    let (icon, label, tooltip) = if smart_tab {
+        (
+            Icon::Sparkles,
+            t("command.new_smart_album"),
+            t("smart_album.new_tooltip"),
+        )
     } else {
-        theme::accent()
-    })
-    .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
-        this.new_album(cx);
-    }))
+        (
+            Icon::FolderPlus,
+            t("command.new_album"),
+            t("album.new_tooltip"),
+        )
+    };
+    header_primary_button("new-album-page-btn", icon, label, tooltip)
+        .border_1()
+        .border_color(if focused {
+            theme::focus_ring()
+        } else {
+            theme::line_rim()
+        })
+        .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
+            if smart_tab {
+                this.open_album_builder(cx);
+            } else {
+                this.new_album(cx);
+            }
+        }))
 }

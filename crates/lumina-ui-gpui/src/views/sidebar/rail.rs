@@ -1,6 +1,7 @@
 //! The collapsed sidebar: a 48 px rail with one icon button per Library
 //! collection, rendered from the same `nav_entries` as the expanded rows.
 
+use gpui::prelude::FluentBuilder;
 use gpui::*;
 
 use super::nav::{self, nav_entries, NavEntry};
@@ -42,6 +43,74 @@ pub(super) fn render_rail(this: &LuminaApp, cx: &mut Context<LuminaApp>) -> impl
                 // Untagged sits under Smart Albums, which the rail leaves out.
                 .filter(|entry| entry.selection != AlbumSelection::Untagged)
                 .map(|entry| render_rail_button(this, entry, cx)),
+        )
+        .child(div().w(px(20.0)).h(px(1.0)).bg(theme::line()).my_1())
+        .child(
+            div()
+                .id("sidebar-rail-albums")
+                .debug_selector(|| "sidebar-rail-albums".to_string())
+                .role(Role::Button)
+                .aria_label(t("command.show_albums"))
+                .tooltip(theme::tooltip_label(t("albums.title")))
+                .flex_none()
+                .size(px(32.0))
+                .rounded(theme::RADIUS_MD)
+                .cursor_pointer()
+                .bg(if this.albums_overview_shown() {
+                    theme::bg_selected()
+                } else {
+                    theme::card_surface()
+                })
+                .hover(|s| s.bg(theme::bg_2()))
+                .flex()
+                .justify_center()
+                .items_center()
+                .child(render_icon(
+                    crate::icons::Icon::Folder,
+                    theme::ICON_MD,
+                    if this.albums_overview_shown() {
+                        theme::accent()
+                    } else {
+                        theme::t2()
+                    },
+                ))
+                .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
+                    this.show_albums_overview(cx);
+                })),
+        )
+        .child(
+            div()
+                .id("sidebar-rail-settings")
+                .debug_selector(|| "sidebar-rail-settings".to_string())
+                .role(Role::Button)
+                .aria_label(t("command.preferences"))
+                .tooltip(theme::tooltip_label(crate::i18n::keys("Settings… (⌘,)")))
+                .flex_none()
+                .size(px(32.0))
+                .rounded(theme::RADIUS_MD)
+                .cursor_pointer()
+                .map(|b| {
+                    if this.preferences_open {
+                        b.bg(theme::bg_3())
+                    } else {
+                        b.hover(|s| s.bg(theme::bg_2()))
+                    }
+                })
+                .flex()
+                .justify_center()
+                .items_center()
+                .child(render_icon(
+                    crate::icons::Icon::Settings,
+                    theme::ICON_MD,
+                    if this.preferences_open {
+                        theme::t1()
+                    } else {
+                        theme::t2()
+                    },
+                ))
+                .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
+                    this.open_preferences(cx);
+                })),
         )
 }
 

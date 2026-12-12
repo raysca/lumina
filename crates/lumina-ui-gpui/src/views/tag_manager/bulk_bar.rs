@@ -46,6 +46,8 @@ pub(super) fn render_bulk_bar(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> i
             div()
                 .id("bulk-delete-tags-btn")
                 .debug_selector(|| "bulk-delete-tags-btn".to_string())
+                .role(Role::Button)
+                .aria_label(t("tags.bulk_delete_tooltip").replace("{n}", &n.to_string()))
                 .tooltip(theme::tooltip_label(
                     t("tags.bulk_delete_tooltip").replace("{n}", &n.to_string()),
                 ))
@@ -65,6 +67,8 @@ pub(super) fn render_bulk_bar(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> i
             div()
                 .id("clear-tag-selection-btn")
                 .debug_selector(|| "clear-tag-selection-btn".to_string())
+                .role(Role::Button)
+                .aria_label("Deselect all")
                 .tooltip(theme::tooltip_label("Deselect all (Esc)"))
                 .size(px(28.0))
                 .rounded(theme::RADIUS_MD)

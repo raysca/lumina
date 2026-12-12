@@ -42,6 +42,8 @@ pub fn render(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> AnyElement {
             div()
                 .id("downloads-confirm-card")
                 .debug_selector(|| "downloads-confirm-card".to_string())
+                .role(Role::AlertDialog)
+                .aria_label(format!("{running} {question}"))
                 .occlude()
                 .on_mouse_down(MouseButton::Left, |_e, _w, cx| {
                     cx.stop_propagation();
@@ -49,8 +51,8 @@ pub fn render(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> AnyElement {
                 .w(px(400.0))
                 .bg(theme::bg_1())
                 .border_1()
-                .border_color(theme::line_2())
-                .rounded(theme::RADIUS_2XL)
+                .border_color(theme::line_rim())
+                .rounded(theme::RADIUS_XL)
                 .overflow_hidden()
                 .shadow_2xl()
                 .flex()
@@ -69,7 +71,7 @@ pub fn render(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> AnyElement {
                                 .child(format!("{running} {question}")),
                         )
                         .child(div().text_size(theme::TEXT_BODY).text_color(theme::t2()).child(
-                            "They stop now and wait in your downloads, paused, for you to resume.",
+                            "They stop now and wait in your downloads, paused, and will restart from the beginning when resumed.",
                         )),
                 )
                 // The footer bar, as in the Import Video from URL dialog.

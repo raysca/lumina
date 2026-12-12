@@ -522,6 +522,7 @@ impl LuminaApp {
             || self.video.tracks.audio_menu_open
             || self.video.bookmarks.menu_open
             || self.video.is_scrubbing
+            || self.video.volume_drag
             || self.viewer_state.is_dragging
             || self.viewer_shortcuts_open
             || self.rate_popover_shown()

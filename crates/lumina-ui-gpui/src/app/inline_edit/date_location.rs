@@ -34,16 +34,20 @@ impl LuminaApp {
             self.commit_batch_date_input(cx);
             return;
         }
-        let value = std::mem::take(&mut self.caption.date_input_buffer);
-        self.caption.date_input_active = false;
         let Some(item) = self.selected_item.clone() else {
+            self.caption.date_input_buffer.clear();
+            self.caption.date_input_active = false;
             cx.notify();
             return;
         };
+        let value = self.caption.date_input_buffer.clone();
         let Some(epoch_ms) = parse_edited_timestamp(&value, item.timestamp_epoch_ms) else {
+            // Keep the draft in the field so a typo does not wipe the user's input.
             self.set_error(DATE_INPUT_ERROR, cx);
             return;
         };
+        self.caption.date_input_buffer.clear();
+        self.caption.date_input_active = false;
         if epoch_ms == item.timestamp_epoch_ms {
             cx.notify();
             return;
@@ -117,19 +121,23 @@ impl LuminaApp {
             self.commit_batch_location_input(cx);
             return;
         }
-        let value = std::mem::take(&mut self.caption.location_input_buffer);
-        self.caption.location_input_active = false;
         let Some(item) = self.selected_item.clone() else {
+            self.caption.location_input_buffer.clear();
+            self.caption.location_input_active = false;
             cx.notify();
             return;
         };
+        let value = self.caption.location_input_buffer.clone();
         let (lat, lon) = match parse_location_coordinates(&value) {
             Ok(coords) => coords,
             Err(message) => {
+                // Keep the draft in the field so a typo does not wipe the user's input.
                 self.set_error(message, cx);
                 return;
             }
         };
+        self.caption.location_input_buffer.clear();
+        self.caption.location_input_active = false;
         if (lat, lon) == (item.latitude, item.longitude) {
             cx.notify();
             return;
@@ -187,48 +195,75 @@ impl LuminaApp {
     }
 
     pub(super) fn commit_batch_date_input(&mut self, cx: &mut Context<Self>) {
-        let buffer = std::mem::take(&mut self.caption.date_input_buffer);
-        let initial = std::mem::take(&mut self.caption.batch.initial_buffer);
-        let field = self.caption.batch.field.take();
-        self.caption.date_input_active = false;
-        if field != Some(crate::app::state::BatchEditField::Date) {
+        if self.caption.batch.field != Some(crate::app::state::BatchEditField::Date) {
+            self.caption.date_input_buffer.clear();
+            self.caption.batch.initial_buffer.clear();
+            self.caption.batch.field = None;
+            self.caption.date_input_active = false;
             self.update_batch_summary();
             cx.notify();
             return;
         }
-        if buffer == initial {
+        let buffer = self.caption.date_input_buffer.clone();
+        if buffer == self.caption.batch.initial_buffer {
             // Untouched draft: never rewrite the whole selection.
+            self.caption.date_input_buffer.clear();
+            self.caption.batch.initial_buffer.clear();
+            self.caption.batch.field = None;
+            self.caption.date_input_active = false;
             self.update_batch_summary();
             cx.notify();
             return;
         }
         let trimmed = buffer.trim().to_string();
-        if trimmed.is_empty() {
+        let items = self.get_selected_items();
+        let valid = !trimmed.is_empty()
+            && items
+                .iter()
+                .all(|item| parse_edited_timestamp(&trimmed, item.timestamp_epoch_ms).is_some());
+        if !valid {
+            // Keep the draft in the field so a typo does not wipe the user's input.
             self.set_error(DATE_INPUT_ERROR, cx);
-            self.update_batch_summary();
-            cx.notify();
             return;
         }
+        self.caption.date_input_buffer.clear();
+        self.caption.batch.initial_buffer.clear();
+        self.caption.batch.field = None;
+        self.caption.date_input_active = false;
         self.apply_batch_date(&trimmed, cx);
     }
 
     pub(super) fn commit_batch_location_input(&mut self, cx: &mut Context<Self>) {
-        let buffer = std::mem::take(&mut self.caption.location_input_buffer);
-        let initial = std::mem::take(&mut self.caption.batch.initial_buffer);
-        let field = self.caption.batch.field.take();
-        self.caption.location_input_active = false;
-        if field != Some(crate::app::state::BatchEditField::Location) {
+        if self.caption.batch.field != Some(crate::app::state::BatchEditField::Location) {
+            self.caption.location_input_buffer.clear();
+            self.caption.batch.initial_buffer.clear();
+            self.caption.batch.field = None;
+            self.caption.location_input_active = false;
             self.update_batch_summary();
             cx.notify();
             return;
         }
-        if buffer == initial {
+        let buffer = self.caption.location_input_buffer.clone();
+        if buffer == self.caption.batch.initial_buffer {
             // Untouched draft: never rewrite the whole selection.
+            self.caption.location_input_buffer.clear();
+            self.caption.batch.initial_buffer.clear();
+            self.caption.batch.field = None;
+            self.caption.location_input_active = false;
             self.update_batch_summary();
             cx.notify();
             return;
         }
         let trimmed = buffer.trim().to_string();
+        if let Err(message) = parse_location_coordinates(&trimmed) {
+            // Keep the draft in the field so a typo does not wipe the user's input.
+            self.set_error(message, cx);
+            return;
+        }
+        self.caption.location_input_buffer.clear();
+        self.caption.batch.initial_buffer.clear();
+        self.caption.batch.field = None;
+        self.caption.location_input_active = false;
         self.apply_batch_location(&trimmed, cx);
     }
 }

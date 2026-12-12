@@ -28,7 +28,7 @@ pub(super) fn render_about(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> AnyE
                 .items_center()
                 .justify_center()
                 .child(render_icon(
-                    Icon::Sparkles,
+                    Icon::Aperture,
                     theme::ICON_XL,
                     theme::on_accent(),
                 )),
@@ -138,6 +138,15 @@ fn render_updates(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> Div {
                         "Check Daily",
                         on.then_some(Icon::Check),
                     )
+                    .when(on, |b| {
+                        b.bg(theme::accent_soft())
+                            .border_color(super::rows::focus_border(
+                                app,
+                                SettingsButton::AutoUpdates,
+                                theme::accent(),
+                            ))
+                            .text_color(theme::accent())
+                    })
                     .tooltip(theme::tooltip_label(
                         "Look for a new version when Lumina opens, once a day",
                     ))

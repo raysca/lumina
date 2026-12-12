@@ -249,7 +249,12 @@ fn render_stack(
     fit: Fit,
     cx: &mut Context<LuminaApp>,
 ) -> AnyElement {
-    let shown = fit.shown(stack.items.len());
+    let expanded = this.stacks.expanded.contains(&index);
+    let shown = if expanded {
+        stack.items.len()
+    } else {
+        fit.shown(stack.items.len())
+    };
     let focused = this.stacks.focused == index;
     let kind = match stack.kind {
         StackKind::RawJpeg => t("stacks.kind_pair"),
@@ -332,73 +337,125 @@ fn render_stack(
         )
         .child(
             div()
+                .id(("stack-members", index as u64))
                 .flex()
                 .flex_row()
                 .gap_3()
-                .overflow_hidden()
+                .map(|row| {
+                    if expanded {
+                        row.overflow_x_scroll()
+                    } else {
+                        row.overflow_hidden()
+                    }
+                })
                 .children(
                     stack
                         .items
                         .iter()
                         .take(shown)
-                        .map(|item| render_member(this, index, item)),
+                        .map(|item| render_member(this, index, item, cx)),
                 )
-                .when(stack.items.len() > shown, |row| {
+                .when(!expanded && stack.items.len() > shown, |row| {
                     let more = (stack.items.len() - shown).to_string();
+                    let label = t_with("stacks.more", &[&more]);
                     row.child(
                         div()
+                            .id(("stack-more", index as u64))
                             .debug_selector(move || format!("stack-{index}-more"))
+                            .role(Role::Button)
+                            .aria_label(label.clone())
+                            .tooltip(theme::tooltip_label(label.clone()))
                             .w(px(MORE_WIDTH))
                             .flex_shrink_0()
                             .h(px(THUMB_HEIGHT))
+                            .rounded(theme::RADIUS_XS)
+                            .bg(theme::bg_2())
+                            .hover(|s| s.bg(theme::bg_3()))
+                            .cursor_pointer()
                             .flex()
                             .items_center()
+                            .justify_center()
                             .text_size(theme::TEXT_SMALL)
                             .text_color(theme::t2())
-                            .child(t_with("stacks.more", &[&more])),
+                            .child(label)
+                            .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
+                                cx.stop_propagation();
+                                this.expand_stack(index, cx);
+                            })),
                     )
                 }),
         )
         .into_any_element()
 }
 
-fn render_member(this: &LuminaApp, index: usize, item: &lumina_core::MediaItem) -> AnyElement {
-    let id = item.id.0;
-    let flag = this.item_flag(item.id);
+fn render_member(
+    this: &LuminaApp,
+    index: usize,
+    item: &lumina_core::MediaItem,
+    cx: &mut Context<LuminaApp>,
+) -> AnyElement {
+    let media_id = item.id;
+    let id = media_id.0;
+    let flag = this.item_flag(media_id);
+    let picked = flag == Flag::Pick;
     let texture: Option<Arc<RenderImage>> = this.grid_state.as_ref().and_then(|state| {
         state
             .texture_cache
             .lock()
-            .get(&item.id)
+            .get(&media_id)
             .map(|t| t.image.clone())
     });
     if texture.is_none() {
         this.queue_thumbnail_request_item(item);
     }
     div()
-        .id(("stack-item", id))
+        .id(("stack-item", ((index as u64) << 32) | id))
         .debug_selector(move || format!("stack-{index}-item-{id}"))
-        .role(Role::Image)
+        .role(Role::Button)
         .aria_label(item.file_name.clone())
+        .aria_toggled(if picked {
+            Toggled::True
+        } else {
+            Toggled::False
+        })
+        .tooltip(theme::tooltip_label(if picked {
+            t("command.flag_clear")
+        } else {
+            t("command.flag_pick")
+        }))
+        .cursor_pointer()
         .w(px(THUMB_WIDTH))
         .flex_shrink_0()
         .flex()
         .flex_col()
         .gap_1()
         .when(flag == Flag::Reject, |d| d.opacity(REJECTED_OPACITY))
+        .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
+            cx.stop_propagation();
+            this.toggle_stack_member_pick(index, media_id, cx);
+        }))
         .child(
             div()
                 .relative()
                 .w_full()
                 .h(px(THUMB_HEIGHT))
-                .rounded(theme::RADIUS_MD)
+                .rounded(theme::RADIUS_XS)
                 .overflow_hidden()
                 .bg(theme::bg_2())
+                .border_2()
+                .border_color(if picked {
+                    theme::accent()
+                } else {
+                    theme::card_surface()
+                })
                 .flex()
                 .items_center()
                 .justify_center()
                 .child(match texture {
-                    Some(tex) => img(tex).size_full().into_any_element(),
+                    Some(tex) => img(tex)
+                        .size_full()
+                        .object_fit(ObjectFit::Cover)
+                        .into_any_element(),
                     None => {
                         render_icon(Icon::Image, theme::ICON_LG, theme::t2()).into_any_element()
                     }
@@ -414,7 +471,7 @@ fn render_member(this: &LuminaApp, index: usize, item: &lumina_core::MediaItem) 
         .child(
             div()
                 .text_size(theme::TEXT_SMALL)
-                .text_color(theme::t1())
+                .text_color(if picked { theme::t1() } else { theme::t2() })
                 .truncate()
                 .child(item.file_name.clone()),
         )

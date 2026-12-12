@@ -143,10 +143,12 @@ impl LuminaApp {
         cx.notify();
     }
 
-    /// The search header: 131.5 high, the query bar 22 from its top.
-    pub(crate) fn render_search_header(&self, cx: &mut Context<Self>) -> Div {
+    /// The search header: 132 high, the query bar 22 from its top.
+    pub(crate) fn render_search_header(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+        let own_controls = crate::app::render::toolbar::draws_own_window_controls(window);
         div()
             .debug_selector(|| "search-header".to_string())
+            .relative()
             .w_full()
             .h(px(SEARCH_HEADER_HEIGHT))
             .flex_shrink_0()
@@ -164,6 +166,27 @@ impl LuminaApp {
                 cfg!(target_os = "macos") && self.sidebar_collapsed,
                 |header| header.pl(theme::collapsed_header_inset()),
             )
+            // On client-decorated windows, put the drag area strictly in the
+            // non-interactive top padding strip so child buttons/inputs never
+            // lose clicks to `start_window_move()`.
+            .when(own_controls, |header| {
+                header.child(
+                    div()
+                        .id("search-header-drag-area")
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .right_0()
+                        .h(px(18.0))
+                        .on_mouse_down(MouseButton::Left, |event, window, _| {
+                            if event.click_count >= 2 {
+                                window.zoom_window();
+                            } else {
+                                window.start_window_move();
+                            }
+                        }),
+                )
+            })
             .child(
                 div()
                     .w_full()
@@ -176,7 +199,10 @@ impl LuminaApp {
                     .when(self.sidebar_collapsed, |row| {
                         row.child(self.render_sidebar_toggle(cx))
                     })
-                    .child(div().flex_1().min_w_0().child(self.render_query_bar(cx))),
+                    .child(div().flex_1().min_w_0().child(self.render_query_bar(cx)))
+                    .when(own_controls, |row| {
+                        row.child(crate::app::render::toolbar::window_controls(window))
+                    }),
             )
             .child(self.render_narrow_row(cx))
     }
@@ -247,7 +273,11 @@ impl LuminaApp {
             .bg(theme::bg_1())
             .rounded(theme::RADIUS_XL)
             .border_1()
-            .border_color(theme::line_2())
+            .border_color(if focused {
+                theme::focus_ring()
+            } else {
+                theme::line_2()
+            })
             .cursor_text()
             // The app root blurs search on mouse down; the bar keeps it, so
             // a click here cannot flip the screen out from under itself.
@@ -366,7 +396,7 @@ fn token_chip(
                 .role(Role::Button)
                 .aria_label(SharedString::from(remove_label.clone()))
                 .tooltip(theme::tooltip_label(remove_label))
-                .size(px(14.0))
+                .size(px(20.0))
                 .flex_none()
                 .flex()
                 .items_center()

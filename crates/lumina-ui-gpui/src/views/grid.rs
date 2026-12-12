@@ -72,8 +72,8 @@ const ALBUM_PADDING_RIGHT: f32 = 24.0;
 /// From the grid's top edge to an open album's first row of tiles (frame: 22).
 pub(crate) const ALBUM_PADDING_TOP: f32 = 22.0;
 
-/// Corner radius of an open album's tiles (frame: 5).
-pub(crate) const ALBUM_TILE_RADIUS: f32 = 5.0;
+/// Corner radius of an open album's tiles (optical contact-sheet `RADIUS_XS`).
+pub(crate) const ALBUM_TILE_RADIUS: f32 = 2.0;
 
 /// Columns an open album's grid starts at (frame: 5). Off the zoom
 /// ladder; ⌘+ / ⌘− step from it to the ladder's 3 and 6.

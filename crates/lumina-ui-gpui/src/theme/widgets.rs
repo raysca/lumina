@@ -2,7 +2,7 @@
 //! Callers add handlers and trailing children.
 use super::*;
 use crate::icons::{render_icon, Icon};
-use gpui::{div, px, rgba, ElementId, FontWeight, Role, Stateful};
+use gpui::{div, px, ElementId, FontWeight, Role, Stateful};
 
 /// Sidebar navigation row (NavItem): 32px, 10px padding, 8px radius, icon 16
 /// and label 13 in t2, or `bg_selected` (an amber wash) with a t1/500 label
@@ -120,6 +120,6 @@ pub fn chip(id: impl Into<ElementId>, kind: ChipKind) -> Stateful<Div> {
         .text_size(TEXT_SMALL);
     match kind {
         ChipKind::Normal => base.bg(bg_2()).text_color(t1()),
-        ChipKind::Ghost => base.bg(rgba(0x00000000)).text_color(t2()),
+        ChipKind::Ghost => base.bg(gpui::transparent_black()).text_color(t2()),
     }
 }

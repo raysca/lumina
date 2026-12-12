@@ -59,7 +59,7 @@ fn category(tab: PreferencesTab) -> Category {
             label: "About",
             icon: Icon::Info,
             selector: "settings-category-about",
-            meta: "Version, licence and acknowledgements",
+            meta: "Version, license and acknowledgements",
         },
     }
 }
@@ -101,7 +101,7 @@ pub fn render_preferences_page(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> 
         })
         .child(close);
     let confirm = if app.preferences_reset_confirm {
-        crate::views::smart_album_delete::confirm_dialog(
+        crate::views::smart_album_delete::confirm_dialog_styled(
             "settings-reset",
             "Reset settings to defaults?".into(),
             "Panels, grid size, sort orders, layout and grouping, and the view on \
@@ -109,6 +109,7 @@ pub fn render_preferences_page(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> 
              affected."
                 .into(),
             ("Cancel".into(), "Reset".into()),
+            false,
             LuminaApp::cancel_reset_preferences,
             LuminaApp::confirm_reset_preferences,
             cx,

@@ -9,10 +9,7 @@ use crate::i18n::t;
 use crate::theme::{self, ChipKind};
 use crate::LuminaApp;
 
-/// "All", "Exact match" and "Similar shots". Only byte-identical groups
-/// exist, so All and Exact match are the same review: both are lit on it,
-/// but only All reports selected, and only Exact match carries the count
-/// (All is not a sum). The Similar count is known once that review is read.
+/// "Exact match" and "Similar shots": two mutually exclusive review tabs.
 pub(crate) fn render(this: &LuminaApp, cx: &mut Context<LuminaApp>) -> Stateful<Div> {
     let exact = this.stacks.tab == DuplicatesTab::Exact;
     let groups = this.stacks.review.visible(this.duplicate_groups()).len();
@@ -25,7 +22,7 @@ pub(crate) fn render(this: &LuminaApp, cx: &mut Context<LuminaApp>) -> Stateful<
         .role(Role::TabList)
         .aria_label(t("duplicates.title"))
         .w_full()
-        .h(px(51.5))
+        .h(px(52.0))
         .flex_shrink_0()
         .px(px(28.0))
         .border_b_1()
@@ -35,20 +32,11 @@ pub(crate) fn render(this: &LuminaApp, cx: &mut Context<LuminaApp>) -> Stateful<
         .items_center()
         .gap(px(8.0))
         .child(chip(
-            "duplicates-kind-all",
-            t("duplicates.kind_all"),
-            "duplicates.tab_exact_hint",
-            None,
-            (exact, exact),
-            DuplicatesTab::Exact,
-            cx,
-        ))
-        .child(chip(
             "duplicates-kind-exact",
             t("duplicates.kind_exact_match"),
             "duplicates.tab_exact_hint",
             Some(groups),
-            (exact, false),
+            (exact, exact),
             DuplicatesTab::Exact,
             cx,
         ))

@@ -726,3 +726,235 @@ fn history_undo_of_trash_keeps_selected_indices_aligned() {
         );
     });
 }
+
+#[core::prelude::v1::test]
+fn cmd_f_focuses_search_without_clearing_existing_query() {
+    let (_dir, engine) = seed_library("reg_cmd_f_keep", 3);
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, engine);
+
+    view.update(vcx, |app, cx| {
+        app.set_search_query("is:favorite", cx);
+        app.blur_search(cx);
+    });
+    render_ui(vcx);
+    focus_app(vcx, &view);
+    keystrokes(vcx, "secondary-f");
+    render_ui(vcx);
+
+    view.update(vcx, |app, _| {
+        assert!(app.search_focused, "⌘F focuses the search field");
+        assert_eq!(
+            app.search_query, "is:favorite",
+            "⌘F must preserve an active search query instead of wiping it"
+        );
+    });
+}
+
+#[core::prelude::v1::test]
+fn inline_date_and_location_parse_errors_preserve_user_draft() {
+    let (_dir, engine) = seed_library("reg_inline_draft", 2);
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, engine);
+
+    view.update(vcx, |app, cx| {
+        app.select_index(0, cx);
+        app.start_date_input(cx);
+        app.caption.date_input_buffer = "not-a-date".into();
+        app.commit_date_input(cx);
+        assert!(
+            app.caption.date_input_active,
+            "an invalid date keeps the inline editor open"
+        );
+        assert_eq!(
+            app.caption.date_input_buffer, "not-a-date",
+            "an invalid date preserves the user's draft"
+        );
+        assert!(
+            app.error_message.is_some(),
+            "an invalid date surfaces the format error"
+        );
+
+        app.cancel_date_input(cx);
+        app.error_message = None;
+
+        app.start_location_input(cx);
+        app.caption.location_input_buffer = "bad-coords".into();
+        app.commit_location_input(cx);
+        assert!(
+            app.caption.location_input_active,
+            "invalid coordinates keep the inline editor open"
+        );
+        assert_eq!(
+            app.caption.location_input_buffer, "bad-coords",
+            "invalid coordinates preserve the user's draft"
+        );
+        assert!(
+            app.error_message.is_some(),
+            "invalid coordinates surface the format error"
+        );
+
+        app.cancel_location_input(cx);
+        app.error_message = None;
+
+        // Multi-select batch date & location edits must also preserve drafts on parse error.
+        app.select_all(cx);
+        assert!(app.selected_indices.len() > 1);
+        app.start_date_input(cx);
+        app.caption.date_input_buffer = "bad-batch-date".into();
+        app.commit_date_input(cx);
+        assert!(
+            app.caption.date_input_active,
+            "batch invalid date keeps the inline editor open"
+        );
+        assert_eq!(
+            app.caption.date_input_buffer, "bad-batch-date",
+            "batch invalid date preserves the user's draft"
+        );
+        assert!(app.error_message.is_some());
+
+        app.cancel_date_input(cx);
+        app.error_message = None;
+
+        app.start_location_input(cx);
+        app.caption.location_input_buffer = "bad-batch-coords".into();
+        app.commit_location_input(cx);
+        assert!(
+            app.caption.location_input_active,
+            "batch invalid coordinates keep the inline editor open"
+        );
+        assert_eq!(
+            app.caption.location_input_buffer, "bad-batch-coords",
+            "batch invalid coordinates preserve the user's draft"
+        );
+        assert!(app.error_message.is_some());
+    });
+}
+
+#[core::prelude::v1::test]
+fn videos_quick_filter_preserves_video_scope() {
+    let (_dir, engine) = seed_library("reg_videos_scope", 2);
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, engine);
+
+    view.update(vcx, |app, cx| {
+        app.select_album(AlbumSelection::System(lumina_core::SystemAlbum::Videos), cx);
+        app.toggle_quick_filter("is:favorite", cx);
+        assert!(
+            app.search_query.contains("is:video") && app.search_query.contains("is:favorite"),
+            "toggling a quick filter from Videos preserves is:video scope, got {:?}",
+            app.search_query
+        );
+    });
+}
+
+#[core::prelude::v1::test]
+fn toolbar_overflow_backdrop_dismisses_and_widening_auto_closes() {
+    let (_dir, engine) = seed_library("reg_overflow_backdrop", 2);
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, engine);
+
+    // Resize to compact toolbar width (< 680px center pane with sidebar open).
+    vcx.simulate_resize(gpui::size(gpui::px(860.0), gpui::px(700.0)));
+    render_ui(vcx);
+
+    click(vcx, "header-more-btn");
+    render_ui(vcx);
+    assert!(
+        vcx.debug_bounds("toolbar-overflow-menu").is_some(),
+        "overflow menu renders at compact width"
+    );
+    let backdrop = vcx
+        .debug_bounds("toolbar-overflow-backdrop")
+        .expect("toolbar overflow renders a dismiss backdrop");
+    click_point(
+        vcx,
+        f32::from(backdrop.origin.x) + 8.0,
+        f32::from(backdrop.origin.y) + 8.0,
+    );
+    render_ui(vcx);
+    view.update(vcx, |app, _| {
+        assert!(
+            !app.toolbar_overflow_open,
+            "clicking the overflow backdrop closes the overflow menu"
+        );
+    });
+
+    // Reopen at compact width, then widen out of compact mode: must auto-close
+    // so the invisible backdrop never traps clicks.
+    click(vcx, "header-more-btn");
+    render_ui(vcx);
+    vcx.simulate_resize(gpui::size(gpui::px(1440.0), gpui::px(900.0)));
+    render_ui(vcx);
+    view.update(vcx, |app, _| {
+        assert!(
+            !app.toolbar_overflow_open,
+            "widening out of compact toolbar mode auto-closes toolbar_overflow_open"
+        );
+    });
+    assert!(
+        vcx.debug_bounds("toolbar-overflow-backdrop").is_none(),
+        "no lingering overflow backdrop after widening"
+    );
+}
+
+#[core::prelude::v1::test]
+fn narrow_window_selection_dock_and_zoom_pill_never_overlap() {
+    let (_dir, engine) = seed_library("reg_narrow_dock", 6);
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, engine);
+
+    // Narrow canvas with docked inspector open: dock and zoom pill must stack
+    // cleanly without overlapping or occluding dock buttons.
+    vcx.simulate_resize(gpui::size(gpui::px(1024.0), gpui::px(768.0)));
+    view.update(vcx, |app, cx| {
+        app.inspector_open = true;
+        app.select_index(0, cx);
+        app.show_toast("Saved", cx);
+        cx.notify();
+    });
+    render_ui(vcx);
+
+    let dock = vcx
+        .debug_bounds("multi-select-action-dock")
+        .expect("selection dock renders");
+    let pill = vcx
+        .debug_bounds("grid-zoom-pill")
+        .expect("zoom pill renders");
+    let toast = vcx.debug_bounds("toast").expect("toast renders");
+    assert!(
+        !dock.intersects(&pill),
+        "dock and zoom pill must never overlap on narrow windows: dock={dock:?} pill={pill:?}"
+    );
+    assert!(
+        toast.bottom() <= pill.top() && toast.bottom() <= dock.top(),
+        "toast must clear both dock and zoom pill: toast={toast:?} pill={pill:?} dock={dock:?}"
+    );
+}
+
+#[core::prelude::v1::test]
+fn similar_shots_member_click_toggles_pick_without_creating_selection() {
+    let fx = crate::tests::stacks::stacked_library("reg_stack_pick");
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, fx.engine.clone());
+
+    crate::tests::stacks::open_similar_shots(vcx);
+    vcx.run_until_parked();
+    render_ui(vcx);
+
+    let target = fx.shots[1];
+    click(vcx, leak(format!("stack-1-item-{}", target.0)));
+    render_ui(vcx);
+
+    view.update(vcx, |app, _| {
+        assert!(
+            app.selected_item.is_none() && app.selected_indices.is_empty(),
+            "clicking a Similar Shots member must not create a hidden grid selection"
+        );
+        assert_eq!(
+            app.item_flag(target),
+            lumina_core::Flag::Pick,
+            "clicking a Similar Shots member toggles Pick directly"
+        );
+    });
+}

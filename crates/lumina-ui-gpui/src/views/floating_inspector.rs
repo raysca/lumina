@@ -159,8 +159,8 @@ impl Render for FloatingInspectorView {
                     .child(
                         div()
                             .absolute()
-                            .left(px(120.0))
-                            .right(px(120.0))
+                            .left(px(76.0))
+                            .right(px(76.0))
                             .flex()
                             .justify_center()
                             .child(
@@ -181,6 +181,8 @@ impl Render for FloatingInspectorView {
                         div()
                             .id("floating-inspector-redock-btn")
                             .debug_selector(|| "floating-inspector-redock-btn".to_string())
+                            .role(Role::Button)
+                            .aria_label("Dock into inspector")
                             .tooltip(theme::tooltip_label("Dock into inspector"))
                             .size(px(24.0))
                             .rounded(theme::RADIUS_MD)

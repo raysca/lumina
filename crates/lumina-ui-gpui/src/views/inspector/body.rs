@@ -476,6 +476,9 @@ fn render_tab_bar(weak_app: WeakEntity<LuminaApp>, active_tab: InspectorTab) -> 
     ];
 
     div()
+        .id("floating-inspector-tabs")
+        .role(Role::TabList)
+        .aria_label("Inspector tabs")
         .w_full()
         .h(px(28.0))
         .bg(theme::bg_stage())
@@ -494,12 +497,15 @@ fn render_tab_bar(weak_app: WeakEntity<LuminaApp>, active_tab: InspectorTab) -> 
                     format!("inspector-tab-{}", test_label).into(),
                 ))
                 .debug_selector(move || format!("inspector-tab-{}", test_label))
+                .role(Role::Tab)
+                .aria_label(display_label)
+                .aria_selected(is_active)
                 .flex_1()
                 .h_full()
                 .flex()
                 .justify_center()
                 .items_center()
-                .rounded(theme::RADIUS_MD)
+                .rounded(theme::RADIUS_SM)
                 .cursor_pointer()
                 .text_size(theme::TEXT_SMALL)
                 .font_weight(if is_active {
@@ -510,7 +516,7 @@ fn render_tab_bar(weak_app: WeakEntity<LuminaApp>, active_tab: InspectorTab) -> 
                 .bg(if is_active {
                     theme::bg_2()
                 } else {
-                    rgba(0x00000000)
+                    theme::card_surface()
                 })
                 .text_color(if is_active { theme::t1() } else { theme::t2() })
                 .hover(|s| {
