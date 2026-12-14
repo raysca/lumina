@@ -1208,3 +1208,117 @@ fn switching_pip_video_clears_previous_pip_frame() {
         );
     });
 }
+
+#[core::prelude::v1::test]
+fn cmd_q_in_focused_pip_window_quits_and_closes_pip() {
+    let lib = pip_library("cmd_q_pip");
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, lib.engine.clone());
+    let mut pip = pip_with_stub_player(&view, vcx, &lib);
+    assert_eq!(
+        vcx.update(|_, cx| cx.windows().len()),
+        2,
+        "main and PiP windows are both open before quit"
+    );
+
+    pip.simulate_keystrokes("secondary-q");
+    pip.run_until_parked();
+
+    view.update(vcx, |app, _| {
+        assert!(
+            app.downloads.quit_requested,
+            "⌘Q / Ctrl+Q in a focused PiP window must quit the app"
+        );
+        assert!(app.video.player.is_none(), "quit must release the player");
+        assert!(!app.video.in_pip, "quit must end the PiP session");
+        assert!(
+            app.floating_pip_window.is_none(),
+            "quit must clear the PiP window handle"
+        );
+    });
+    assert_eq!(
+        vcx.update(|_, cx| cx.windows().len()),
+        1,
+        "⌘Q from inside the PiP window must actually remove the PiP GPUI window"
+    );
+}
+
+#[core::prelude::v1::test]
+fn quit_menu_action_in_focused_pip_window_quits() {
+    let lib = pip_library("quit_action_pip");
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, lib.engine.clone());
+    let mut pip = pip_with_stub_player(&view, vcx, &lib);
+    assert_eq!(vcx.update(|_, cx| cx.windows().len()), 2);
+
+    pip.dispatch_action(crate::actions::QuitApp);
+    pip.run_until_parked();
+
+    view.update(vcx, |app, _| {
+        assert!(
+            app.downloads.quit_requested,
+            "Quit Lumina from the menu bar must work while PiP is focused"
+        );
+        assert!(app.video.player.is_none(), "quit must release the player");
+        assert!(!app.video.in_pip, "quit must end the PiP session");
+    });
+    assert_eq!(
+        vcx.update(|_, cx| cx.windows().len()),
+        1,
+        "QuitApp from inside the PiP window must actually remove the PiP GPUI window"
+    );
+}
+
+#[core::prelude::v1::test]
+fn cmd_q_in_focused_pip_with_running_downloads_keeps_pip_open() {
+    use crate::app::downloads::{DownloadEntry, DownloadsConfirm};
+    use lumina_core::{DownloadRow, DownloadState};
+
+    let lib = pip_library("cmd_q_pip_downloads");
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, lib.engine.clone());
+    let mut pip = pip_with_stub_player(&view, vcx, &lib);
+
+    view.update(vcx, |app, _| {
+        app.downloads
+            .entries
+            .push(DownloadEntry::for_test(DownloadRow {
+                id: 1,
+                url: "https://example.com/clip.mp4".to_string(),
+                canonical_url: None,
+                title: Some("Clip".to_string()),
+                state: DownloadState::Running,
+                error: None,
+                can_retry: true,
+                media_id: None,
+                added_epoch_ms: 0,
+                finished_epoch_ms: None,
+                in_library: false,
+            }));
+    });
+
+    pip.simulate_keystrokes("secondary-q");
+    pip.run_until_parked();
+
+    view.update(vcx, |app, _| {
+        assert!(
+            matches!(app.downloads.confirm, Some(DownloadsConfirm::Quit)),
+            "⌘Q in PiP with running downloads must prompt before quitting"
+        );
+        assert!(!app.downloads.quit_requested, "must not quit yet");
+        assert!(app.video.in_pip, "PiP session must remain active");
+        assert!(
+            app.video.player.is_some(),
+            "player must stay loaded while quit is awaiting confirmation"
+        );
+        assert!(
+            app.floating_pip_window.is_some(),
+            "PiP window handle must remain owned"
+        );
+    });
+    assert_eq!(
+        vcx.update(|_, cx| cx.windows().len()),
+        2,
+        "PiP window must stay open when quit is intercepted by running downloads"
+    );
+}

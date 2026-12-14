@@ -308,8 +308,43 @@ mod macos {
         );
     }
 
+    /// Tearing down a player while playing and chasing a seek must detach the
+    /// video output delegate, cancel pending seeks and stop cleanly without
+    /// hanging or crashing when the run loop keeps spinning afterwards.
+    fn teardown_while_playing_and_seeking_completes_cleanly() {
+        let player = Player::load();
+        unsafe {
+            lumina_player_play(player.0);
+        }
+        let (_, surfaces) = poll(&player, 5.0, |_, s| !s.is_empty());
+        assert!(
+            !surfaces.is_empty(),
+            "player must produce at least one IOSurface before teardown"
+        );
+        unsafe {
+            lumina_player_seek_chasing(player.0, 1.2);
+            lumina_player_seek_chasing(player.0, 1.8);
+        }
+        let started = Instant::now();
+        drop(player);
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "synchronous teardown during playback/seek must finish promptly"
+        );
+        // Pump the run loop briefly after teardown to catch any dangling
+        // observer, delegate or seek completion callback.
+        let settle = Instant::now() + Duration::from_millis(100);
+        while Instant::now() < settle {
+            unsafe { CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.01, 0) };
+        }
+    }
+
     pub fn run() {
-        let tests: [(&str, fn()); 7] = [
+        let tests: [(&str, fn()); 8] = [
+            (
+                "teardown_while_playing_and_seeking_completes_cleanly",
+                teardown_while_playing_and_seeking_completes_cleanly,
+            ),
             (
                 "a_mid_clip_decode_error_arrives_while_the_rate_stays_up",
                 a_mid_clip_decode_error_arrives_while_the_rate_stays_up,

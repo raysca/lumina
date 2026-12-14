@@ -93,6 +93,7 @@ static double machSeconds(uint64_t ticks) {
     // `weakSelf`, and future blocks see `weakSelf == nil`. Avoid `[self stop]`
     // here because its block accesses `_timer`, which under ARC retains/releases
     // `self` during deallocation.
+    [_surfaceOutput setDelegate:nil queue:nil];
     if (_timer) {
         dispatch_source_cancel(_timer);
         _timer = nil;
@@ -108,6 +109,10 @@ static double machSeconds(uint64_t ticks) {
 }
 
 - (void)stop {
+    // Detach the output delegate before draining `_queue` so AVFoundation
+    // stops posting `outputMediaDataWillChange:` notifications, and without
+    // holding `_queue` across AVFoundation's internal output lock.
+    [_surfaceOutput setDelegate:nil queue:nil];
     void (^cancelTimer)(void) = ^{
         dispatch_source_t timer = _timer;
         _timer = nil;

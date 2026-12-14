@@ -220,7 +220,7 @@ impl LuminaApp {
         self.save_config();
     }
 
-    fn remove_pip_window(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn remove_pip_window(&mut self, cx: &mut Context<Self>) {
         if let Some(handle) = self.floating_pip_window.take() {
             // Fails harmlessly when called from inside the PiP window's own
             // handler; that handler removes its window itself.

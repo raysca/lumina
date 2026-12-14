@@ -93,6 +93,9 @@ pub struct QueryBarState {
 #[derive(Default)]
 pub struct VideoPlaybackState {
     pub player: Option<player::NativeVideoPlayer>,
+    /// Tracks players retiring on background teardown threads so quitting
+    /// can wait for them before the process exits.
+    pub(crate) retire_tracker: Arc<super::video_actions::PlayerRetireTracker>,
     /// Rejects late background loads after close or a subsequent open.
     pub(crate) load_generation: u64,
     /// Media the player session belongs to. Set when a load is attempted, so
@@ -1015,7 +1018,7 @@ impl LuminaApp {
             // As in `request_quit`: no player may outlive the app, and the
             // session changed since the last debounced save is written (a
             // Dock quit, logout or shutdown never passes `request_quit`).
-            app.stop_video_player();
+            app.stop_video_player_for_quit(cx);
             if !app.save_config() {
                 // No banner is seen after quit; the log keeps it.
                 log::error!("{}", app.error_message.clone().unwrap_or_default());

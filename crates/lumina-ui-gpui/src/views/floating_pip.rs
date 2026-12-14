@@ -41,11 +41,17 @@ fn start_drag(window: &Window) {
 }
 
 /// The player keys while the PiP window is key (the viewer's bindings):
-/// Space/K play, J/← back 5 s, → forward 5 s, ⌥←/⌥→ chapter or 5 s,
-/// L loop, M mute; Escape closes the PiP (its window has no window buttons);
-/// ↵ retries a clip that failed to load.
+/// ⌘Q/Ctrl+Q quits the app, Space/K play, J/← back 5 s, → forward 5 s,
+/// ⌥←/⌥→ chapter or 5 s, L loop, M mute; Escape closes the PiP (its window
+/// has no window buttons); ↵ retries a clip that failed to load.
 /// Returns whether the key was handled.
 fn handle_pip_key(app: &mut LuminaApp, keystroke: &Keystroke, cx: &mut Context<LuminaApp>) -> bool {
+    if crate::app::keymap::secondary_only(&keystroke.modifiers, cx)
+        && keystroke.key.eq_ignore_ascii_case("q")
+    {
+        app.request_quit(cx);
+        return true;
+    }
     let m = keystroke.modifiers;
     if m.platform || m.control || m.shift {
         return false;
@@ -213,6 +219,7 @@ impl Render for FloatingPipPlayerView {
         let app_expand = self.app.clone();
         let app_close = self.app.clone();
         let app_keys = self.app.clone();
+        let app_quit = self.app.clone();
 
         // The track surface is the first child, so its prepaint bounds map
         // pointer X to a 0..=1 fraction (as in the viewer transport).
@@ -317,13 +324,32 @@ impl Render for FloatingPipPlayerView {
 
         div()
             .id("floating-pip-container")
+            .on_action(move |_: &crate::actions::QuitApp, window, cx| {
+                let Some(app) = app_quit.upgrade() else {
+                    return;
+                };
+                app.update(cx, |app, cx| app.request_quit(cx));
+                if app.read(cx).floating_pip_window.map(|w| w.window_id())
+                    != Some(window.window_handle().window_id())
+                {
+                    window.remove_window();
+                }
+            })
             .track_focus(&self.focus_handle)
-            .on_key_down(move |event: &KeyDownEvent, _w, cx| {
+            .on_key_down(move |event: &KeyDownEvent, window, cx| {
                 let Some(app) = app_keys.upgrade() else {
                     return;
                 };
                 if app.update(cx, |app, cx| handle_pip_key(app, &event.keystroke, cx)) {
                     cx.stop_propagation();
+                    // `remove_pip_window` inside the app cannot update a window
+                    // that is leased by its own event handler, so remove it here
+                    // once the app has relinquished ownership (Escape or ⌘Q).
+                    if app.read(cx).floating_pip_window.map(|w| w.window_id())
+                        != Some(window.window_handle().window_id())
+                    {
+                        window.remove_window();
+                    }
                 }
             })
             .size_full()

@@ -336,7 +336,7 @@ impl LuminaApp {
         if self.ask_before_leaving(DownloadsConfirm::RestartToUpdate, cx) {
             return;
         }
-        self.stop_video_player();
+        self.stop_video_player_for_quit(cx);
         self.save_config();
         // The same cleanup a plain quit does: the rows stay on disk, and the
         // next open shows them paused.

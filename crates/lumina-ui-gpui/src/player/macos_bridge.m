@@ -116,6 +116,10 @@
     }
     [pump stop];
     _statusErrorTaken = NO;
+    if (item) {
+        // Abort any in-flight exact seek so VideoToolbox stops decoding right away.
+        [item cancelPendingSeeks];
+    }
     if (player) {
         [player pause];
         // Detach the item so decoding stops now, not whenever the player is

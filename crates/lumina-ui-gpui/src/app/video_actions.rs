@@ -1,6 +1,6 @@
 use gpui::*;
 use lumina_core::{MediaId, MediaItem, MediaType};
-use std::sync::Arc;
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::app::types::UiMessage;
@@ -90,27 +90,107 @@ pub(super) fn rewind_if_ended(
     }
 }
 
+/// Maximum time app quit waits for background player teardown threads to
+/// finish before exiting. Long enough for VideoToolbox to detach cleanly,
+/// bounded so a wedged decoder cannot hang quit indefinitely.
+const QUIT_TEARDOWN_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// Counts background `lumina-player-teardown` threads so app quit can wait
+/// for every retired player to finish tearing down before the process exits.
+#[derive(Default)]
+pub(crate) struct PlayerRetireTracker {
+    in_flight: Mutex<usize>,
+    done: Condvar,
+}
+
+struct RetireGuard {
+    tracker: Arc<PlayerRetireTracker>,
+}
+
+impl Drop for RetireGuard {
+    fn drop(&mut self) {
+        let mut count = self
+            .tracker
+            .in_flight
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *count = count.saturating_sub(1);
+        if *count == 0 {
+            self.tracker.done.notify_all();
+        }
+    }
+}
+
+impl PlayerRetireTracker {
+    /// Drops `value` on a background thread tracked until `Drop` finishes.
+    /// If thread creation fails, `spawn` drops the closure inline, releasing
+    /// `value` and decrementing the counter immediately.
+    pub(crate) fn retire<T: Send + 'static>(self: &Arc<Self>, value: T) {
+        {
+            let mut count = self
+                .in_flight
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            *count += 1;
+        }
+        let guard = RetireGuard {
+            tracker: Arc::clone(self),
+        };
+        if let Err(err) = std::thread::Builder::new()
+            .name("lumina-player-teardown".to_string())
+            .spawn(move || {
+                drop(value);
+                drop(guard);
+            })
+        {
+            log::warn!("could not spawn player teardown thread: {err}; dropped inline");
+        }
+    }
+
+    /// Waits up to `timeout` for every tracked teardown thread to finish.
+    /// Returns `true` when none remain in flight.
+    pub(crate) fn wait_all(&self, timeout: Duration) -> bool {
+        let guard = self
+            .in_flight
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let (remaining, _) = self
+            .done
+            .wait_timeout_while(guard, timeout, |count| *count > 0)
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *remaining == 0
+    }
+
+    /// Number of retired players currently tearing down in the background.
+    pub(crate) fn in_flight(&self) -> usize {
+        *self
+            .in_flight
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
+
 /// Retires a player off the UI thread so AVFoundation teardown (`dispatch_sync`
 /// on the frame pump and `replaceCurrentItemWithPlayerItem:nil`) never blocks
-/// the main thread when VideoToolbox is busy. Tests drop inline for determinism.
-pub(super) fn retire_video_player(player: Option<crate::player::NativeVideoPlayer>) {
+/// the main thread when VideoToolbox is busy. Tracked on `tracker` so app quit
+/// can wait for teardown to finish before exiting. Tests drop inline for
+/// determinism.
+pub(super) fn retire_video_player(
+    tracker: &Arc<PlayerRetireTracker>,
+    player: Option<crate::player::NativeVideoPlayer>,
+) {
     let Some(mut player) = player else {
         return;
     };
     player.pause();
     #[cfg(test)]
     {
+        let _ = tracker;
         drop(player);
     }
     #[cfg(not(test))]
     {
-        if std::thread::Builder::new()
-            .name("lumina-player-teardown".to_string())
-            .spawn(move || drop(player))
-            .is_err()
-        {
-            log::warn!("could not spawn player teardown thread");
-        }
+        tracker.retire(player);
     }
 }
 
@@ -301,7 +381,7 @@ impl LuminaApp {
         if self.video.player.is_some() && self.persist_video_resume_now() {
             self.save_config();
         }
-        retire_video_player(self.video.player.take());
+        retire_video_player(&self.video.retire_tracker, self.video.player.take());
         self.video.surface = None;
         // A failed clip has no resume point to finish.
         if let Some(state) = self.grid_state.as_ref() {
@@ -323,6 +403,28 @@ impl LuminaApp {
     }
 
     pub fn stop_video_player(&mut self) {
+        self.stop_video_player_inner(false);
+    }
+
+    /// Stops playback, closes PiP if active, and waits for both the active
+    /// player and any previously retired players to finish tearing down before
+    /// the process exits. Exiting with AVFoundation mid-decode into GPU-shared
+    /// IOSurfaces can freeze macOS or trigger a GPU restart.
+    pub(crate) fn stop_video_player_for_quit(&mut self, cx: &mut Context<Self>) {
+        self.stop_video_player_inner(true);
+        if self.video.in_pip {
+            self.video.in_pip = false;
+            self.remove_pip_window(cx);
+        }
+        if !self.video.retire_tracker.wait_all(QUIT_TEARDOWN_TIMEOUT) {
+            log::warn!(
+                "timed out waiting for {} video player teardown(s) before exit",
+                self.video.retire_tracker.in_flight(),
+            );
+        }
+    }
+
+    fn stop_video_player_inner(&mut self, sync_teardown: bool) {
         self.video.load_generation = self.video.load_generation.wrapping_add(1);
         self.stop_video_ticker();
         if let Some(ref mut player) = self.video.player {
@@ -349,7 +451,12 @@ impl LuminaApp {
         if let Some(state) = self.grid_state.as_ref() {
             state.video_resume.finish();
         }
-        retire_video_player(self.video.player.take());
+        let player = self.video.player.take();
+        if sync_teardown {
+            drop(player);
+        } else {
+            retire_video_player(&self.video.retire_tracker, player);
+        }
         self.video.surface = None;
         if let Some(frame) = self.video.pip_frame.take() {
             self.retire_image(frame);
@@ -935,7 +1042,10 @@ impl LuminaApp {
 
 #[cfg(test)]
 mod dimension_tests {
-    use super::fill_missing_dimensions;
+    use super::{fill_missing_dimensions, PlayerRetireTracker};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{mpsc, Arc};
+    use std::time::Duration;
 
     #[core::prelude::v1::test]
     fn player_dimensions_fill_only_missing_ones() {
@@ -963,5 +1073,78 @@ mod dimension_tests {
             (1920, 1080),
             "catalog dims are never overwritten"
         );
+    }
+
+    struct DropGate {
+        entered: Option<mpsc::Sender<()>>,
+        release: mpsc::Receiver<()>,
+        finished: Arc<AtomicBool>,
+    }
+
+    impl Drop for DropGate {
+        fn drop(&mut self) {
+            if let Some(tx) = self.entered.take() {
+                let _ = tx.send(());
+            }
+            let _ = self.release.recv();
+            self.finished.store(true, Ordering::Release);
+        }
+    }
+
+    #[core::prelude::v1::test]
+    fn retire_tracker_waits_for_in_flight_teardown_and_respects_timeout() {
+        let tracker = Arc::new(PlayerRetireTracker::default());
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let finished = Arc::new(AtomicBool::new(false));
+
+        tracker.retire(DropGate {
+            entered: Some(entered_tx),
+            release: release_rx,
+            finished: Arc::clone(&finished),
+        });
+        entered_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("teardown thread must enter Drop");
+
+        assert_eq!(tracker.in_flight(), 1, "active teardown must be tracked");
+        assert!(
+            !tracker.wait_all(Duration::from_millis(15)),
+            "wait_all must report false when teardown exceeds the timeout"
+        );
+        assert!(
+            !finished.load(Ordering::Acquire),
+            "blocked teardown has not finished yet"
+        );
+
+        let _ = release_tx.send(());
+        assert!(
+            tracker.wait_all(Duration::from_secs(2)),
+            "wait_all must unblock once the teardown completes"
+        );
+        assert!(
+            finished.load(Ordering::Acquire),
+            "Drop must have run to completion before wait_all returned"
+        );
+        assert_eq!(tracker.in_flight(), 0, "counter must return to zero");
+    }
+
+    struct PanicOnDrop;
+
+    impl Drop for PanicOnDrop {
+        fn drop(&mut self) {
+            panic!("simulated teardown panic");
+        }
+    }
+
+    #[core::prelude::v1::test]
+    fn retire_tracker_recovers_if_a_teardown_thread_panics() {
+        let tracker = Arc::new(PlayerRetireTracker::default());
+        tracker.retire(PanicOnDrop);
+        assert!(
+            tracker.wait_all(Duration::from_secs(2)),
+            "a panicking teardown thread must still release its slot"
+        );
+        assert_eq!(tracker.in_flight(), 0);
     }
 }

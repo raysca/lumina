@@ -130,7 +130,10 @@ impl LuminaApp {
         {
             // Superseded (arrowing through videos): its player is torn down
             // off the UI thread, like any other retired player.
-            super::video_actions::retire_video_player(result.ok().map(|loaded| loaded.player));
+            super::video_actions::retire_video_player(
+                &self.video.retire_tracker,
+                result.ok().map(|loaded| loaded.player),
+            );
             return;
         }
         match result {

@@ -1725,3 +1725,68 @@ fn closing_the_main_window_releases_the_video_player() {
         assert!(!app.video.is_playing, "nothing plays after quit");
     });
 }
+
+/// Regression: retiring a player off the UI thread (e.g. closing the viewer
+/// right before quitting) used to spawn a detached thread that raced process
+/// exit. Quitting must wait until any in-flight teardown finishes.
+#[core::prelude::v1::test]
+fn quitting_waits_for_retired_video_player_teardown_to_finish() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{mpsc, Arc};
+    use std::time::Duration;
+
+    struct PendingTeardown {
+        entered: Option<mpsc::Sender<()>>,
+        release: mpsc::Receiver<()>,
+        finished: Arc<AtomicBool>,
+    }
+
+    impl Drop for PendingTeardown {
+        fn drop(&mut self) {
+            if let Some(tx) = self.entered.take() {
+                let _ = tx.send(());
+            }
+            let _ = self.release.recv();
+            self.finished.store(true, Ordering::Release);
+        }
+    }
+
+    let mut cx = crate::tests::TestApp::single();
+    let (_fixture, view, vcx) = open_video(&mut cx);
+
+    let (entered_tx, entered_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let finished = Arc::new(AtomicBool::new(false));
+
+    view.update(vcx, |app, _| {
+        app.video.retire_tracker.retire(PendingTeardown {
+            entered: Some(entered_tx),
+            release: release_rx,
+            finished: Arc::clone(&finished),
+        });
+    });
+    entered_rx
+        .recv_timeout(Duration::from_secs(2))
+        .expect("background teardown must start before quit");
+
+    // Release the teardown slightly after `should_close_main_window` begins so
+    // an unwaited quit would return while `finished` is still false.
+    let releaser = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(30));
+        let _ = release_tx.send(());
+    });
+
+    view.update(vcx, |app, cx| {
+        assert!(!app.should_close_main_window(cx));
+        assert!(
+            finished.load(Ordering::Acquire),
+            "quit must wait for in-flight player teardown before calling cx.quit()"
+        );
+        assert_eq!(
+            app.video.retire_tracker.in_flight(),
+            0,
+            "no retired player may remain in flight after quit"
+        );
+    });
+    releaser.join().expect("releaser thread must finish");
+}
