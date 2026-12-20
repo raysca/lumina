@@ -967,6 +967,16 @@ mod tests {
                         contrast(on_danger(), danger_surface()) >= 4.5,
                         "on_danger ({app:?}, {acc:?}, hc={hc})"
                     );
+                    // The delete dialog's ↵ hint: the button's ink on a 20% wash
+                    // of itself, a symbol, so the non-text 3:1 floor.
+                    for (ink, button) in [(bg_0(), danger()), (on_accent(), accent())] {
+                        let pill = composite(Rgba { a: 0.2, ..ink }, button);
+                        assert!(
+                            contrast(ink, pill) >= 3.0,
+                            "confirm-button key hint ({app:?}, {acc:?}, hc={hc}): {:.2}",
+                            contrast(ink, pill)
+                        );
+                    }
                     assert!(
                         contrast(on_warn(), warn_surface()) >= 4.5,
                         "on_warn ({app:?}, {acc:?}, hc={hc})"

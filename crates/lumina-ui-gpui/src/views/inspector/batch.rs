@@ -470,6 +470,14 @@ fn render_batch_metadata_row(
     div()
         .id(selector)
         .debug_selector(move || selector.to_string())
+        // No inline hint (it was clutter): the tooltip says the row edits.
+        .when(!editing, |row| {
+            row.role(Role::Button)
+                .aria_label(label)
+                .tooltip(theme::tooltip_label(crate::i18n::t(
+                    "inspector.click_to_edit",
+                )))
+        })
         .w_full()
         .p_2()
         .rounded(theme::RADIUS_MD)

@@ -60,13 +60,26 @@ pub(crate) fn render_location_section(
                     .child(div().flex_1())
                     .child(open),
             )
-            .child(render_card((lon as f32, lat as f32), label)),
+            .child(render_card((lon as f32, lat as f32), label.clone()))
+            // The place under the map, as plain text: no pill over the land.
+            .child(
+                div()
+                    .debug_selector(|| "inspector-location-label".to_string())
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .text_size(theme::TEXT_CAPTION)
+                    .font_family(theme::FONT_SANS)
+                    .font_features(theme::tabular_figures())
+                    .text_color(theme::t2())
+                    .child(label),
+            ),
     )
 }
 
-/// Card h 132, radius 6, outline `line`: land in `bg_3` on `bg_stage`
-/// water, the pin (12 `accent` with a 34 `accent_soft` halo) and the label
-/// pill bottom-left.
+/// Card h 96, radius 6, no outline: land in `bg_3` on `bg_stage` water and
+/// the pin (12 `accent` with a 34 `accent_soft` halo). The place is the line
+/// under it.
 // ponytail: the land is clipped to the card's rectangle, not its 6 px
 // corners; GPUI content masks are rectangular.
 fn render_card(center: (f32, f32), label: String) -> Stateful<Div> {
@@ -112,41 +125,11 @@ fn render_card(center: (f32, f32), label: String) -> Stateful<Div> {
         .aria_label(t_with("inspector.location_map_label", &[&label]))
         .relative()
         .w_full()
-        .h(px(132.0))
+        .h(px(96.0))
         .rounded(theme::RADIUS_MD)
-        .border_1()
-        .border_color(theme::line())
         .bg(theme::map_water())
         .overflow_hidden()
         .child(map)
-        // A long place truncates inside the card.
-        .child(
-            div()
-                .absolute()
-                .left(px(8.0))
-                .right(px(8.0))
-                .bottom(px(8.0))
-                .flex()
-                .child(
-                    div()
-                        .debug_selector(|| "inspector-location-label".to_string())
-                        .min_w_0()
-                        .h(px(20.0))
-                        .px(px(6.0))
-                        .rounded(theme::RADIUS_SM)
-                        .bg(theme::media_scrim())
-                        .flex()
-                        .items_center()
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .text_ellipsis()
-                        .text_size(theme::TEXT_CAPTION)
-                        .font_family(theme::FONT_SANS)
-                        .font_features(theme::tabular_figures())
-                        .text_color(theme::on_media())
-                        .child(label),
-                ),
-        )
 }
 
 /// Half the land crop around a location, in degrees (lon, lat). Wide

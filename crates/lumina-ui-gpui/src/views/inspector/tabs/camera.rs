@@ -50,6 +50,7 @@ pub fn render_camera_tab(item: &MediaItem, details: Option<&InfoDetails>) -> Any
 
     if !has_any && !has_optical {
         return div()
+            .debug_selector(|| "camera-empty".to_string())
             .w_full()
             .py_8()
             .flex()
@@ -62,7 +63,7 @@ pub fn render_camera_tab(item: &MediaItem, details: Option<&InfoDetails>) -> Any
                 div()
                     .text_size(theme::TEXT_SMALL)
                     .text_color(theme::t2())
-                    .child("This file has no camera information."),
+                    .child(crate::i18n::t("inspector.no_camera_info")),
             )
             .into_any_element();
     }

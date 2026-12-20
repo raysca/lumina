@@ -202,7 +202,7 @@ impl LuminaApp {
                                                 d.child(self.render_toast_overlay(cx))
                                             }),
                                     )
-                                    .child(self.render_status_bar(total_count, cx))
+                                    .child(self.render_status_bar(cx))
                                     .into_any_element()
                             })
                             .child(slid(

@@ -147,64 +147,8 @@ pub(super) fn render_preview(app: &LuminaApp) -> impl IntoElement {
             .children(slots)
     };
 
-    let ratio = draft.match_count.map(|total| {
-        t("smart_album.showing_matches")
-            .replace("{shown}", &count(shown_items.len()))
-            .replace("{total}", &count(total))
-    });
-
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(8.0))
-        .child(
-            div()
-                .flex()
-                .flex_row()
-                .items_baseline()
-                .justify_between()
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_baseline()
-                        .gap_2()
-                        .child(theme::section_label(t("smart_album.live_preview")))
-                        .child(
-                            div()
-                                .debug_selector(|| "album-builder-preview-help".to_string())
-                                .text_size(theme::TEXT_SMALL)
-                                .text_color(theme::t2())
-                                .child(t("smart_album.preview_help")),
-                        ),
-                )
-                .children(ratio.map(|label| {
-                    div()
-                        .debug_selector(|| "album-builder-preview-ratio".to_string())
-                        .font_family(theme::FONT_SANS)
-                        .font_features(theme::tabular_figures())
-                        .text_size(theme::TEXT_CAPTION)
-                        .text_color(theme::t3())
-                        .child(label)
-                })),
-        )
-        .child(strip)
-}
-
-/// A footer key hint: 20 tall, r5, sans tabular 11.
-fn key_hint(label: String, bg: Rgba, color: Rgba) -> Div {
-    div()
-        .h(px(20.0))
-        .px(px(6.0))
-        .rounded(theme::RADIUS_SM)
-        .bg(bg)
-        .flex()
-        .items_center()
-        .font_family(theme::FONT_SANS)
-        .font_features(theme::tabular_figures())
-        .text_size(theme::TEXT_CAPTION)
-        .text_color(color)
-        .child(label)
+    // No heading: the tiles explain themselves, the footer has the total.
+    strip
 }
 
 /// The band under the dialog: count, then Cancel (Esc) and Create/Save (⏎).
@@ -238,6 +182,10 @@ pub(super) fn render_footer(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> imp
     };
     let save_text: SharedString = save_label(draft.editing_album_id.is_some()).into();
     let save = button("album-builder-save", save_text.clone())
+        .tooltip(theme::tooltip_label(format!(
+            "{save_text} ({})",
+            t("smart_album.key_save")
+        )))
         .children(text_marker("album-builder-save", &save_text))
         .border_color(ring(draft.focus == DraftFocus::Save))
         .font_weight(FontWeight::SEMIBOLD)
@@ -247,11 +195,6 @@ pub(super) fn render_footer(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> imp
                     .text_color(theme::on_accent())
                     .hover(|s| s.bg(theme::accent_hover()))
                     .child(save_text.clone())
-                    .child(key_hint(
-                        "↵".into(),
-                        theme::on_accent_kbd(),
-                        theme::on_accent(),
-                    ))
             } else {
                 b.bg(theme::bg_3())
                     .text_color(theme::t3())
@@ -273,12 +216,11 @@ pub(super) fn render_footer(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> imp
         .hover(|s| s.bg(theme::bg_3()))
         .text_color(theme::t1())
         .font_weight(FontWeight::MEDIUM)
+        .tooltip(theme::tooltip_label(format!(
+            "{cancel_text} ({})",
+            t("smart_album.key_cancel")
+        )))
         .child(cancel_text)
-        .child(key_hint(
-            t("smart_album.key_cancel"),
-            theme::bg_0(),
-            theme::t3(),
-        ))
         .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
             this.close_album_builder(cx);
         }));

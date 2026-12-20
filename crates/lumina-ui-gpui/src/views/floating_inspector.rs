@@ -132,7 +132,8 @@ impl Render for FloatingInspectorView {
         // and keep the full text in a tooltip so a long name can never push
         // the Dock/Close controls out of the window (BUG 12).
         let window_title = if selected_indices_len > 1 {
-            format!("{} items — Info", crate::i18n::count(selected_indices_len))
+            crate::i18n::t("info_window.items_title")
+                .replace("{n}", &crate::i18n::count(selected_indices_len))
         } else {
             format!("{} — Info", file_name)
         };

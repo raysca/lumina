@@ -86,8 +86,10 @@ pub struct InspectorBody<'a> {
     pub details: Option<&'a InfoDetails>,
 }
 
-fn inspector_empty_state() -> AnyElement {
+/// "Nothing selected", shared by the Info sidebar and the Get Info window.
+pub(super) fn inspector_empty_state() -> AnyElement {
     div()
+        .debug_selector(|| "inspector-empty".to_string())
         .size_full()
         .bg(theme::bg_1())
         .p_6()
@@ -199,10 +201,6 @@ fn render_single_body(body: InspectorBody<'_>) -> AnyElement {
     };
 
     let app_fav = weak_app.clone();
-    let app_reveal = weak_app.clone();
-    let app_open_with = weak_app.clone();
-    let path_for_reveal = path.clone();
-    let path_for_copy = path.clone();
 
     div()
         .size_full()
@@ -211,7 +209,8 @@ fn render_single_body(body: InspectorBody<'_>) -> AnyElement {
         .bg(theme::bg_1())
         .text_color(theme::t1())
         .overflow_hidden()
-        // 1. Header: aspect-shaped thumbnail, titles, quick actions (v3).
+        // 1. Header: aspect-shaped thumbnail, titles and Favorite. Reveal, Copy
+        // Path and Open live in the item's context menu.
         .child(
             div()
                 .w_full()
@@ -304,68 +303,6 @@ fn render_single_body(body: InspectorBody<'_>) -> AnyElement {
                                             if let Some(app) = app_fav.upgrade() {
                                                 app.update(cx, |this, cx| {
                                                     this.toggle_favorite_selected(cx);
-                                                });
-                                            }
-                                        },
-                                    ),
-                                )
-                                .child(
-                                    header_button(
-                                        "info-quick-reveal-btn",
-                                        crate::i18n::platform::REVEAL,
-                                        None,
-                                        false,
-                                        None,
-                                    )
-                                    .tooltip(theme::tooltip_label(
-                                        crate::i18n::platform::REVEAL_TOOLTIP,
-                                    ))
-                                    .on_click(
-                                        move |_e, _w, cx| {
-                                            if let Some(app) = app_reveal.upgrade() {
-                                                app.update(cx, |this, cx| {
-                                                    this.reveal_item_in_finder(
-                                                        &path_for_reveal,
-                                                        cx,
-                                                    );
-                                                });
-                                            }
-                                        },
-                                    ),
-                                )
-                                .child(
-                                    header_button(
-                                        "info-quick-copy-path-btn",
-                                        "Copy Path",
-                                        None,
-                                        false,
-                                        None,
-                                    )
-                                    .tooltip(theme::tooltip_label("Copy Path (⌥⌘C)"))
-                                    .on_click(
-                                        move |_e, _w, cx| {
-                                            cx.write_to_clipboard(ClipboardItem::new_string(
-                                                path_for_copy.display().to_string(),
-                                            ));
-                                        },
-                                    ),
-                                )
-                                // ponytail: "Open With ▾" needs a native app-list
-                                // bridge; this opens the default app.
-                                .child(
-                                    header_button(
-                                        "info-quick-open-with-btn",
-                                        "Open",
-                                        None,
-                                        false,
-                                        None,
-                                    )
-                                    .tooltip(theme::tooltip_label("Open in Default App"))
-                                    .on_click(
-                                        move |_e, _w, cx| {
-                                            if let Some(app) = app_open_with.upgrade() {
-                                                app.update(cx, |this, cx| {
-                                                    this.open_selected_in_default_app(cx);
                                                 });
                                             }
                                         },

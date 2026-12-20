@@ -17,6 +17,7 @@ impl LuminaApp {
         let own_controls = crate::app::render::toolbar::draws_own_window_controls(window);
         let preferences = self.preferences_layer(cx);
         let library_delete = self.library_delete_layer(cx);
+        let opening = self.welcome.opening();
         app_actions(div(), cx)
             // Like ⌘,: Settings… while settings is open closes it.
             .on_action(cx.listener(|this, _: &OpenPreferences, _w, cx| {
@@ -51,7 +52,11 @@ impl LuminaApp {
                     .flex()
                     .flex_row()
                     .overflow_hidden()
-                    .child(crate::views::sidebar::dormant::render_dormant(self))
+                    // While a library opens there is nothing to browse yet: no
+                    // sidebar or header, only the opening screen.
+                    .when(!opening, |row| {
+                        row.child(crate::views::sidebar::dormant::render_dormant(self))
+                    })
                     .child(
                         div()
                             .flex_1()
@@ -64,15 +69,26 @@ impl LuminaApp {
                                 col.child(self.render_error_banner(cx))
                                     .child(self.render_import_banner(cx))
                             })
-                            .child(crate::views::page_header::page_header(
-                                None,
-                                crate::i18n::t("view.all_media"),
-                                Some(crate::i18n::t("header.no_media").into()),
-                                div().when(own_controls, |d| {
-                                    d.child(crate::app::render::toolbar::window_controls(window))
-                                }),
-                                own_controls,
-                            ))
+                            .when(!opening || own_controls, |col| {
+                                // Opening keeps the header only for its window
+                                // controls: an opening library is not "All
+                                // Media" with "No media yet".
+                                col.child(crate::views::page_header::page_header(
+                                    None,
+                                    if opening {
+                                        String::new()
+                                    } else {
+                                        crate::i18n::t("view.all_media")
+                                    },
+                                    (!opening).then(|| crate::i18n::t("header.no_media").into()),
+                                    div().when(own_controls, |d| {
+                                        d.child(crate::app::render::toolbar::window_controls(
+                                            window,
+                                        ))
+                                    }),
+                                    own_controls,
+                                ))
+                            })
                             .child(
                                 div()
                                     .id("welcome-body")
@@ -85,37 +101,13 @@ impl LuminaApp {
                                     // While a library opens, show what folder is opening instead
                                     // of flashing OnboardingView or leaving the body blank.
                                     .child(match self.welcome.opening_path() {
-                                        Some(path) => crate::views::onboarding::welcome_column()
-                                            .child(
-                                                div()
-                                                    .id("welcome-opening")
-                                                    .debug_selector(|| {
-                                                        "welcome-opening".to_string()
-                                                    })
-                                                    .w(px(520.0))
-                                                    .flex()
-                                                    .flex_col()
-                                                    .items_start()
-                                                    .gap_3()
-                                                    .child(crate::views::onboarding::logo())
-                                                    .child(
-                                                        div()
-                                                            .text_size(theme::TEXT_DISPLAY)
-                                                            .font_weight(FontWeight::SEMIBOLD)
-                                                            .child(format!(
-                                                                "Opening {}…",
-                                                                crate::app::recents::library_name(
-                                                                    path
-                                                                )
-                                                            )),
-                                                    )
-                                                    .child(
-                                                        div()
-                                                            .text_size(theme::TEXT_BODY)
-                                                            .text_color(theme::t2())
-                                                            .child(path.display().to_string()),
-                                                    ),
-                                            )
+                                        Some(path) => div()
+                                            .size_full()
+                                            .px_8()
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .child(render_opening(path))
                                             .into_any_element(),
                                         None => OnboardingView::render(self.welcome_props(cx)),
                                     }),
@@ -129,4 +121,60 @@ impl LuminaApp {
             .child(self.render_toast_overlay(cx))
             .into_any_element()
     }
+}
+
+/// What shows while a library opens: the app mark, the library's name, an
+/// activity bar (opening has no count to show) and the folder it lives in.
+/// The aperture ticks round with the bar. It rises in, so a quick open does
+/// not flash it.
+fn render_opening(path: &std::path::Path) -> impl IntoElement {
+    let name = crate::app::recents::library_name(path);
+    crate::motion::rise_in(
+        div()
+            .id("welcome-opening")
+            .debug_selector(|| "welcome-opening".to_string())
+            .role(Role::Status)
+            .aria_label(SharedString::from(
+                crate::i18n::t("welcome.opening").replace("{name}", &name),
+            ))
+            .w(px(520.0))
+            .max_w_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .child(crate::views::onboarding::logo_mark(crate::motion::turning(
+                crate::icons::render_icon(
+                    crate::icons::Icon::Aperture,
+                    theme::ICON_XL,
+                    theme::on_accent(),
+                ),
+                "welcome-opening-aperture",
+            )))
+            .child(
+                div()
+                    .debug_selector(|| "welcome-opening-name".to_string())
+                    .mt(px(28.0))
+                    .max_w_full()
+                    .truncate()
+                    .text_size(theme::TEXT_DISPLAY)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(theme::t1())
+                    .child(name),
+            )
+            .child(div().mt(px(20.0)).child(crate::motion::activity_bar(
+                "welcome-opening-activity",
+                200.0,
+            )))
+            .child(
+                div()
+                    .mt(px(14.0))
+                    .max_w_full()
+                    .truncate()
+                    .text_size(theme::TEXT_SMALL)
+                    .text_color(theme::t3())
+                    .child(path.display().to_string()),
+            ),
+        "welcome-opening-in",
+        crate::motion::MOTION_SLOW,
+    )
 }

@@ -20,6 +20,7 @@ pub mod stage_controls;
 pub mod top_bar;
 pub mod transport;
 pub mod transport_controls;
+mod transport_menus;
 pub mod utils;
 pub mod viewport;
 

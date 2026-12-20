@@ -365,7 +365,6 @@ fn builder_sheet_is_centred_and_close_discards_the_draft() {
         "album-builder-match",
         "album-rule-op-0",
         "album-builder-conditions",
-        "album-builder-preview-help",
         "album-rule-remove-0",
     ] {
         assert!(
@@ -1279,6 +1278,46 @@ fn removing_the_last_condition_matches_everything() {
 }
 
 #[core::prelude::v1::test]
+fn a_top_level_condition_can_be_added_back_beside_a_sub_group() {
+    let (_dir, engine, _ids) = library("sab_add_beside_group");
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, engine.clone());
+    open_sheet(vcx, &view);
+    render_ui(vcx);
+    click(vcx, "album-builder-add-group");
+    render_ui(vcx);
+    while view.read_with(vcx, |app, _| !app.album_draft.rows.is_empty()) {
+        click(vcx, "album-rule-remove-0");
+        render_ui(vcx);
+    }
+    view.update(vcx, |app, _| {
+        assert!(app.album_draft.sub_group.is_some(), "the sub-group stays");
+        assert_eq!(app.album_draft.focus, DraftFocus::Add(0));
+    });
+    assert!(
+        vcx.debug_bounds("album-rule-add-empty").is_some(),
+        "with no top-level rows left beside a sub-group, a visible + must still add one"
+    );
+
+    // Mouse: the + brings a top-level condition back.
+    click(vcx, "album-rule-add-empty");
+    render_ui(vcx);
+    view.update(vcx, |app, _| assert_eq!(app.album_draft.rows.len(), 1));
+
+    // Keyboard: remove it again, then Space on the focused + adds it back.
+    click(vcx, "album-rule-remove-0");
+    render_ui(vcx);
+    keystrokes(vcx, "space");
+    view.update(vcx, |app, _| {
+        assert_eq!(
+            app.album_draft.rows.len(),
+            1,
+            "the focused + is reachable from the keyboard"
+        )
+    });
+}
+
+#[core::prelude::v1::test]
 fn save_search_opens_prefilled_builder_and_creates_album() {
     let (_dir, engine, _ids) = library("sab_save_search");
     let mut cx = crate::tests::TestApp::single();
@@ -1585,7 +1624,7 @@ fn icon_picker_selects_and_persists_icon() {
 }
 
 #[core::prelude::v1::test]
-fn presets_bar_applies_for_new_and_existing_albums() {
+fn presets_bar_shows_for_new_albums_only() {
     let (_dir, engine, _ids) = library("sab_presets");
     let mut cx = crate::tests::TestApp::single();
     let (view, vcx) = app_with_library(&mut cx, engine.clone());
@@ -1600,8 +1639,7 @@ fn presets_bar_applies_for_new_and_existing_albums() {
         assert_eq!(app.album_draft.rows.len(), 2);
     });
 
-    // Save with a custom title, reopen for edit, and confirm Presets bar is
-    // still visible and preserves the custom title when clicked.
+    // Editing a saved album shows no presets: its rules are the point.
     let created = engine
         .create_smart_album(
             "Custom Title",
@@ -1620,24 +1658,23 @@ fn presets_bar_applies_for_new_and_existing_albums() {
     });
     render_ui(vcx);
     assert!(
-        vcx.debug_bounds("album-builder-presets").is_some(),
-        "presets bar stays available when editing an existing smart album"
+        vcx.debug_bounds("album-builder-presets").is_none(),
+        "editing an existing smart album shows no presets"
     );
-    click(vcx, "album-builder-preset-3"); // Untagged
-    render_ui(vcx);
+    // Tab never stops on a hidden preset.
+    view.update(vcx, |app, cx| app.set_draft_focus(DraftFocus::Pin, cx));
+    keystrokes(vcx, "tab");
     view.update(vcx, |app, _| {
         assert_eq!(
-            app.album_draft.album_title, "Custom Title",
-            "preset preserves an existing custom title"
+            app.album_draft.focus,
+            DraftFocus::Match,
+            "Tab goes from Pin straight to Match while editing"
         );
-        assert_eq!(app.album_draft.icon_name, "tag");
-        assert_eq!(app.album_draft.rows[0].field, RuleField::Tag);
-        assert_eq!(app.album_draft.rows[0].operator, RuleOperator::IsEmpty);
     });
 }
 
 #[core::prelude::v1::test]
-fn nested_sub_group_and_per_rule_counts_save_and_reopen() {
+fn nested_sub_group_saves_and_reopens() {
     let (_dir, engine, ids) = library("sab_subgroup");
     engine.set_ratings(&[(ids[0], 5)]).unwrap();
     let mut cx = crate::tests::TestApp::single();
@@ -1645,8 +1682,8 @@ fn nested_sub_group_and_per_rule_counts_save_and_reopen() {
     open_sheet(vcx, &view);
 
     assert!(
-        vcx.debug_bounds("album-rule-count-0").is_some(),
-        "top-level rule displays its per-rule hit count badge"
+        vcx.debug_bounds("album-rule-count-0").is_none(),
+        "rules carry no per-rule count; the footer has the one total"
     );
 
     // Add the single nested sub-group.
@@ -1660,8 +1697,6 @@ fn nested_sub_group_and_per_rule_counts_save_and_reopen() {
         vcx.debug_bounds("album-builder-add-group").is_none(),
         "at most 1 sub-group can be added"
     );
-    assert!(vcx.debug_bounds("album-group-count").is_some());
-    assert!(vcx.debug_bounds("album-group-rule-count-0").is_some());
 
     // Change the sub-group's rule to Rating >= 5, then add a second rule in the group.
     click(vcx, "album-group-rule-field-0");

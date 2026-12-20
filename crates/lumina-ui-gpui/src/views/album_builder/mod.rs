@@ -5,7 +5,9 @@
 
 use crate::app::text_input::TextTarget;
 pub(crate) mod footer;
+mod popup;
 mod rows;
+mod values;
 
 use gpui::prelude::FluentBuilder;
 use gpui::*;
@@ -77,7 +79,10 @@ impl AlbumBuilderModal {
                     .when(popup_on_icon, |el| {
                         el.child(deferred(render_icon_popover(app, cx)).with_priority(1))
                     })
-                    .child(render_presets_bar(app, cx))
+                    // Starters for a new album; an album being edited has its rules.
+                    .when(app.album_draft.editing_album_id.is_none(), |el| {
+                        el.child(render_presets_bar(app, cx))
+                    })
                     .child(
                         div()
                             .flex_1()
@@ -89,7 +94,7 @@ impl AlbumBuilderModal {
                             .flex_col()
                             .gap(px(14.0))
                             .child(render_match_bar(app, cx))
-                            .when(popup_on_match, |el| el.child(rows::render_popup(app, cx)))
+                            .when(popup_on_match, |el| el.child(popup::render_popup(app, cx)))
                             .child(render_conditions_box(app, cx))
                             .child(footer::render_preview(app)),
                     )
@@ -376,7 +381,7 @@ fn render_icon_popover(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> impl Int
         )
 }
 
-/// Starter presets strip under the header (available when creating and editing).
+/// Starter presets strip under the header, while creating an album.
 fn render_presets_bar(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> impl IntoElement {
     let draft = &app.album_draft;
     let presets = smart_album_presets();
@@ -529,7 +534,10 @@ fn render_match_bar(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> impl IntoEl
 /// card wrapper), containing top-level rows and the optional sub-group.
 fn render_conditions_box(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> impl IntoElement {
     let draft = &app.album_draft;
-    let empty_all = draft.rows.is_empty() && draft.sub_group.is_none();
+    // No top-level rows: the row "+" buttons are gone with them, so the
+    // empty state keeps a way to add one, even beside a sub-group.
+    let no_rows = draft.rows.is_empty();
+    let has_group = draft.sub_group.is_some();
 
     div()
         .id("album-builder-scroll-content")
@@ -543,8 +551,8 @@ fn render_conditions_box(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> impl I
         .gap(px(10.0))
         .flex()
         .flex_col()
-        .when(empty_all, |el| {
-            el.child(render_empty_conditions(draft.focus, cx))
+        .when(no_rows, |el| {
+            el.child(render_empty_conditions(draft.focus, has_group, cx))
         })
         .children(
             draft
@@ -561,8 +569,12 @@ fn render_conditions_box(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> impl I
         )
 }
 
-/// "No conditions — every item matches." plus the way back to a condition.
-fn render_empty_conditions(focus: DraftFocus, cx: &mut Context<LuminaApp>) -> impl IntoElement {
+/// Says what matches with no top-level conditions, plus the way back to one.
+fn render_empty_conditions(
+    focus: DraftFocus,
+    has_group: bool,
+    cx: &mut Context<LuminaApp>,
+) -> impl IntoElement {
     div()
         .debug_selector(|| "album-builder-empty".to_string())
         .px(px(12.0))
@@ -573,11 +585,15 @@ fn render_empty_conditions(focus: DraftFocus, cx: &mut Context<LuminaApp>) -> im
         .justify_between()
         .text_size(theme::TEXT_BODY)
         .text_color(theme::t2())
-        .child("No conditions — every item matches.")
+        .child(t(if has_group {
+            "smart_album.only_group"
+        } else {
+            "smart_album.no_conditions"
+        }))
         .child(rows::square_button(
             "album-rule-add-empty".to_string(),
             Icon::Plus,
-            "Add condition",
+            t("smart_album.add_condition"),
             focus == DraftFocus::Add(0),
             |this, cx| this.add_draft_row_after(0, cx),
             cx,

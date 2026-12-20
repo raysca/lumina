@@ -92,7 +92,27 @@ pub fn menu(id: impl Into<ElementId>) -> Stateful<Div> {
 
 /// Menu item row inside a menu.
 pub fn menu_item(id: impl Into<ElementId>, active: bool) -> Stateful<Div> {
-    let base = div()
+    let base = menu_row(id);
+
+    // The highlighted row is amber with dark text. Mouse hover can only
+    // change the fill (GPUI fixes text colour at layout), so it stays neutral.
+    if active {
+        base.bg(accent()).text_color(on_accent())
+    } else {
+        base.text_color(t1()).hover(|s| s.bg(bg_3()))
+    }
+}
+
+/// A destructive menu row (Delete): red text, filled red on hover.
+pub fn menu_item_danger(id: impl Into<ElementId>) -> Stateful<Div> {
+    menu_row(id)
+        .text_color(danger())
+        .hover(|s| s.bg(danger_surface()).text_color(on_danger()))
+}
+
+/// The shape every menu row shares.
+fn menu_row(id: impl Into<ElementId>) -> Stateful<Div> {
+    div()
         .id(id)
         .h(px(26.0))
         .px(px(8.0))
@@ -102,15 +122,7 @@ pub fn menu_item(id: impl Into<ElementId>, active: bool) -> Stateful<Div> {
         .justify_between()
         .rounded(RADIUS_SM)
         .text_size(TEXT_BODY)
-        .cursor_pointer();
-
-    // The highlighted row is amber with dark text. Mouse hover can only
-    // change the fill (GPUI fixes text colour at layout), so it stays neutral.
-    if active {
-        base.bg(accent()).text_color(on_accent())
-    } else {
-        base.text_color(t1()).hover(|s| s.bg(bg_3()))
-    }
+        .cursor_pointer()
 }
 
 /// 8px circular color label dot.

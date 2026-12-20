@@ -185,9 +185,6 @@ impl LuminaApp {
         draft.scroll = gpui::ScrollHandle::new();
         // Another album's matches must not show while this one's load.
         draft.match_count = None;
-        draft.rule_counts.clear();
-        draft.sub_group_count = None;
-        draft.sub_group_rule_counts.clear();
         draft.preview.clear();
         self.refresh_draft_preview(cx);
         cx.notify();
@@ -294,8 +291,8 @@ impl LuminaApp {
         cx.notify();
     }
 
-    /// Re-runs the count, per-rule counts, and preview queries in the
-    /// background. Called after a rule changes, never from render.
+    /// Re-runs the count and preview queries in the background. Called after
+    /// a rule changes, never from render.
     pub fn refresh_draft_preview(&mut self, cx: &mut Context<Self>) {
         let draft = &mut self.album_draft;
         draft.preview_epoch += 1;
@@ -303,9 +300,6 @@ impl LuminaApp {
         draft.problem = None;
         let Some(engine) = self.grid_state.as_ref().map(|s| s.engine.clone()) else {
             draft.match_count = None;
-            draft.rule_counts.clear();
-            draft.sub_group_count = None;
-            draft.sub_group_rule_counts.clear();
             draft.preview.clear();
             return;
         };
@@ -351,9 +345,6 @@ impl LuminaApp {
             let _ = this.update(cx, |app, cx| {
                 let draft = &mut app.album_draft;
                 if draft.preview_epoch == epoch && app.library_generation == library {
-                    draft.rule_counts = result.rule_counts;
-                    draft.sub_group_count = result.sub_group_count;
-                    draft.sub_group_rule_counts = result.sub_group_rule_counts;
                     match result.total {
                         Ok(count) => {
                             draft.match_count = Some(count);

@@ -26,7 +26,7 @@ pub fn render_trash_lifecycle(weak_app: WeakEntity<LuminaApp>) -> AnyElement {
                     div()
                         .id("inspector-restore-single-btn")
                         .role(Role::Button)
-                        .aria_label("Put Back")
+                        .aria_label(crate::i18n::t("trash.put_back"))
                         .flex_1()
                         .py_1p5()
                         .bg(theme::bg_2())
@@ -44,7 +44,7 @@ pub fn render_trash_lifecycle(weak_app: WeakEntity<LuminaApp>) -> AnyElement {
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(theme::t1())
                         .child(render_icon(Icon::Undo2, theme::ICON_XS, theme::t1()))
-                        .child("Put Back")
+                        .child(crate::i18n::t("trash.put_back"))
                         .on_click(move |_e, _window, cx| {
                             if let Some(app) = app_restore.upgrade() {
                                 app.update(cx, |this, cx| {
@@ -57,7 +57,7 @@ pub fn render_trash_lifecycle(weak_app: WeakEntity<LuminaApp>) -> AnyElement {
                     div()
                         .id("inspector-delete-single-btn")
                         .role(Role::Button)
-                        .aria_label("Delete Now")
+                        .aria_label(crate::i18n::t("trash.delete_now"))
                         .flex_1()
                         .py_1p5()
                         .bg(theme::danger_surface())
@@ -75,7 +75,7 @@ pub fn render_trash_lifecycle(weak_app: WeakEntity<LuminaApp>) -> AnyElement {
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(theme::on_danger())
                         .child(render_icon(Icon::X, theme::ICON_XS, theme::on_danger()))
-                        .child("Delete Now")
+                        .child(crate::i18n::t("trash.delete_now"))
                         .on_click(move |_e, _window, cx| {
                             if let Some(app) = app_delete.upgrade() {
                                 app.update(cx, |this, cx| {

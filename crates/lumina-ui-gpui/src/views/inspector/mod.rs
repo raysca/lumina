@@ -5,12 +5,12 @@ pub mod capture;
 pub mod location_card;
 pub mod summary;
 pub mod summary_bookmarks;
+pub mod summary_tags;
 pub mod summary_video;
 pub mod tabs;
 
 pub use body::{format_bytes, render_inspector_body, InspectorBody, InspectorTab};
 
-use crate::theme;
 use crate::views::sidebar::AlbumSelection;
 use crate::LuminaApp;
 use gpui::*;
@@ -33,26 +33,7 @@ impl InspectorView {
         }
         let Some(item) = this.selected_item.as_ref() else {
             return panel
-                .debug_selector(|| "inspector-empty".to_string())
-                .bg(theme::bg_1())
-                .p_6()
-                .flex()
-                .flex_col()
-                .items_center()
-                .justify_center()
-                .gap_2()
-                .child(crate::icons::render_icon(
-                    crate::icons::Icon::Info,
-                    theme::ICON_LG,
-                    theme::t3(),
-                ))
-                .child(
-                    div()
-                        .text_size(theme::TEXT_SMALL)
-                        .text_color(theme::t2())
-                        .text_center()
-                        .child(crate::i18n::t("inspector.nothing_selected")),
-                )
+                .child(body::inspector_empty_state())
                 .into_any_element();
         };
         // Capture's 35 mm equivalent lives in InfoDetails, read off the UI

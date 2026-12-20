@@ -298,8 +298,8 @@ impl Catalog {
         Ok(count as usize)
     }
 
-    /// Evaluates a builder draft in a single read pass: total match count,
-    /// preview items, and standalone hit counts for each valid rule/sub-group.
+    /// Evaluates a builder draft in a single read pass: total match count and
+    /// preview items.
     pub fn preview_smart_album_draft(&self, req: &DraftPreviewRequest) -> DraftPreviewResult {
         let conn = self.conn.read();
         let count_album = |album: &SmartAlbum| -> Result<usize> {
@@ -310,39 +310,14 @@ impl Catalog {
                 })?;
             Ok(count as usize)
         };
-        let count_single = |rule: &Option<SmartAlbumRule>| -> Option<usize> {
-            let rule = rule.as_ref()?;
-            let single = SmartAlbum::new(
-                String::new(),
-                String::new(),
-                MatchMode::All,
-                vec![rule.clone()],
-            );
-            count_album(&single).ok()
-        };
-
-        let rule_counts: Vec<Option<usize>> = req.rules.iter().map(count_single).collect();
-        let (sub_group_count, sub_group_rule_counts, valid_group) = match &req.sub_group {
-            Some((mode, group_rules)) => {
-                let per_rule: Vec<Option<usize>> = group_rules.iter().map(count_single).collect();
-                let valid: Option<Vec<SmartAlbumRule>> = group_rules.iter().cloned().collect();
-                let group = valid.map(|rules| SmartAlbumGroup {
-                    match_mode: *mode,
-                    rules,
-                });
-                let g_count = group.as_ref().and_then(|g| {
-                    let g_album = SmartAlbum::new(
-                        String::new(),
-                        String::new(),
-                        g.match_mode,
-                        g.rules.clone(),
-                    );
-                    count_album(&g_album).ok()
-                });
-                (g_count, per_rule, Some(group))
-            }
-            None => (None, Vec::new(), None),
-        };
+        // A sub-group with an invalid row keeps the whole draft invalid.
+        let valid_group = req.sub_group.as_ref().map(|(mode, group_rules)| {
+            let valid: Option<Vec<SmartAlbumRule>> = group_rules.iter().cloned().collect();
+            valid.map(|rules| SmartAlbumGroup {
+                match_mode: *mode,
+                rules,
+            })
+        });
 
         let top_valid: Option<Vec<SmartAlbumRule>> = req.rules.iter().cloned().collect();
         let group_ready = match valid_group {
@@ -374,13 +349,7 @@ impl Catalog {
             _ => (Err(anyhow::anyhow!("invalid conditions")), Vec::new()),
         };
 
-        DraftPreviewResult {
-            total,
-            items,
-            rule_counts,
-            sub_group_count,
-            sub_group_rule_counts,
-        }
+        DraftPreviewResult { total, items }
     }
 
     /// Every camera in the library as stored `(make, model)`, "" for a

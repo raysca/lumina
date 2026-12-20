@@ -416,7 +416,12 @@ impl LuminaApp {
 
     /// Tab / Shift-Tab.
     pub fn move_draft_focus(&mut self, delta: isize, cx: &mut Context<Self>) {
-        let presets_len = smart_album_presets().len();
+        // The presets strip shows only while creating an album.
+        let presets_len = if self.album_draft.editing_album_id.is_none() {
+            smart_album_presets().len()
+        } else {
+            0
+        };
         let order = focus_order_for_draft(
             &self.album_draft.rows,
             self.album_draft.sub_group.as_ref(),

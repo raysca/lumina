@@ -2156,6 +2156,60 @@ fn large_folder_open_reports_counting_opening_and_status_progress() {
             vcx.debug_bounds("welcome-opening").is_some(),
             "welcome screen must show what folder is opening while open_engine runs"
         );
+        let name = vcx
+            .debug_bounds("welcome-opening-name")
+            .expect("the opening screen names the library");
+        let bar = vcx
+            .debug_bounds("welcome-opening-activity")
+            .expect("opening has no count, so an activity bar shows it is working");
+        assert!(
+            bar.top() > name.bottom(),
+            "the activity bar sits under the library name: name {name:?}, bar {bar:?}"
+        );
+        assert!(
+            (bar.center().x - name.center().x).abs() < gpui::px(1.0),
+            "the name and the bar share one centre line: name {name:?}, bar {bar:?}"
+        );
+        // Tests run under Reduce Motion: the segment fills the track and
+        // pulses rather than sweeping across it.
+        let segment = vcx
+            .debug_bounds("welcome-opening-activity-segment")
+            .expect("the bar draws its segment");
+        assert_eq!(
+            segment.size.width, bar.size.width,
+            "under Reduce Motion the segment fills the track instead of moving"
+        );
+        assert!(
+            vcx.debug_bounds("sidebar").is_none(),
+            "nothing can be browsed while a library opens, so the sidebar is hidden"
+        );
+        assert!(
+            vcx.debug_bounds("page-meta-text:No media yet").is_none(),
+            "an opening library is not known to be empty, so no header says so"
+        );
+
+        // A client-decorated window (Linux) keeps the header for its window
+        // controls, but not its All Media / No media yet text.
+        struct Reset;
+        impl Drop for Reset {
+            fn drop(&mut self) {
+                crate::app::render::FORCE_CLIENT_DECORATIONS.with(|f| f.set(false));
+            }
+        }
+        let _reset = Reset;
+        crate::app::render::FORCE_CLIENT_DECORATIONS.with(|f| f.set(true));
+        view.update(vcx, |_, cx| cx.notify());
+        render_ui(vcx);
+        assert!(
+            vcx.debug_bounds("window-close").is_some(),
+            "a client-decorated window keeps its controls while a library opens"
+        );
+        for text in ["page-title-text:All Media", "page-meta-text:No media yet"] {
+            assert!(
+                vcx.debug_bounds(text).is_none(),
+                "the opening header must not claim {text} for a library still opening"
+            );
+        }
     }
 
     // 2. First scan: ScanCounting updates the counting readout, reading_started

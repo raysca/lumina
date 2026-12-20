@@ -24,6 +24,15 @@ pub(crate) fn welcome_column() -> Div {
 
 /// 60px app mark with a 14px radius.
 pub(crate) fn logo() -> Div {
+    logo_mark(render_icon(
+        Icon::Aperture,
+        theme::ICON_XL,
+        theme::on_accent(),
+    ))
+}
+
+/// The app mark's tile around `icon`, so a caller can animate the icon.
+pub(crate) fn logo_mark(icon: impl IntoElement) -> Div {
     div()
         .size(px(60.0))
         .flex_none()
@@ -33,11 +42,7 @@ pub(crate) fn logo() -> Div {
         .justify_center()
         .items_center()
         .shadow_lg()
-        .child(render_icon(
-            Icon::Aperture,
-            theme::ICON_XL,
-            theme::on_accent(),
-        ))
+        .child(icon)
 }
 
 /// A click handler for a welcome control.

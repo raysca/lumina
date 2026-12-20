@@ -30,13 +30,11 @@ pub fn render_info_tab(
     let input = || field_input.clone().map(IntoElement::into_any_element);
     let kind_str = kind_label(item.media_type, file_name);
 
-    // Dimensions with megapixels
-    let dimensions_str = if item.width > 0 && item.height > 0 {
+    // Dimensions with megapixels; no row when the size is unknown.
+    let dimensions_str = (item.width > 0 && item.height > 0).then(|| {
         let mp = (item.width as f64 * item.height as f64) / 1_000_000.0;
         format!("{} × {} ({:.1} MP)", item.width, item.height, mp)
-    } else {
-        "Unknown".to_string()
-    };
+    });
 
     // Formatted dates from real epoch timestamps
     let date_taken_str = item.formatted_timestamp();
@@ -191,7 +189,7 @@ pub fn render_info_tab(
                                     .id("inspector-date-adjust")
                                     .debug_selector(|| "inspector-date-adjust".to_string())
                                     .role(Role::Button)
-                                    .aria_label("Adjust date taken")
+                                    .aria_label(crate::i18n::t("inspector.adjust_date"))
                                     .tooltip(theme::tooltip_label("Adjust the date taken"))
                                     .h(px(22.0))
                                     .px_1p5()
@@ -221,28 +219,32 @@ pub fn render_info_tab(
                     "Rating",
                     render_stars(weak_app.clone(), rating, star_pop),
                 ))
-                // One quiet hairline separates editable metadata from file facts.
-                .child(div().w_full().h(px(1.0)).my_2().bg(theme::line()))
-                // Kind
+                // Space, not a rule, separates editable metadata from file
+                // facts. A fact the file or catalog lacks has no row.
+                .child(div().h(px(12.0)))
                 .child(render_info_label_value_row("Kind", &kind_str))
-                // Dimensions
-                .child(render_info_label_value_row("Dimensions", &dimensions_str))
-                // File size
+                .children(
+                    dimensions_str
+                        .as_deref()
+                        .map(|dims| render_info_label_value_row("Dimensions", dims)),
+                )
                 .child(render_info_label_value_row("File size", size_str))
                 .children(
                     color_profile
                         .as_deref()
                         .map(|profile| render_info_label_value_row("Color profile", profile)),
                 )
-                .child(render_info_label_value_row(
-                    "Created",
-                    created_str.as_deref().unwrap_or("—"),
-                ))
+                .children(
+                    created_str
+                        .as_deref()
+                        .map(|created| render_info_label_value_row("Created", created)),
+                )
                 .child(render_info_label_value_row("Modified", &modified_str))
-                .child(render_info_label_value_row(
-                    "Added to Lumina",
-                    added_str.as_deref().unwrap_or("—"),
-                ))
+                .children(
+                    added_str
+                        .as_deref()
+                        .map(|added| render_info_label_value_row("Added to Lumina", added)),
+                )
                 .children(
                     details
                         .and_then(|d| d.source.as_ref())

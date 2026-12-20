@@ -78,7 +78,7 @@ Lumina is designed to be usable without a mouse:
   see the controls list below.
 - **Share** (macOS): File > Share… or ⌘K Share… opens the system share
   sheet for the selection (up to 500 items) at the window centre; the
-  right-click menu and the batch dock also have Share…. It is not offered while a dialog, edit mode, compare
+  right-click menu also has Share…. It is not offered while a dialog, edit mode, compare
   or a slideshow is up, nor on Similar shots (no selection). The share
   sheet itself is the system's, with its own keyboard and VoiceOver
   support.
@@ -353,8 +353,6 @@ Controls that do set a role and a label (none checked with VoiceOver yet):
   labelled with the file name), its two actions and Try Again (buttons,
   with a tooltip and key shortcuts `Enter` / `Shift+Enter`), and the
   loading, empty and error notices (status).
-- the batch dock's Share… button (button, labelled "Share the selected
-  originals", with the same tooltip).
 - the Albums overview's tab bar (tab list, labelled "Albums"; each tab a
   tab, labelled with its name, selected when shown) and New Album (button,
   with a tooltip); on the Albums tab, the "Albums" heading, the Sort

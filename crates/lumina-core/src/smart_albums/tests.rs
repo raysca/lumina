@@ -607,7 +607,7 @@ fn portable_json_round_trips_sub_group_and_omits_when_none() {
 }
 
 #[test]
-fn preview_smart_album_draft_computes_total_and_per_rule_counts() {
+fn preview_smart_album_draft_computes_total_and_items() {
     let catalog = crate::catalog::Catalog::open_in_memory().expect("catalog");
     let mut item_a = crate::catalog::tests_support::video_item("/a.jpg");
     item_a.is_favorite = true;
@@ -653,13 +653,7 @@ fn preview_smart_album_draft_computes_total_and_per_rule_counts() {
         result.total.is_err(),
         "an invalid top-level row keeps total invalid"
     );
-    assert_eq!(
-        result.rule_counts,
-        vec![Some(2), None],
-        "valid sibling rules still report standalone hit counts"
-    );
-    assert_eq!(result.sub_group_rule_counts, vec![Some(2), Some(0)]);
-    assert_eq!(result.sub_group_count, Some(2));
+    assert!(result.items.is_empty(), "an invalid draft previews nothing");
 
     let valid_result = catalog.preview_smart_album_draft(&DraftPreviewRequest {
         match_mode: MatchMode::All,

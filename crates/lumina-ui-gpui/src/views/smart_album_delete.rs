@@ -174,26 +174,21 @@ pub(crate) fn confirm_dialog_styled(
                                     theme::on_accent()
                                 })
                                 .child({
-                                    // Opposite-polarity translucent pill so contrast stays >= AA
-                                    // against both dark ink (Dark/StudioGrey) and light ink (Light).
-                                    let kbd_bg = match theme::appearance() {
-                                        theme::Appearance::Light => rgba(0x00000033),
-                                        theme::Appearance::Dark | theme::Appearance::StudioGrey => {
-                                            rgba(0xFFFFFF33)
-                                        }
+                                    // The hint is the button's own ink on a faint wash of
+                                    // that ink, so it follows every theme and contrast mode.
+                                    let ink = if destructive {
+                                        theme::bg_0()
+                                    } else {
+                                        theme::on_accent()
                                     };
                                     div()
                                         .px(px(5.0))
                                         .py(px(1.0))
                                         .rounded(theme::RADIUS_SM)
-                                        .bg(kbd_bg)
+                                        .bg(Rgba { a: 0.2, ..ink })
                                         .text_size(theme::TEXT_CAPTION)
                                         .font_family(theme::FONT_MONO)
-                                        .text_color(if destructive {
-                                            theme::bg_0()
-                                        } else {
-                                            theme::on_accent()
-                                        })
+                                        .text_color(ink)
                                         .child("↵")
                                 })
                                 .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {

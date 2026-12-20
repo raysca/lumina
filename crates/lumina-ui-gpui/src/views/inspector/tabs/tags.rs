@@ -243,7 +243,10 @@ pub fn render_tags_section(
                                     move || id.clone()
                                 })
                                 .role(Role::Button)
-                                .aria_label(format!("Show items with tag {tag_name}"))
+                                .aria_label(
+                                    crate::i18n::t("inspector.show_tag")
+                                        .replace("{tag}", &tag_name),
+                                )
                                 .tooltip(theme::tooltip_label("Show items with this tag"))
                                 .cursor_pointer()
                                 .text_size(theme::TEXT_SMALL)
@@ -294,6 +297,11 @@ pub fn render_tags_section(
             div()
                 .id("tag-input")
                 .debug_selector(|| "tag-input".to_string())
+                // While typing, the text input itself carries the role.
+                .when(!tag_input_active, |f| {
+                    f.role(Role::TextInput)
+                        .aria_label(crate::i18n::t("inspector.add_tag"))
+                })
                 .w_full()
                 .h(px(28.0))
                 .px_2p5()
@@ -318,7 +326,9 @@ pub fn render_tags_section(
                 .text_size(theme::TEXT_BODY)
                 .child(match field_input.filter(|_| tag_input_active) {
                     Some(input) => div().flex_1().text_color(theme::t1()).child(input),
-                    None => div().text_color(theme::t2()).child("Add a tag…"),
+                    None => div()
+                        .text_color(theme::t2())
+                        .child(crate::i18n::t("inspector.add_tag_placeholder")),
                 })
                 .on_click(move |_e, _window, cx| {
                     if !tag_input_active {

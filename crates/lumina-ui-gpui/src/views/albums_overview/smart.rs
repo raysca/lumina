@@ -394,22 +394,10 @@ pub(crate) fn card_menu(
                         )),
                     )
                     .child(
-                        div()
-                            .id("smart-card-menu-delete")
+                        theme::menu_item_danger("smart-card-menu-delete")
                             .debug_selector(|| "smart-card-menu-delete".to_string())
                             .role(Role::MenuItem)
                             .aria_label(t("albums.card_delete"))
-                            .h(px(26.0))
-                            .px(px(8.0))
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .justify_between()
-                            .rounded(theme::RADIUS_SM)
-                            .text_size(theme::TEXT_BODY)
-                            .text_color(theme::danger())
-                            .hover(|s| s.bg(theme::danger_surface()).text_color(theme::on_danger()))
-                            .cursor_pointer()
                             .child(t("albums.card_delete"))
                             .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
                                 this.close_overview_menus(cx);

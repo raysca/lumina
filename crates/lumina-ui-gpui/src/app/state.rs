@@ -307,12 +307,6 @@ pub struct AlbumDraftState {
     pub popup: Option<crate::app::smart_draft::DraftPopup>,
     /// Live match count; `None` while any row is invalid.
     pub match_count: Option<usize>,
-    /// Standalone hit count per top-level row.
-    pub rule_counts: Vec<Option<usize>>,
-    /// Standalone hit count for the nested sub-group as a whole.
-    pub sub_group_count: Option<usize>,
-    /// Standalone hit count per row inside the nested sub-group.
-    pub sub_group_rule_counts: Vec<Option<usize>>,
     /// The first few matches, shown as thumbnails.
     pub preview: Vec<MediaItem>,
     /// Bumped by every preview refresh; a background result for an older
@@ -362,9 +356,6 @@ impl Default for AlbumDraftState {
             focus: crate::app::smart_draft::DraftFocus::Title,
             popup: None,
             match_count: None,
-            rule_counts: Vec::new(),
-            sub_group_count: None,
-            sub_group_rule_counts: Vec::new(),
             preview: Vec::new(),
             preview_epoch: 0,
             problem: None,

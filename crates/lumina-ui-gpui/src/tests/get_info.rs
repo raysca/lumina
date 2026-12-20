@@ -93,8 +93,15 @@ fn title_bar_and_header_follow_v3() {
             "Favorite must persist to the catalog"
         );
     });
-    for selector in ["info-quick-copy-path-btn", "info-quick-open-with-btn"] {
-        assert_eq!(f32::from(bounds(icx, selector).size.height), 26.0);
+    for gone in [
+        "info-quick-reveal-btn",
+        "info-quick-copy-path-btn",
+        "info-quick-open-with-btn",
+    ] {
+        assert!(
+            icx.debug_bounds(gone).is_none(),
+            "the header keeps only Favorite; {gone} lives in the context menu"
+        );
     }
 }
 
@@ -115,7 +122,6 @@ fn general_tab_shows_dates_and_adjusts_date_taken() {
     });
     for selector in [
         "info-row-kind",
-        "info-row-dimensions",
         "info-row-created",
         "info-row-modified",
         "info-row-added-to-lumina",
@@ -126,6 +132,10 @@ fn general_tab_shows_dates_and_adjusts_date_taken() {
             "{selector} is at least 32px tall"
         );
     }
+    assert!(
+        icx.debug_bounds("info-row-dimensions").is_none(),
+        "an undecodable file has no Dimensions row, not \"Unknown\""
+    );
     assert!(
         icx.debug_bounds("info-row-color-profile").is_none(),
         "no color profile row without one in the file (no guessing)"
@@ -234,6 +244,53 @@ fn camera_tab_has_summary_strip_and_only_known_rows() {
             "{absent} is hidden when the file does not record it"
         );
     }
+}
+
+#[core::prelude::v1::test]
+fn camera_tab_hides_the_strip_without_optics_and_says_so_when_empty() {
+    let mut cx = crate::tests::TestApp::single();
+    let (_temp_dir, view, icx) = get_info(&mut cx, "get_info_camera_empty");
+    let clear = |item: &mut lumina_core::MediaItem| {
+        item.make = None;
+        item.model = None;
+        item.lens = None;
+        item.f_number = None;
+        item.exposure_time = None;
+        item.iso = None;
+        item.focal_length = None;
+    };
+    // A body but no optics: rows, but no empty strip of dashes.
+    view.update(icx, |app, cx| {
+        if let Some(item) = app.selected_item.as_mut() {
+            clear(item);
+            item.make = Some("FUJIFILM".into());
+        }
+        cx.notify();
+    });
+    click(icx, "inspector-tab-Camera");
+    assert!(
+        icx.debug_bounds("camera-summary-strip").is_none(),
+        "with no aperture, shutter, ISO or focal length the strip is hidden"
+    );
+    assert!(
+        icx.debug_bounds("info-row-make").is_some(),
+        "the make still shows"
+    );
+    assert!(icx.debug_bounds("camera-empty").is_none());
+
+    // Nothing at all: one plain sentence instead of an empty tab.
+    view.update(icx, |app, cx| {
+        if let Some(item) = app.selected_item.as_mut() {
+            clear(item);
+        }
+        cx.notify();
+    });
+    render_ui(icx);
+    assert!(
+        icx.debug_bounds("camera-empty").is_some(),
+        "a file with no camera data says so"
+    );
+    assert!(icx.debug_bounds("info-row-make").is_none());
 }
 
 #[core::prelude::v1::test]

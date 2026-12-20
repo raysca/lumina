@@ -1,4 +1,7 @@
-//! Motion (v3.1 motion sheet): three durations, nothing over 220 ms.
+//! Motion (v3.1 motion sheet): three durations, no transition over 220 ms.
+//! The one exception is the activity indicator ([`activity_bar`],
+//! [`turning`]): it loops for as long as work of unknown length runs, so it
+//! is a state, not a transition.
 //! Entrances ease out; exits are faster and ease in, so closing never feels
 //! sticky. Reduce Motion keeps fades and drops movement and scale.
 //! Overlays and the fullscreen viewer fade in with [`overlay_in`]; overlays
@@ -225,6 +228,87 @@ pub fn dip_in<E: IntoElement + Styled + 'static>(
         ElementId::NamedInteger(id.into(), generation),
         entrance(MOTION_BASE),
         |el, t| el.opacity(0.5 + 0.5 * t),
+    )
+    .into_any_element()
+}
+
+/// One pass of the activity bar. An indicator for work of unknown length,
+/// not a transition, so it sits outside the 220 ms budget.
+const ACTIVITY: Duration = Duration::from_millis(1400);
+
+/// An indeterminate activity bar `width` wide: a short accent segment sweeps
+/// a quiet track for as long as it is shown. Under Reduce Motion the segment
+/// fills the track and slowly fades instead of moving.
+pub fn activity_bar(id: &'static str, width: f32) -> AnyElement {
+    let segment = width * 0.32;
+    let still = reduce_motion();
+    let bar = div()
+        .debug_selector(move || format!("{id}-segment"))
+        .absolute()
+        .top_0()
+        .h_full()
+        .rounded_full()
+        .bg(crate::theme::accent());
+    let bar = if still {
+        bar.left_0().w_full()
+    } else {
+        bar.w(px(segment))
+    };
+    div()
+        .debug_selector(move || id.to_string())
+        .relative()
+        .w(px(width))
+        .h(px(3.0))
+        .rounded_full()
+        .overflow_hidden()
+        .bg(crate::theme::line())
+        .child(
+            bar.with_animation(
+                id,
+                Animation::new(ACTIVITY)
+                    .repeat()
+                    .with_easing(gpui::ease_in_out),
+                move |bar, t| {
+                    if still {
+                        bar.opacity(activity_pulse(t))
+                    } else {
+                        bar.left(px(activity_sweep(t, width, segment)))
+                    }
+                },
+            ),
+        )
+        .into_any_element()
+}
+
+/// The sweeping segment's left edge at `t`: from just outside the track's
+/// left end to just outside its right, so each pass enters and leaves unseen.
+fn activity_sweep(t: f32, width: f32, segment: f32) -> f32 {
+    -segment + (width + segment) * t
+}
+
+/// The Reduce Motion pulse at `t`: 0.35 → 1 → 0.35, so passes join smoothly.
+fn activity_pulse(t: f32) -> f32 {
+    0.35 + 0.65 * (1.0 - (2.0 * t - 1.0).abs())
+}
+
+/// The aperture's turn at `t`, in radians: one blade (60°) per pass.
+fn aperture_turn(t: f32) -> f32 {
+    t * std::f32::consts::FRAC_PI_3
+}
+
+/// Turns the six-blade aperture `icon` one blade (60°) per [`ACTIVITY`]
+/// pass, easing in and out, so the iris ticks round while work runs and each
+/// pass ends where the next begins. Still under Reduce Motion.
+pub fn turning(icon: Svg, id: &'static str) -> AnyElement {
+    if reduce_motion() {
+        return icon.into_any_element();
+    }
+    icon.with_animation(
+        id,
+        Animation::new(ACTIVITY)
+            .repeat()
+            .with_easing(gpui::ease_in_out),
+        |icon, t| icon.with_transformation(Transformation::rotate(radians(aperture_turn(t)))),
     )
     .into_any_element()
 }
@@ -758,6 +842,31 @@ mod tests {
         assert!(
             pop_id(id()).is_none(),
             "marks do not pop under Reduce Motion"
+        );
+    }
+
+    #[core::prelude::v1::test]
+    fn the_activity_indicator_loops_without_a_seam() {
+        let (width, segment) = (200.0, 64.0);
+        assert_eq!(
+            activity_sweep(0.0, width, segment),
+            -segment,
+            "a pass starts with the segment hidden left of the track"
+        );
+        assert_eq!(
+            activity_sweep(1.0, width, segment),
+            width,
+            "a pass ends with the segment hidden right of the track"
+        );
+        assert_eq!(
+            activity_pulse(0.0),
+            activity_pulse(1.0),
+            "the Reduce Motion pulse ends where the next pass begins"
+        );
+        assert_eq!(activity_pulse(0.5), 1.0, "the pulse peaks mid-pass");
+        assert!(
+            (aperture_turn(1.0) - std::f32::consts::FRAC_PI_3).abs() < 1e-6,
+            "one pass turns the six-blade aperture exactly one blade, so it looks unmoved at the seam"
         );
     }
 

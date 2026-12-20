@@ -11,7 +11,7 @@ fn docked_inspector_summary_rates_labels_and_opens_get_info() {
     let card = leak(format!("media-card-{}", item.id.0));
 
     let mut cx = crate::tests::TestApp::single();
-    let (view, vcx) = app_with_library(&mut cx, engine.clone());
+    let (_view, vcx) = app_with_library(&mut cx, engine.clone());
     vcx.simulate_resize(gpui::size(gpui::px(1440.0), gpui::px(900.0)));
     render_ui(vcx);
 
@@ -50,13 +50,12 @@ fn docked_inspector_summary_rates_labels_and_opens_get_info() {
         "a label change must reach the XMP sidecar like a rating does"
     );
 
-    click(vcx, "inspector-get-info");
-    view.update(vcx, |app, _| {
+    for gone in ["inspector-footer", "inspector-get-info", "inspector-reveal"] {
         assert!(
-            !app.inspector_open,
-            "Get Info must hand off to the floating inspector and close the dock"
+            vcx.debug_bounds(gone).is_none(),
+            "the panel has no button footer ({gone}); Get Info is ⌘I or the context menu, Reveal ⇧⌘R or the context menu"
         );
-    });
+    }
 }
 
 /// Seeded library, window 1440×900, first card selected and Info on.
@@ -130,16 +129,10 @@ fn tags_field_adds_and_removes_plain_chips() {
 }
 
 #[core::prelude::v1::test]
-fn footer_is_pinned_and_label_targets_set_the_color() {
+fn label_targets_set_the_color() {
     let mut cx = crate::tests::TestApp::single();
-    let (_dir, engine, item, view, vcx) = docked("inspector_footer", &mut cx);
+    let (_dir, engine, item, view, vcx) = docked("inspector_labels", &mut cx);
 
-    let summary = vcx.debug_bounds("inspector-summary").unwrap();
-    let footer = vcx.debug_bounds("inspector-footer").unwrap();
-    assert!(
-        (f32::from(summary.bottom()) - f32::from(footer.bottom())).abs() < 1.0,
-        "the footer sits at the bottom: {footer:?} in {summary:?}"
-    );
     for selector in ["inspector-star-1", "inspector-label-0", "inspector-label-6"] {
         assert!(vcx.debug_bounds(selector).is_some(), "{selector} renders");
     }

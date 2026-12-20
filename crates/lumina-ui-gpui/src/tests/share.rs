@@ -123,21 +123,16 @@ fn share_from_context_menu_anchors_at_the_card() {
 }
 
 #[core::prelude::v1::test]
-fn share_from_batch_dock_shares_the_selection() {
+fn the_selection_dock_has_no_share_button() {
     let (_dir, engine) = seed_library("share_dock", 3);
     let mut cx = crate::tests::TestApp::single();
     let (view, vcx) = app_with_library(&mut cx, engine);
     view.update(vcx, |app, cx| app.select_all(cx));
     render_ui(vcx);
-    let expected = paths_of(&view, vcx);
-    let at = bounds_center(vcx, "batch-share-dock-btn");
-    take_requests(vcx);
-
-    click(vcx, "batch-share-dock-btn");
-    assert_eq!(
-        take_requests(vcx),
-        vec![(expected, Some(at))],
-        "the dock's Share… sends the selection, anchored at the button"
+    assert!(vcx.debug_bounds("multi-select-action-dock").is_some());
+    assert!(
+        vcx.debug_bounds("batch-share-dock-btn").is_none(),
+        "Share… is in the context menu and the palette, not the dock"
     );
 }
 

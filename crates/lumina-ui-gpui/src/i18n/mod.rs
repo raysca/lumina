@@ -316,11 +316,6 @@ pub mod platform {
     pub const REVEAL: &str = "Reveal in Finder";
     #[cfg(target_os = "linux")]
     pub const REVEAL: &str = "Show in File Manager";
-    /// [`REVEAL`] with its shortcut, for the inspector tooltip.
-    #[cfg(not(target_os = "linux"))]
-    pub const REVEAL_TOOLTIP: &str = "Reveal in Finder (⇧⌘R)";
-    #[cfg(target_os = "linux")]
-    pub const REVEAL_TOOLTIP: &str = "Show in File Manager (Ctrl+Shift+R)";
     /// The reveal action in the shortcut sheet and Settings › Downloads.
     #[cfg(not(target_os = "linux"))]
     pub const SHOW: &str = "Show in Finder";
@@ -379,7 +374,6 @@ mod tests {
             t("playback.failed_body"),
             t("trash.empty_body"),
             platform::REVEAL.into(),
-            platform::REVEAL_TOOLTIP.into(),
             platform::SHOW.into(),
             platform::REVEAL_FAILED.into(),
             platform::DEFAULT_APP_FAILED.into(),

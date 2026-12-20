@@ -30,8 +30,11 @@ pub fn render_zoom_controls(this: &LuminaApp, cx: &mut Context<LuminaApp>) -> Op
                 .id("viewer-zoom-fit")
                 .debug_selector(|| "viewer-zoom-fit".to_string())
                 .role(Role::Button)
-                .aria_label("Fit to window")
-                .tooltip(theme::tooltip_label("Fit to window (⌘0)"))
+                .aria_label(t("viewer.fit_to_window"))
+                .tooltip(theme::tooltip_label(format!(
+                    "{} (⌘0)",
+                    t("viewer.fit_to_window")
+                )))
                 // Clicks on the button must not start a pan.
                 .occlude()
                 .size(px(40.0))

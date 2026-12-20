@@ -144,8 +144,8 @@ The complete feature reference. For the overview, see the [README](../README.md)
   left behind. Existing files are never overwritten. File > Export
   Originals… (also the context menu and batch dock Export…) copies the
   originals with XMP sidecars.
-- **Share** — File > Share…, ⌘K Share…, Share… in the right-click menu or
-  the batch dock's Share… button opens the macOS share sheet for the
+- **Share** — File > Share…, ⌘K Share… or Share… in the right-click menu
+  opens the macOS share sheet for the
   selected originals (macOS only, up to 500 items at a time). Missing files
   are left out; if every selected file is missing a toast says so. Lumina sends nothing itself: the sharing
   services are the system's.

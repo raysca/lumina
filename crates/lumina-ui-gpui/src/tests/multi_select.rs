@@ -263,7 +263,7 @@ fn dock_shows_for_one_item_over_the_grid_column_above_the_status_bar() {
         .expect("one selected item shows the dock");
     let grid = vcx.debug_bounds("media-grid-surface").unwrap();
     let status = vcx.debug_bounds("status-bar").unwrap();
-    let inspector = vcx.debug_bounds("inspector-footer").unwrap();
+    let inspector = vcx.debug_bounds("inspector-summary").unwrap();
     let gap = f32::from(status.top() - dock.bottom());
     assert!(
         (gap - 20.0).abs() < 1.0,

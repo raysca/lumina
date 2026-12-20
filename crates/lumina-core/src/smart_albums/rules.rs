@@ -315,14 +315,11 @@ pub struct DraftPreviewRequest {
 }
 
 /// Combined result of previewing a smart album draft: overall match count (or
-/// compile error), first `limit` items, and standalone hit counts per rule/group.
+/// compile error) and the first `limit` items.
 #[derive(Debug)]
 pub struct DraftPreviewResult {
     pub total: Result<usize>,
     pub items: Vec<crate::MediaItem>,
-    pub rule_counts: Vec<Option<usize>>,
-    pub sub_group_count: Option<usize>,
-    pub sub_group_rule_counts: Vec<Option<usize>>,
 }
 
 /// A smart album as a rules file holds it: no catalog id, date or pin,

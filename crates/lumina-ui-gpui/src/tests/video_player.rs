@@ -1346,6 +1346,42 @@ fn video_top_bar_shows_title_and_pip() {
 }
 
 #[core::prelude::v1::test]
+fn a_muted_video_shows_and_reports_no_volume() {
+    let mut cx = crate::tests::TestApp::single();
+    let (_fixture, view, vcx) = open_video(&mut cx);
+    with_stub_player(&view, vcx);
+    view.update(vcx, |app, cx| {
+        app.video.volume = 0.8;
+        app.video.is_muted = false;
+        cx.notify();
+    });
+    render_ui(vcx);
+    let track = bounds(vcx, "video-volume");
+    let loud = bounds(vcx, "video-volume-fill");
+    assert!(
+        f32::from(loud.size.width) > f32::from(track.size.width) * 0.6,
+        "unmuted at 0.8 the fill covers most of the track: {loud:?} of {track:?}"
+    );
+
+    view.update(vcx, |app, cx| {
+        app.video.is_muted = true;
+        cx.notify();
+    });
+    render_ui(vcx);
+    assert_eq!(
+        f32::from(bounds(vcx, "video-volume-fill").size.width),
+        0.0,
+        "muted, the slider shows (and VoiceOver hears) no volume, not the saved 0.8"
+    );
+    view.update(vcx, |app, _| {
+        assert!(
+            (app.video.volume - 0.8).abs() < f32::EPSILON,
+            "muting keeps the saved volume for unmute"
+        )
+    });
+}
+
+#[core::prelude::v1::test]
 fn volume_slider_sets_player_volume() {
     use crate::player::VideoPlayerBackend;
     let mut cx = crate::tests::TestApp::single();

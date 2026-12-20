@@ -53,7 +53,8 @@ pub(crate) fn format_status_right_with_totals(
 impl LuminaApp {
     pub(crate) fn status_right_text(&self) -> String {
         if let Some(path) = self.welcome.opening_path() {
-            return format!("Opening {}…", crate::app::recents::library_name(path));
+            return crate::i18n::t("welcome.opening")
+                .replace("{name}", &crate::app::recents::library_name(path));
         }
         if self.import.is_stopping() {
             return "Stopping import…".to_string();
@@ -85,11 +86,7 @@ impl LuminaApp {
         )
     }
 
-    pub(crate) fn render_status_bar(
-        &self,
-        total_count: usize,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    pub(crate) fn render_status_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let importing = self.import.progress;
         let opening = self.welcome.opening();
         let (is_scanning, scan_progress, scan_total) = self
@@ -109,35 +106,10 @@ impl LuminaApp {
             .pr(px(GRID_ROW_PADDING_RIGHT))
             .flex()
             .flex_row()
-            .justify_between()
+            .justify_end()
             .items_center()
-            .child(
-                div()
-                    .font_family(theme::FONT_SANS)
-                    .font_features(theme::tabular_figures())
-                    .text_size(theme::TEXT_CAPTION)
-                    .text_color(theme::t3())
-                    .child({
-                        let sel_count = if !self.selected_indices.is_empty() {
-                            self.selected_indices.len()
-                        } else if self.selected_item.is_some() {
-                            1
-                        } else {
-                            0
-                        };
-                        let year_str = if let Some(y) = self.active_year {
-                            format!(" · {}", y)
-                        } else {
-                            String::new()
-                        };
-                        format!(
-                            "{} of {} selected{}",
-                            crate::i18n::count(sel_count),
-                            crate::i18n::count(total_count),
-                            year_str
-                        )
-                    }),
-            )
+            // No "N of M selected": the page header has the count and the
+            // selection bar the selection. This band is for progress only.
             .child(
                 div()
                     .flex()

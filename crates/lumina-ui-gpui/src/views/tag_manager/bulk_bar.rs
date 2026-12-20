@@ -34,14 +34,17 @@ pub(super) fn render_bulk_bar(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> i
                 .text_size(theme::TEXT_SMALL)
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(theme::t1())
-                .child(format!("{} selected", crate::i18n::count(n))),
+                .child(t("album_bar.selected").replace("{n}", &crate::i18n::count(n))),
         )
         .child(
             theme::control_primary("merge-tags-btn")
                 .debug_selector(|| "merge-tags-btn".to_string())
                 .role(Role::Button)
-                .aria_label(format!("Merge into “{target}”"))
-                .tooltip(theme::tooltip_label(format!("Merge into “{target}” (⌘M)")))
+                .aria_label(t("tag_manager.merge_into").replace("{target}", &target))
+                .tooltip(theme::tooltip_label(format!(
+                    "{} (⌘M)",
+                    t("tag_manager.merge_into").replace("{target}", &target)
+                )))
                 .child("Merge")
                 .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
                     this.merge_checked_tags(cx);
