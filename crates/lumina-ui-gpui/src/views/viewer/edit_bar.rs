@@ -46,7 +46,11 @@ pub fn render(this: &LuminaApp, cx: &mut Context<LuminaApp>) -> AnyElement {
     };
     let draft = session.draft;
     let crop_aspect = session.crop.map(|crop| crop.aspect);
-    let icon = |icon: Icon| render_icon(icon, theme::ICON_MD, theme::t1());
+    let icon = |icon: Icon| {
+        render_icon(icon, theme::ICON_MD, theme::t2())
+            .group_hover("edit-bar-btn", |s| s.text_color(theme::t1()))
+    };
+    let divider = || div().w(px(1.0)).h(px(16.0)).mx_1p5().bg(theme::line());
     let exposure = exposure_label(draft.exposure_ev);
 
     let tools = div()
@@ -63,6 +67,7 @@ pub fn render(this: &LuminaApp, cx: &mut Context<LuminaApp>) -> AnyElement {
                 |this, cx| this.rotate_edit_draft(ViewerRotation::Left, cx),
                 cx,
             )
+            .group("edit-bar-btn")
             .child(icon(Icon::RotateCcw)),
         )
         .child(
@@ -74,9 +79,10 @@ pub fn render(this: &LuminaApp, cx: &mut Context<LuminaApp>) -> AnyElement {
                 |this, cx| this.rotate_edit_draft(ViewerRotation::Right, cx),
                 cx,
             )
+            .group("edit-bar-btn")
             .child(icon(Icon::RotateCw)),
         )
-        .child(div().w(px(12.0)))
+        .child(divider())
         .child(
             bar_button(
                 "edit-exposure-down",
@@ -86,6 +92,7 @@ pub fn render(this: &LuminaApp, cx: &mut Context<LuminaApp>) -> AnyElement {
                 |this, cx| this.step_edit_exposure(-1, cx),
                 cx,
             )
+            .group("edit-bar-btn")
             .child(icon(Icon::Minus)),
         )
         .child(
@@ -111,9 +118,10 @@ pub fn render(this: &LuminaApp, cx: &mut Context<LuminaApp>) -> AnyElement {
                 |this, cx| this.step_edit_exposure(1, cx),
                 cx,
             )
+            .group("edit-bar-btn")
             .child(icon(Icon::Plus)),
         )
-        .child(div().w(px(12.0)))
+        .child(divider())
         .child(
             bar_button(
                 "edit-auto",
@@ -131,6 +139,11 @@ pub fn render(this: &LuminaApp, cx: &mut Context<LuminaApp>) -> AnyElement {
                 LuminaApp::toggle_edit_auto,
                 cx,
             )
+            .aria_toggled(if draft.auto_enhance {
+                Toggled::True
+            } else {
+                Toggled::False
+            })
             .gap_1()
             .child(render_icon(Icon::Sparkles, theme::ICON_SM, theme::t1()))
             .child("Auto"),
@@ -152,6 +165,11 @@ pub fn render(this: &LuminaApp, cx: &mut Context<LuminaApp>) -> AnyElement {
                 LuminaApp::toggle_crop,
                 cx,
             )
+            .aria_toggled(if crop_aspect.is_some() {
+                Toggled::True
+            } else {
+                Toggled::False
+            })
             .child("Crop"),
         )
         .child(
@@ -256,6 +274,11 @@ fn aspect_buttons(current: CropAspect, cx: &mut Context<LuminaApp>) -> Div {
                 .debug_selector(move || id.to_string())
                 .role(Role::Button)
                 .aria_label(format!("Crop aspect {}", aspect.label()))
+                .aria_toggled(if aspect == current {
+                    Toggled::True
+                } else {
+                    Toggled::False
+                })
                 .tooltip(theme::tooltip_label(aspect.tooltip()))
                 .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
                     this.set_crop_aspect(aspect, cx)

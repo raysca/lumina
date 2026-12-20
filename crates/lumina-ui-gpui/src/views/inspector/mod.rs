@@ -35,10 +35,24 @@ impl InspectorView {
             return panel
                 .debug_selector(|| "inspector-empty".to_string())
                 .bg(theme::bg_1())
-                .p_4()
-                .text_size(theme::TEXT_BODY)
-                .text_color(theme::t2())
-                .child(crate::i18n::t("inspector.nothing_selected"))
+                .p_6()
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap_2()
+                .child(crate::icons::render_icon(
+                    crate::icons::Icon::Info,
+                    theme::ICON_LG,
+                    theme::t3(),
+                ))
+                .child(
+                    div()
+                        .text_size(theme::TEXT_SMALL)
+                        .text_color(theme::t2())
+                        .text_center()
+                        .child(crate::i18n::t("inspector.nothing_selected")),
+                )
                 .into_any_element();
         };
         // Capture's 35 mm equivalent lives in InfoDetails, read off the UI

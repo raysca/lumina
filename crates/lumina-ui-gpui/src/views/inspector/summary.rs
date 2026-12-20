@@ -325,6 +325,7 @@ pub(super) fn render_stars(
                     "inspector-star".into(),
                     star as u64,
                 ))
+                .group("inspector-star")
                 .debug_selector(move || format!("inspector-star-{star}"))
                 .role(Role::Button)
                 .aria_label(star_label.clone())
@@ -335,6 +336,8 @@ pub(super) fn render_stars(
                 })
                 .tooltip(theme::tooltip_label(star_label))
                 .size(px(22.0))
+                .rounded(theme::RADIUS_SM)
+                .hover(|s| s.bg(theme::bg_2()))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -344,7 +347,10 @@ pub(super) fn render_stars(
                         if filled { Icon::StarFilled } else { Icon::Star },
                         theme::ICON_SM,
                         color,
-                    ),
+                    )
+                    .when(!filled, |icon| {
+                        icon.group_hover("inspector-star", |s| s.text_color(theme::rating()))
+                    }),
                     pop.clone().filter(|(s, _)| *s == star).map(|(_, id)| id),
                 ))
                 .on_click(move |_e, _w, cx| {
@@ -365,6 +371,7 @@ fn render_flag_pills(weak_app: WeakEntity<LuminaApp>, flag: lumina_core::Flag) -
         let app = weak_app.clone();
         div()
             .id(id)
+            .group("inspector-flag-pill")
             .debug_selector(move || id.to_string())
             .role(Role::Button)
             .aria_label(label.clone())
@@ -380,11 +387,16 @@ fn render_flag_pills(weak_app: WeakEntity<LuminaApp>, flag: lumina_core::Flag) -
             .items_center()
             .justify_center()
             .cursor_pointer()
-            .child(render_icon(
-                icon,
-                theme::ICON_XS,
-                if on { active_color } else { theme::t2() },
-            ))
+            .child(
+                render_icon(
+                    icon,
+                    theme::ICON_XS,
+                    if on { active_color } else { theme::t2() },
+                )
+                .when(!on, |el| {
+                    el.group_hover("inspector-flag-pill", |s| s.text_color(theme::t1()))
+                }),
+            )
             .on_click(move |_e, _w, cx| {
                 if let Some(app) = app.upgrade() {
                     app.update(cx, |this, cx| this.set_flag_selected(target, cx));
@@ -510,7 +522,16 @@ fn render_tags(
                     .text_color(theme::t1())
                     .child(div().flex_1().min_w_0().child(input)),
                 None => add
-                    .child(render_icon(Icon::Plus, theme::ICON_XS, theme::t3()))
+                    .group("inspector-tag-add")
+                    .hover(|s| {
+                        s.bg(theme::bg_2())
+                            .border_color(theme::t3())
+                            .text_color(theme::t1())
+                    })
+                    .child(
+                        render_icon(Icon::Plus, theme::ICON_XS, theme::t3())
+                            .group_hover("inspector-tag-add", |s| s.text_color(theme::t1())),
+                    )
                     .child(t("inspector.tag_add")),
             }
         })
@@ -557,6 +578,7 @@ fn render_tag_remove(weak_app: WeakEntity<LuminaApp>, tag: String) -> Stateful<D
     let selector = format!("tag-remove-{tag}");
     div()
         .id(ElementId::Name(selector.clone().into()))
+        .group("inspector-tag-remove")
         .debug_selector(move || selector.clone())
         .role(Role::Button)
         .aria_label(t_with("inspector.remove_tag_label", &[&tag]))
@@ -569,7 +591,10 @@ fn render_tag_remove(weak_app: WeakEntity<LuminaApp>, tag: String) -> Stateful<D
         .rounded_full()
         .cursor_pointer()
         .hover(|s| s.bg(theme::line_2()))
-        .child(render_icon(Icon::X, theme::ICON_XS, theme::t2()))
+        .child(
+            render_icon(Icon::X, theme::ICON_XS, theme::t2())
+                .group_hover("inspector-tag-remove", |s| s.text_color(theme::t1())),
+        )
         .on_click(move |_e, _w, cx| {
             cx.stop_propagation();
             if let Some(app) = weak_app.upgrade() {

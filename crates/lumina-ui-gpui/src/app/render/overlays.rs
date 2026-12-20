@@ -61,9 +61,14 @@ impl LuminaApp {
                 div()
                     .debug_selector(|| "batch-dock-count".to_string())
                     .px(px(10.0))
+                    .font_family(theme::FONT_SANS)
+                    .font_features(theme::tabular_figures())
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(theme::t1())
-                    .child(format!("{} selected", self.batch_summary.count)),
+                    .child(format!(
+                        "{} selected",
+                        crate::i18n::count(self.batch_summary.count)
+                    )),
             )
             .child(separator());
 

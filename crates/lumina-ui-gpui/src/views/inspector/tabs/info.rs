@@ -182,6 +182,7 @@ pub fn render_info_tab(
                             .child(
                                 div()
                                     .text_size(theme::TEXT_SMALL)
+                                    .font_features(theme::tabular_figures())
                                     .text_color(theme::t1())
                                     .child(date_taken_str),
                             )
@@ -189,19 +190,20 @@ pub fn render_info_tab(
                                 div()
                                     .id("inspector-date-adjust")
                                     .debug_selector(|| "inspector-date-adjust".to_string())
+                                    .role(Role::Button)
+                                    .aria_label("Adjust date taken")
                                     .tooltip(theme::tooltip_label("Adjust the date taken"))
                                     .h(px(22.0))
-                                    .px_2()
+                                    .px_1p5()
                                     .flex()
                                     .items_center()
-                                    .rounded(theme::RADIUS_MD)
-                                    .border_1()
-                                    .border_color(theme::line())
-                                    .bg(theme::bg_2())
-                                    .hover(|s| s.bg(theme::bg_3()))
+                                    .rounded(theme::RADIUS_SM)
+                                    .hover(|s| {
+                                        s.bg(theme::bg_2()).text_color(theme::accent_hover())
+                                    })
                                     .cursor_pointer()
                                     .text_size(theme::TEXT_SMALL)
-                                    .text_color(theme::t1())
+                                    .text_color(theme::accent())
                                     .child("Adjust…")
                                     .on_click(move |_e, _w, cx| {
                                         if let Some(app) = app_date_start.upgrade() {
@@ -219,6 +221,8 @@ pub fn render_info_tab(
                     "Rating",
                     render_stars(weak_app.clone(), rating, star_pop),
                 ))
+                // One quiet hairline separates editable metadata from file facts.
+                .child(div().w_full().h(px(1.0)).my_2().bg(theme::line()))
                 // Kind
                 .child(render_info_label_value_row("Kind", &kind_str))
                 // Dimensions
@@ -272,9 +276,7 @@ pub fn render_info_tab(
                     div()
                         .w_full()
                         .min_h(px(ROW_MIN_HEIGHT))
-                        .border_b_1()
-                        .border_color(theme::line())
-                        .py_2()
+                        .py_1p5()
                         .flex()
                         .flex_row()
                         .items_start()
@@ -353,8 +355,6 @@ fn render_info_field_row(label: &str, content: impl IntoElement) -> impl IntoEle
     div()
         .w_full()
         .min_h(px(ROW_MIN_HEIGHT))
-        .border_b_1()
-        .border_color(theme::line())
         .py_1p5()
         .flex()
         .flex_row()
@@ -382,8 +382,6 @@ fn render_value_row(selector: String, label: &str, value: &str) -> impl IntoElem
         .debug_selector(move || selector.clone())
         .w_full()
         .min_h(px(ROW_MIN_HEIGHT))
-        .border_b_1()
-        .border_color(theme::line())
         .flex()
         .flex_row()
         .items_center()
@@ -400,6 +398,7 @@ fn render_value_row(selector: String, label: &str, value: &str) -> impl IntoElem
                 .flex_1()
                 .min_w(px(0.0))
                 .text_size(theme::TEXT_SMALL)
+                .font_features(theme::tabular_figures())
                 .text_color(theme::t1())
                 .child(value.to_string()),
         )

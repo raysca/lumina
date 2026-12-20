@@ -115,7 +115,7 @@ pub fn render_location_tab(
 }
 
 fn location_button(id: &'static str, label: &'static str, destructive: bool) -> Stateful<Div> {
-    div()
+    let base = div()
         .id(id)
         .debug_selector(move || id.to_string())
         .role(Role::Button)
@@ -125,18 +125,19 @@ fn location_button(id: &'static str, label: &'static str, destructive: bool) -> 
         .flex()
         .items_center()
         .rounded(theme::RADIUS_MD)
-        .border_1()
-        .border_color(theme::line())
-        .bg(theme::bg_2())
-        .hover(|s| s.bg(theme::bg_3()))
         .cursor_pointer()
         .text_size(theme::TEXT_SMALL)
-        .text_color(if destructive {
-            theme::danger()
-        } else {
-            theme::t1()
-        })
-        .child(label)
+        .child(label);
+    if destructive {
+        base.text_color(theme::danger())
+            .hover(|s| s.bg(theme::danger_surface()).text_color(theme::on_danger()))
+    } else {
+        base.border_1()
+            .border_color(theme::line())
+            .bg(theme::bg_2())
+            .hover(|s| s.bg(theme::bg_3()))
+            .text_color(theme::t1())
+    }
 }
 
 /// 38.7101° N, 9.1366° W

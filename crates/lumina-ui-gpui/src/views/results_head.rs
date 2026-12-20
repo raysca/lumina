@@ -92,10 +92,15 @@ impl LuminaApp {
                         &crate::app::sort::sort_field_name(self.sort.field),
                     )))
                     .relative()
+                    .min_h(px(24.0))
+                    .px(px(6.0))
+                    .flex()
+                    .items_center()
+                    .rounded(theme::RADIUS_SM)
                     .cursor_pointer()
                     .text_size(theme::TEXT_SMALL)
                     .text_color(theme::t2())
-                    .hover(|s| s.text_color(theme::t1()))
+                    .hover(|s| s.bg(theme::bg_2()).text_color(theme::t1()))
                     .child(sort)
                     .when(self.sort_menu_open, |label| {
                         label.child(popover_under(

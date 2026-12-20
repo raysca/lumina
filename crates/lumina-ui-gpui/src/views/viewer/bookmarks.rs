@@ -84,7 +84,13 @@ fn row_action(id: ElementId, selector: String, label: String, danger: bool) -> S
         .rounded(theme::RADIUS_SM)
         .text_size(theme::TEXT_CAPTION)
         .text_color(if danger { theme::danger() } else { theme::t2() })
-        .hover(|s| s.bg(theme::bg_3()))
+        .hover(move |s| {
+            if danger {
+                s.bg(theme::danger_surface()).text_color(theme::on_danger())
+            } else {
+                s.bg(theme::bg_3()).text_color(theme::t1())
+            }
+        })
         .cursor_pointer()
         .child(label)
 }
@@ -108,12 +114,13 @@ pub(super) fn render_popover(this: &LuminaApp, cx: &mut Context<LuminaApp>) -> i
         .overflow_y_scroll()
         .bg(theme::bg_float())
         .border_1()
-        .border_color(theme::line_2())
+        .border_color(theme::line_rim())
         .rounded(theme::RADIUS_LG)
         .shadow_2xl()
-        .py_1()
+        .p(px(4.0))
         .flex()
         .flex_col()
+        .gap(px(1.0))
         .when(state.list.is_empty(), |card| {
             let text: SharedString = t("video.bookmarks_empty").into();
             card.child(
@@ -147,13 +154,15 @@ pub(super) fn render_popover(this: &LuminaApp, cx: &mut Context<LuminaApp>) -> i
                 .debug_selector(move || format!("video-bookmark-row-{n}"))
                 .role(Role::ListItem)
                 .aria_label(format!("{text} {}", bookmark_time(bookmark.position_ms)))
-                .px_3()
+                .px_2()
                 .py_1()
+                .rounded(theme::RADIUS_SM)
                 .flex()
                 .flex_row()
                 .items_center()
                 .gap_2()
                 .when(focused, |row| row.bg(theme::bg_3()))
+                .hover(move |s| if focused { s } else { s.bg(theme::bg_2()) })
                 .when(renaming, |row| {
                     row.child(
                         div()
@@ -178,7 +187,14 @@ pub(super) fn render_popover(this: &LuminaApp, cx: &mut Context<LuminaApp>) -> i
                             .text_size(theme::TEXT_SMALL)
                             .text_color(theme::t1())
                             .cursor_pointer()
-                            .child(div().flex_1().min_w_0().truncate().child(text.clone()))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .when(!named, |d| d.font_features(theme::tabular_figures()))
+                                    .child(text.clone()),
+                            )
                             .when(named, |seek| {
                                 seek.child(
                                     div()

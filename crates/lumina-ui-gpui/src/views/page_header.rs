@@ -159,12 +159,13 @@ pub(crate) fn page_tabs(
             } else {
                 theme::bg_0()
             };
+            let active = tab.active;
             div()
                 .id(id)
                 .debug_selector(move || format!("page-tab-{id}"))
                 .role(Role::Tab)
                 .aria_label(tab.label.clone())
-                .aria_selected(tab.active)
+                .aria_selected(active)
                 .h(px(34.0))
                 .px(px(12.0))
                 .flex()
@@ -175,22 +176,28 @@ pub(crate) fn page_tabs(
                 .bg(bg)
                 // Always a border, so the focus ring never shifts the tabs.
                 .border_1()
-                .border_color(if focused && tab.active {
+                .border_color(if focused && active {
                     theme::focus_ring()
                 } else {
                     bg
                 })
-                .hover(|s| s.bg(theme::bg_2()))
+                .text_color(if active { theme::t1() } else { theme::t2() })
+                .hover(move |s| {
+                    if active {
+                        s
+                    } else {
+                        s.bg(theme::bg_2()).text_color(theme::t1())
+                    }
+                })
                 .cursor_pointer()
                 .child(
                     div()
                         .text_size(theme::TEXT_SMALL)
-                        .font_weight(if tab.active {
+                        .font_weight(if active {
                             FontWeight::MEDIUM
                         } else {
                             FontWeight::NORMAL
                         })
-                        .text_color(if tab.active { theme::t1() } else { theme::t2() })
                         .child(tab.label.clone()),
                 )
                 .children(text_marker(

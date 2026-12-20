@@ -143,6 +143,8 @@ pub(crate) fn confirm_dialog_styled(
                         .gap_2()
                         .child(
                             button("cancel", buttons.0)
+                                .border_1()
+                                .border_color(theme::line())
                                 .bg(theme::bg_2())
                                 .hover(|s| s.bg(theme::bg_3()))
                                 .text_color(theme::t1())
@@ -171,7 +173,29 @@ pub(crate) fn confirm_dialog_styled(
                                 } else {
                                     theme::on_accent()
                                 })
-                                .child(theme::kbd("↵"))
+                                .child({
+                                    // Opposite-polarity translucent pill so contrast stays >= AA
+                                    // against both dark ink (Dark/StudioGrey) and light ink (Light).
+                                    let kbd_bg = match theme::appearance() {
+                                        theme::Appearance::Light => rgba(0x00000033),
+                                        theme::Appearance::Dark | theme::Appearance::StudioGrey => {
+                                            rgba(0xFFFFFF33)
+                                        }
+                                    };
+                                    div()
+                                        .px(px(5.0))
+                                        .py(px(1.0))
+                                        .rounded(theme::RADIUS_SM)
+                                        .bg(kbd_bg)
+                                        .text_size(theme::TEXT_CAPTION)
+                                        .font_family(theme::FONT_MONO)
+                                        .text_color(if destructive {
+                                            theme::bg_0()
+                                        } else {
+                                            theme::on_accent()
+                                        })
+                                        .child("↵")
+                                })
                                 .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
                                     confirm(this, cx)
                                 })),

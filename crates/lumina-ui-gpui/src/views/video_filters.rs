@@ -147,11 +147,17 @@ impl LuminaApp {
                         .debug_selector(|| "filter-clear-all".to_string())
                         .role(Role::Button)
                         .aria_label(SharedString::from(t("filter.clear_all")))
+                        .tooltip(theme::tooltip_label(t("command.filter_clear")))
                         .flex_shrink_0()
+                        .min_h(px(22.0))
+                        .px(px(6.0))
+                        .flex()
+                        .items_center()
+                        .rounded(theme::RADIUS_SM)
+                        .hover(|s| s.bg(theme::bg_2()))
                         .cursor_pointer()
                         .text_size(theme::TEXT_SMALL)
                         .text_color(theme::accent())
-                        .hover(|s| s.text_color(theme::accent_hover()))
                         .child(t("filter.clear_all"))
                         .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
                             this.show_all_clips(cx);

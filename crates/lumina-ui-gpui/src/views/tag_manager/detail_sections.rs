@@ -23,6 +23,8 @@ pub(super) fn render_aliases(
         let remove = alias.clone();
         chip(ElementId::Name(chip_selector.clone().into()))
             .debug_selector(move || chip_selector.clone())
+            .border_1()
+            .border_color(theme::line())
             .bg(theme::bg_2())
             .text_color(theme::t2())
             .child(render_icon(
@@ -34,12 +36,22 @@ pub(super) fn render_aliases(
             .child(
                 div()
                     .id(ElementId::Name(remove_selector.clone().into()))
+                    .group("tag-alias-remove")
                     .debug_selector(move || remove_selector.clone())
                     .role(Role::Button)
                     .aria_label(label.clone())
                     .tooltip(theme::tooltip_label(label))
+                    .size(px(18.0))
+                    .rounded_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .hover(|s| s.bg(theme::bg_3()))
                     .cursor_pointer()
-                    .child(render_icon(Icon::X, theme::ICON_XS, theme::t3()))
+                    .child(
+                        render_icon(Icon::X, theme::ICON_XS, theme::t3())
+                            .group_hover("tag-alias-remove", |s| s.text_color(theme::t1())),
+                    )
                     .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
                         this.remove_keyword_alias(remove.clone(), cx);
                     })),
@@ -58,6 +70,7 @@ pub(super) fn render_aliases(
     } else {
         let label: SharedString = t("tags.alias_add_tooltip").into();
         chip("tag-detail-alias-add")
+            .group("tag-alias-add")
             .debug_selector(|| "tag-detail-alias-add".to_string())
             .role(Role::Button)
             .aria_label(label.clone())
@@ -66,8 +79,15 @@ pub(super) fn render_aliases(
             .border_color(theme::line_2())
             .text_color(theme::t3())
             .cursor_pointer()
-            .hover(|s| s.bg(theme::bg_2()))
-            .child(render_icon(Icon::Plus, theme::ICON_XS, theme::t3()))
+            .hover(|s| {
+                s.bg(theme::bg_2())
+                    .border_color(theme::t3())
+                    .text_color(theme::t1())
+            })
+            .child(
+                render_icon(Icon::Plus, theme::ICON_XS, theme::t3())
+                    .group_hover("tag-alias-add", |s| s.text_color(theme::t1())),
+            )
             .child(t("tags.alias_add"))
             .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
                 this.start_alias_input(cx);
@@ -118,12 +138,14 @@ pub(super) fn render_organise(
     cx: &mut Context<LuminaApp>,
 ) -> impl IntoElement {
     let moving = app.tag_manager.moving;
+    let merge_open = app.tag_manager.merge.is_some();
     let merge = organise_row(
         "tag-detail-merge",
         Icon::Merge,
         t("tags.row_merge"),
         t("tags.merge_sub"),
     )
+    .aria_expanded(merge_open)
     .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
         this.start_tag_merge(cx);
     }));
@@ -142,6 +164,7 @@ pub(super) fn render_organise(
         t("tags.row_move"),
         t("tags.move_sub"),
     )
+    .aria_expanded(moving)
     .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
         this.start_keyword_move(cx);
     }));
@@ -178,6 +201,7 @@ pub(super) fn render_organise(
 fn organise_row(selector: &'static str, icon: Icon, label: String, sub: String) -> Stateful<Div> {
     div()
         .id(selector)
+        .group("tag-organise-row")
         .debug_selector(move || selector.to_string())
         .role(Role::Button)
         .aria_label(format!("{label} {sub}"))
@@ -191,9 +215,12 @@ fn organise_row(selector: &'static str, icon: Icon, label: String, sub: String) 
         .border_1()
         .border_color(theme::line())
         .bg(theme::bg_0())
-        .hover(|s| s.bg(theme::bg_2()))
+        .hover(|s| s.bg(theme::bg_2()).border_color(theme::line_2()))
         .cursor_pointer()
-        .child(render_icon(icon, theme::ICON_SM, theme::t2()))
+        .child(
+            render_icon(icon, theme::ICON_SM, theme::t2())
+                .group_hover("tag-organise-row", |s| s.text_color(theme::t1())),
+        )
         .child(
             div()
                 .flex_1()
@@ -214,7 +241,10 @@ fn organise_row(selector: &'static str, icon: Icon, label: String, sub: String) 
                         .child(sub),
                 ),
         )
-        .child(render_icon(Icon::ChevronRight, theme::ICON_SM, theme::t3()))
+        .child(
+            render_icon(Icon::ChevronRight, theme::ICON_SM, theme::t3())
+                .group_hover("tag-organise-row", |s| s.text_color(theme::t1())),
+        )
 }
 
 /// Most targets the picker lists; typing narrows the rest.

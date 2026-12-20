@@ -6,6 +6,23 @@ use crate::views::inspector::{render_inspector_body, InspectorBody};
 use crate::views::sidebar::AlbumSelection;
 use crate::{LuminaApp, UiMessage};
 
+#[cfg(test)]
+thread_local! {
+    /// Window moves a test started from the titlebar; the test platform cannot move windows.
+    pub(crate) static TEST_WINDOW_MOVES: std::cell::Cell<usize> =
+        const { std::cell::Cell::new(0) };
+}
+
+fn start_drag(window: &Window) {
+    #[cfg(test)]
+    {
+        let _ = window;
+        TEST_WINDOW_MOVES.with(|moves| moves.set(moves.get() + 1));
+    }
+    #[cfg(not(test))]
+    window.start_window_move();
+}
+
 pub struct FloatingInspectorView {
     pub app: WeakEntity<LuminaApp>,
     pub focus_handle: FocusHandle,
@@ -73,7 +90,9 @@ impl Render for FloatingInspectorView {
         crate::app::viewer_actions::evict_retired_images(retired, window, cx);
 
         let app_redock = self.app.clone();
+        let app_quit = self.app.clone();
         let app_read = app.read(cx);
+        window.set_rem_size(px(16.0 * app_read.config.ui_text_scale));
 
         let selected_indices_len = app_read.selected_indices.len();
         // A multi-selection gets the same v3 batch panel as the docked one.
@@ -113,7 +132,7 @@ impl Render for FloatingInspectorView {
         // and keep the full text in a tooltip so a long name can never push
         // the Dock/Close controls out of the window (BUG 12).
         let window_title = if selected_indices_len > 1 {
-            format!("{} items — Info", selected_indices_len)
+            format!("{} items — Info", crate::i18n::count(selected_indices_len))
         } else {
             format!("{} — Info", file_name)
         };
@@ -122,6 +141,11 @@ impl Render for FloatingInspectorView {
 
         crate::app::text_input::field_input_actions(div(), &app)
             .id("floating-inspector-root")
+            .on_action(move |_: &crate::actions::QuitApp, _window, cx| {
+                if let Some(app) = app_quit.upgrade() {
+                    app.update(cx, |app, cx| app.request_quit(cx));
+                }
+            })
             .track_focus(&self.focus_handle)
             .on_key_down(cx.listener(move |_this, event: &KeyDownEvent, window, cx| {
                 if let Some(app) = app_key_event.upgrade() {
@@ -153,7 +177,7 @@ impl Render for FloatingInspectorView {
                     .justify_end()
                     .items_center()
                     .on_mouse_down(MouseButton::Left, |_e, window, _cx| {
-                        window.start_window_move();
+                        start_drag(window);
                     })
                     // Center: window title, centred on the bar (v3: 13px medium).
                     .child(
@@ -176,14 +200,17 @@ impl Render for FloatingInspectorView {
                                     .child(window_title),
                             ),
                     )
-                    // Right: icon-only Dock.
+                    // Right: icon-only Dock. Stops left mouse-down propagation
+                    // so clicking Dock never starts a titlebar window drag.
                     .child(
                         div()
                             .id("floating-inspector-redock-btn")
+                            .group("floating-inspector-redock")
                             .debug_selector(|| "floating-inspector-redock-btn".to_string())
                             .role(Role::Button)
                             .aria_label("Dock into inspector")
                             .tooltip(theme::tooltip_label("Dock into inspector"))
+                            .on_mouse_down(MouseButton::Left, |_e, _w, cx| cx.stop_propagation())
                             .size(px(24.0))
                             .rounded(theme::RADIUS_MD)
                             .hover(|s| s.bg(theme::bg_3()))
@@ -191,11 +218,12 @@ impl Render for FloatingInspectorView {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .child(render_icon(
-                                Icon::ArrowDownToLine,
-                                theme::ICON_SM,
-                                theme::t2(),
-                            ))
+                            .child(
+                                render_icon(Icon::PanelRight, theme::ICON_SM, theme::t2())
+                                    .group_hover("floating-inspector-redock", |s| {
+                                        s.text_color(theme::t1())
+                                    }),
+                            )
                             .on_click(cx.listener(move |_this, _e: &ClickEvent, window, cx| {
                                 if let Some(app_entity) = app_redock.upgrade() {
                                     app_entity.update(cx, |app, cx| {

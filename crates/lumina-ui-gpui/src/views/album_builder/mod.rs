@@ -104,6 +104,7 @@ fn render_header(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> impl IntoEleme
     let draft = &app.album_draft;
     let title_focused = draft.focus == DraftFocus::Title;
     let icon_focused = draft.focus == DraftFocus::Icon;
+    let icon_open = draft.popup.map(|p| p.target) == Some(DraftFocus::Icon);
     let pin_on = draft.pin;
     let close_label = t("smart_album.close");
     let pin_label = t(if pin_on {
@@ -129,6 +130,7 @@ fn render_header(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> impl IntoEleme
                 .debug_selector(|| "album-builder-badge".to_string())
                 .role(Role::Button)
                 .aria_label(t("smart_album.choose_icon"))
+                .aria_expanded(icon_open)
                 .tooltip(theme::tooltip_label(t("smart_album.choose_icon")))
                 .flex_none()
                 .size(px(40.0))
@@ -140,9 +142,14 @@ fn render_header(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> impl IntoEleme
                 } else {
                     theme::accent_outline()
                 })
-                .hover(|s| s.border_color(theme::accent()))
+                .hover(move |s| {
+                    if icon_focused {
+                        s
+                    } else {
+                        s.border_color(theme::accent())
+                    }
+                })
                 .cursor_pointer()
-                .relative()
                 .flex()
                 .items_center()
                 .justify_center()
@@ -151,21 +158,6 @@ fn render_header(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> impl IntoEleme
                     theme::ICON_LG,
                     theme::accent(),
                 ))
-                .child(
-                    div()
-                        .absolute()
-                        .right(px(-3.0))
-                        .bottom(px(-3.0))
-                        .size(px(15.0))
-                        .rounded_full()
-                        .bg(theme::bg_2())
-                        .border_1()
-                        .border_color(theme::line_2())
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(render_icon(Icon::ChevronDown, theme::ICON_XS, theme::t2())),
-                )
                 .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
                     this.toggle_draft_popup(DraftFocus::Icon, cx);
                 })),
@@ -187,7 +179,7 @@ fn render_header(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> impl IntoEleme
             .rounded(theme::RADIUS_LG)
             .bg(theme::bg_0())
             .border_color(if title_focused {
-                theme::accent()
+                theme::focus_ring()
             } else {
                 theme::line()
             })
@@ -195,9 +187,11 @@ fn render_header(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> impl IntoEleme
             .text_size(theme::TEXT_TITLE)
             .font_weight(FontWeight::SEMIBOLD),
         )
-        .child(
+        .child({
+            let pin_focused = draft.focus == DraftFocus::Pin;
             div()
                 .id("album-builder-pin")
+                .group("builder-pin")
                 .debug_selector(|| "album-builder-pin".to_string())
                 .role(Role::CheckBox)
                 .aria_toggled(if pin_on {
@@ -211,7 +205,7 @@ fn render_header(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> impl IntoEleme
                 .px(px(11.0))
                 .rounded_full()
                 .border_1()
-                .border_color(if draft.focus == DraftFocus::Pin {
+                .border_color(if pin_focused {
                     theme::focus_ring()
                 } else if pin_on {
                     theme::accent_outline()
@@ -223,11 +217,21 @@ fn render_header(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> impl IntoEleme
                 } else {
                     theme::bg_2()
                 })
-                .hover(|s| {
+                .text_color(if pin_on { theme::accent() } else { theme::t2() })
+                .hover(move |s| {
                     if pin_on {
-                        s
+                        if pin_focused {
+                            s
+                        } else {
+                            s.border_color(theme::accent())
+                        }
                     } else {
-                        s.bg(theme::bg_3()).border_color(theme::line_2())
+                        let s = s.bg(theme::bg_3()).text_color(theme::t1());
+                        if pin_focused {
+                            s
+                        } else {
+                            s.border_color(theme::line_2())
+                        }
                     }
                 })
                 .cursor_pointer()
@@ -239,36 +243,38 @@ fn render_header(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> impl IntoEleme
                     "album-builder-pin",
                     &(if pin_on { "on" } else { "off" }).into(),
                 ))
-                .child(render_icon(
-                    Icon::Check,
-                    theme::ICON_XS,
-                    if pin_on { theme::accent() } else { theme::t3() },
-                ))
+                .child(
+                    render_icon(
+                        Icon::Check,
+                        theme::ICON_XS,
+                        if pin_on { theme::accent() } else { theme::t3() },
+                    )
+                    .when(!pin_on, |icon| {
+                        icon.group_hover("builder-pin", |s| s.text_color(theme::t1()))
+                    }),
+                )
                 .child(
                     div()
                         .text_size(theme::TEXT_SMALL)
                         .font_weight(FontWeight::MEDIUM)
-                        .text_color(if pin_on { theme::accent() } else { theme::t2() })
                         .child(pin_label),
                 )
                 .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
                     this.toggle_draft_pin(cx);
-                })),
-        )
+                }))
+        })
         .child(div().flex_1())
         .child(
             div()
                 .id("album-builder-close")
+                .group("builder-close")
                 .debug_selector(|| "album-builder-close".to_string())
                 .role(Role::Button)
                 .aria_label(close_label.clone())
                 .flex_none()
                 .size(px(30.0))
                 .rounded(theme::RADIUS_LG)
-                .bg(theme::bg_2())
-                .border_1()
-                .border_color(theme::line())
-                .hover(|s| s.bg(theme::bg_3()).border_color(theme::line_2()))
+                .hover(|s| s.bg(theme::bg_2()))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -277,7 +283,10 @@ fn render_header(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> impl IntoEleme
                 .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
                     this.close_album_builder(cx);
                 }))
-                .child(render_icon(Icon::X, theme::ICON_SM, theme::t2())),
+                .child(
+                    render_icon(Icon::X, theme::ICON_SM, theme::t2())
+                        .group_hover("builder-close", |s| s.text_color(theme::t1())),
+                ),
         )
 }
 
@@ -288,6 +297,8 @@ fn render_icon_popover(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> impl Int
     div()
         .id("album-builder-icon-popover")
         .debug_selector(|| "album-builder-icon-popover".to_string())
+        .role(Role::Group)
+        .aria_label(t("smart_album.choose_icon"))
         .absolute()
         .top(px(64.0))
         .left(px(24.0))
@@ -296,7 +307,7 @@ fn render_icon_popover(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> impl Int
         .rounded(theme::RADIUS_LG)
         .bg(theme::bg_float())
         .border_1()
-        .border_color(theme::line_2())
+        .border_color(theme::line_rim())
         .shadow_lg()
         .occlude()
         .flex()
@@ -314,9 +325,15 @@ fn render_icon_popover(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> impl Int
                     let icon_id = (*id).to_string();
                     div()
                         .id(ElementId::Name(format!("album-builder-icon-{id}").into()))
+                        .group("builder-icon-opt")
                         .debug_selector(move || format!("album-builder-icon-{id}"))
                         .role(Role::Button)
                         .aria_label(*label)
+                        .aria_toggled(if selected {
+                            Toggled::True
+                        } else {
+                            Toggled::False
+                        })
                         .tooltip(theme::tooltip_label(*label))
                         .size(px(36.0))
                         .rounded(theme::RADIUS_MD)
@@ -338,15 +355,20 @@ fn render_icon_popover(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> impl Int
                         .flex()
                         .items_center()
                         .justify_center()
-                        .child(render_icon(
-                            *icon,
-                            theme::ICON_MD,
-                            if selected {
-                                theme::accent()
-                            } else {
-                                theme::t2()
-                            },
-                        ))
+                        .child(
+                            render_icon(
+                                *icon,
+                                theme::ICON_MD,
+                                if selected {
+                                    theme::accent()
+                                } else {
+                                    theme::t2()
+                                },
+                            )
+                            .when(!selected, |svg| {
+                                svg.group_hover("builder-icon-opt", |s| s.text_color(theme::t1()))
+                            }),
+                        )
                         .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
                             this.set_draft_icon(&icon_id, cx);
                         }))
@@ -362,14 +384,13 @@ fn render_presets_bar(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> impl Into
         .debug_selector(|| "album-builder-presets".to_string())
         .flex_none()
         .px(px(24.0))
-        .py(px(9.0))
-        .bg(theme::bg_0())
+        .py(px(10.0))
         .border_b_1()
         .border_color(theme::line())
         .flex()
         .flex_row()
         .items_center()
-        .gap(px(8.0))
+        .gap(px(6.0))
         .child(theme::section_label(t("smart_album.presets")).mr(px(4.0)))
         .children(presets.into_iter().enumerate().map(|(i, preset)| {
             let active = draft.active_preset == Some(preset.id);
@@ -377,10 +398,16 @@ fn render_presets_bar(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> impl Into
             let icon = smart_album_icon(preset.icon_name);
             div()
                 .id(ElementId::Name(format!("album-builder-preset-{i}").into()))
+                .group("builder-preset")
                 .debug_selector(move || format!("album-builder-preset-{i}"))
                 .role(Role::Button)
                 .aria_label(preset.label)
-                .h(px(25.0))
+                .aria_toggled(if active {
+                    Toggled::True
+                } else {
+                    Toggled::False
+                })
+                .h(px(26.0))
                 .px(px(10.0))
                 .rounded_full()
                 .border_1()
@@ -389,18 +416,18 @@ fn render_presets_bar(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> impl Into
                 } else if active {
                     theme::accent_outline()
                 } else {
-                    theme::line()
+                    theme::card_surface()
                 })
                 .bg(if active {
                     theme::bg_selected()
                 } else {
                     theme::bg_2()
                 })
-                .hover(|s| {
+                .hover(move |s| {
                     if active {
                         s
                     } else {
-                        s.bg(theme::bg_3()).border_color(theme::line_2())
+                        s.bg(theme::bg_3()).text_color(theme::t1())
                     }
                 })
                 .cursor_pointer()
@@ -410,11 +437,16 @@ fn render_presets_bar(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> impl Into
                 .gap(px(5.0))
                 .text_size(theme::TEXT_SMALL)
                 .text_color(if active { theme::accent() } else { theme::t2() })
-                .child(render_icon(
-                    icon,
-                    theme::ICON_XS,
-                    if active { theme::accent() } else { theme::t2() },
-                ))
+                .child(
+                    render_icon(
+                        icon,
+                        theme::ICON_XS,
+                        if active { theme::accent() } else { theme::t2() },
+                    )
+                    .when(!active, |svg| {
+                        svg.group_hover("builder-preset", |s| s.text_color(theme::t1()))
+                    }),
+                )
                 .child(preset.label)
                 .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
                     this.apply_draft_preset(i, cx);
@@ -422,12 +454,12 @@ fn render_presets_bar(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> impl Into
         }))
 }
 
-/// Top match sentence on the left; "+ Add Condition" and "+ Add Sub-group" on the right.
+/// Top match sentence on the left; "+ Add Sub-group" on the right when no
+/// sub-group exists yet (each condition row already carries its own + / −).
 fn render_match_bar(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> impl IntoElement {
     let draft = &app.album_draft;
     let focus = draft.focus;
     let has_group = draft.sub_group.is_some();
-    let last_idx = draft.rows.len().saturating_sub(1);
 
     div()
         .flex_none()
@@ -451,6 +483,7 @@ fn render_match_bar(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> impl IntoEl
                         None,
                         match_label(draft.match_mode),
                         focus == DraftFocus::Match,
+                        draft.popup.map(|p| p.target) == Some(DraftFocus::Match),
                         DraftFocus::Match,
                         cx,
                     )
@@ -465,47 +498,35 @@ fn render_match_bar(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> impl IntoEl
                 )
                 .child("of the following conditions:"),
         )
-        .child(
-            div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap(px(8.0))
-                .child(
-                    theme::control("album-builder-add-top")
-                        .debug_selector(|| "album-builder-add-top".to_string())
-                        .h(px(30.0))
-                        .px(px(11.0))
-                        .rounded(theme::RADIUS_MD)
-                        .child(render_icon(Icon::Plus, theme::ICON_SM, theme::t2()))
-                        .child(t("smart_album.add_condition"))
-                        .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
-                            this.add_draft_row_after(last_idx, cx);
-                        })),
-                )
-                .when(!has_group, |el| {
-                    el.child(
-                        theme::control("album-builder-add-group")
-                            .debug_selector(|| "album-builder-add-group".to_string())
-                            .h(px(30.0))
-                            .px(px(11.0))
-                            .rounded(theme::RADIUS_MD)
-                            .border_color(if focus == DraftFocus::AddGroup {
-                                theme::focus_ring()
-                            } else {
-                                theme::line()
-                            })
-                            .child(render_icon(Icon::Layers, theme::ICON_SM, theme::t2()))
-                            .child(t("smart_album.add_group"))
-                            .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
-                                this.add_draft_sub_group(cx);
-                            })),
+        .when(!has_group, |el| {
+            el.child(
+                theme::control("album-builder-add-group")
+                    .group("builder-match-action")
+                    .debug_selector(|| "album-builder-add-group".to_string())
+                    .role(Role::Button)
+                    .aria_label(t("smart_album.add_group"))
+                    .h(px(30.0))
+                    .px(px(11.0))
+                    .rounded(theme::RADIUS_MD)
+                    .border_color(if focus == DraftFocus::AddGroup {
+                        theme::focus_ring()
+                    } else {
+                        theme::line()
+                    })
+                    .child(
+                        render_icon(Icon::Layers, theme::ICON_SM, theme::t2())
+                            .group_hover("builder-match-action", |s| s.text_color(theme::t1())),
                     )
-                }),
-        )
+                    .child(t("smart_album.add_group"))
+                    .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
+                        this.add_draft_sub_group(cx);
+                    })),
+            )
+        })
 }
 
-/// Scrollable condition card containing top-level rows and the optional sub-group.
+/// Scrollable condition list sitting directly on the dialog surface (no nested
+/// card wrapper), containing top-level rows and the optional sub-group.
 fn render_conditions_box(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> impl IntoElement {
     let draft = &app.album_draft;
     let empty_all = draft.rows.is_empty() && draft.sub_group.is_none();
@@ -518,11 +539,7 @@ fn render_conditions_box(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> impl I
         .w_full()
         .overflow_y_scroll()
         .track_scroll(&draft.scroll)
-        .rounded(theme::RADIUS_XL)
-        .bg(theme::bg_2())
-        .border_1()
-        .border_color(theme::line())
-        .p(px(14.0))
+        .p(px(4.0))
         .gap(px(10.0))
         .flex()
         .flex_col()

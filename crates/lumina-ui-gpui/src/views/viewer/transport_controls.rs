@@ -23,9 +23,17 @@ const BUTTON: f32 = 30.0;
 const PLAY: f32 = 38.0;
 
 /// A 30px round transport button with a 16px icon; the tooltip names the key.
+/// Inactive icons rest in `t2` and lift to `t1` on hover so Play/Pause and
+/// active toggles stay clear visual anchors.
 fn round_button(id: &'static str, icon: Icon, label: String, on: bool) -> Stateful<Div> {
+    let icon_el = render_icon(
+        icon,
+        theme::ICON_MD,
+        if on { theme::t1() } else { theme::t2() },
+    );
     div()
         .id(id)
+        .group("video-transport-btn")
         .debug_selector(move || id.to_string())
         .role(Role::Button)
         .aria_label(label.clone())
@@ -39,7 +47,11 @@ fn round_button(id: &'static str, icon: Icon, label: String, on: bool) -> Statef
         .cursor_pointer()
         .when(on, |b| b.bg(theme::bg_3()))
         .hover(|s| s.bg(theme::bg_3()))
-        .child(render_icon(icon, theme::ICON_MD, theme::t1()))
+        .child(if on {
+            icon_el
+        } else {
+            icon_el.group_hover("video-transport-btn", |s| s.text_color(theme::t1()))
+        })
 }
 
 /// Add Bookmark and Bookmarks are offered for a playable clip, not one that
@@ -143,6 +155,7 @@ pub(super) fn render(
                 .child(div().text_color(theme::t3()).child(format!("/ {total}"))),
         );
 
+    let speed_active = video.speed_menu_open || (video.playback_speed - 1.0).abs() > 0.05;
     let speed = div()
         .relative()
         .child(
@@ -155,7 +168,11 @@ pub(super) fn render(
                 .font_family(theme::FONT_SANS)
                 .font_features(theme::tabular_figures())
                 .text_size(theme::TEXT_CAPTION)
-                .text_color(theme::t2())
+                .text_color(if speed_active {
+                    theme::t1()
+                } else {
+                    theme::t2()
+                })
                 .child(format_playback_speed(video.playback_speed))
                 .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
                     this.toggle_video_speed_menu(cx);
@@ -186,6 +203,11 @@ pub(super) fn render(
                 }),
                 video.is_muted,
             )
+            .aria_toggled(if video.is_muted {
+                Toggled::True
+            } else {
+                Toggled::False
+            })
             .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
                 this.toggle_video_mute(cx);
             })),
@@ -255,6 +277,11 @@ pub(super) fn render(
                 t("video.loop"),
                 video.is_looping,
             )
+            .aria_toggled(if video.is_looping {
+                Toggled::True
+            } else {
+                Toggled::False
+            })
             .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
                 this.toggle_video_loop(cx);
             })),
@@ -268,8 +295,13 @@ pub(super) fn render(
                     Icon::Maximize
                 },
                 t("video.fullscreen"),
-                false,
+                this.is_immersive_fullscreen,
             )
+            .aria_toggled(if this.is_immersive_fullscreen {
+                Toggled::True
+            } else {
+                Toggled::False
+            })
             .on_click(cx.listener(|this, _e: &ClickEvent, window, cx| {
                 this.toggle_immersive_fullscreen(Some(window), cx);
             })),
@@ -293,6 +325,23 @@ fn volume_slider(this: &LuminaApp, cx: &mut Context<LuminaApp>) -> impl IntoElem
     // The track is the first child; its prepaint bounds map pointer X.
     let track: Rc<RefCell<Option<Bounds<Pixels>>>> = Rc::new(RefCell::new(None));
     let label = t("video.volume");
+    let level = if this.video.is_muted {
+        0.0
+    } else {
+        this.video.volume.clamp(0.0, 1.0)
+    };
+    let fill = if this.video.volume_drag {
+        theme::accent()
+    } else {
+        theme::t1()
+    };
+    let knob = if this.video.volume_drag {
+        theme::accent()
+    } else if this.video.is_muted {
+        theme::t3()
+    } else {
+        theme::t1()
+    };
     div()
         .on_children_prepainted({
             let track = track.clone();
@@ -306,12 +355,13 @@ fn volume_slider(this: &LuminaApp, cx: &mut Context<LuminaApp>) -> impl IntoElem
         .debug_selector(|| "video-volume".to_string())
         .role(Role::Slider)
         .aria_label(label.clone())
-        .aria_numeric_value(f64::from(this.video.volume))
+        .aria_numeric_value(f64::from(level))
         .aria_min_numeric_value(0.0)
         .aria_max_numeric_value(1.0)
         .aria_numeric_value_step(0.1)
         .tooltip(theme::tooltip_label(label))
         .flex_none()
+        .relative()
         .w(px(62.0))
         // 20px minimum desktop hit target over the 4px track.
         .h(px(20.0))
@@ -324,13 +374,18 @@ fn volume_slider(this: &LuminaApp, cx: &mut Context<LuminaApp>) -> impl IntoElem
                 .h(px(4.0))
                 .rounded_full()
                 .bg(theme::volume_track())
-                .child(
-                    div()
-                        .h_full()
-                        .w(relative(this.video.volume.clamp(0.0, 1.0)))
-                        .rounded_full()
-                        .bg(theme::t1()),
-                ),
+                .child(div().h_full().w(relative(level)).rounded_full().bg(fill)),
+        )
+        // 10px circular handle centred on the current volume level.
+        .child(
+            div()
+                .absolute()
+                .top(px(5.0))
+                .left(relative(level))
+                .ml(px(-5.0))
+                .size(px(10.0))
+                .rounded_full()
+                .bg(knob),
         )
         .on_mouse_down(
             MouseButton::Left,
@@ -367,28 +422,40 @@ fn render_speed_menu(this: &LuminaApp, cx: &mut Context<LuminaApp>) -> impl Into
     div()
         .id("video-speed-popover")
         .debug_selector(|| "video-speed-popover".to_string())
+        .role(Role::Menu)
+        .aria_label(t("video.speed"))
         .occlude()
         .absolute()
         .bottom(px(34.0))
         .left_0()
-        .w(px(102.0))
+        .w(px(106.0))
         .bg(theme::bg_float())
         .border_1()
-        .border_color(theme::line_2())
+        .border_color(theme::line_rim())
         .rounded(theme::RADIUS_LG)
         .shadow_2xl()
-        .py_1()
+        .p(px(4.0))
         .flex()
         .flex_col()
+        .gap(px(1.0))
         .children(crate::config::VIDEO_SPEEDS.into_iter().map(|rate| {
             let is_cur = (this.video.playback_speed - rate).abs() < 0.05;
+            let label = format_playback_speed(rate);
             div()
                 .id(ElementId::NamedInteger(
                     "speed-opt".into(),
                     (rate * 100.0) as u64,
                 ))
-                .px_3()
+                .role(Role::MenuItemRadio)
+                .aria_toggled(if is_cur {
+                    Toggled::True
+                } else {
+                    Toggled::False
+                })
+                .aria_label(label.clone())
+                .px_2()
                 .py_1()
+                .rounded(theme::RADIUS_SM)
                 .hover(|s| s.bg(theme::bg_3()))
                 .cursor_pointer()
                 .flex()
@@ -408,7 +475,7 @@ fn render_speed_menu(this: &LuminaApp, cx: &mut Context<LuminaApp>) -> impl Into
                 } else {
                     div().w(px(12.0))
                 })
-                .child(format_playback_speed(rate))
+                .child(label)
                 .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
                     this.set_video_speed(rate, cx);
                 }))
@@ -435,20 +502,21 @@ fn hud_pill(
         .rounded(theme::RADIUS_MD)
         .flex()
         .items_center()
-        .hover(|s| s.bg(theme::bg_3()))
+        .hover(|s| s.bg(theme::bg_3()).text_color(theme::t1()))
         .cursor_pointer()
 }
 
 fn render_audio_button(this: &LuminaApp, cx: &mut Context<LuminaApp>) -> impl IntoElement {
+    let open = this.video.tracks.audio_menu_open;
     hud_pill(
         "video-audio-btn",
         "video-audio",
         t("video.audio_menu_tooltip"),
     )
-    .aria_expanded(this.video.tracks.audio_menu_open)
-    .when(this.video.tracks.audio_menu_open, |b| b.bg(theme::bg_3()))
+    .aria_expanded(open)
+    .when(open, |b| b.bg(theme::bg_3()))
     .text_size(theme::TEXT_SMALL)
-    .text_color(theme::t1())
+    .text_color(if open { theme::t1() } else { theme::t2() })
     .child(t("video.audio_menu"))
     .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
         this.toggle_audio_menu(cx);
@@ -473,12 +541,13 @@ fn render_audio_menu(this: &LuminaApp, cx: &mut Context<LuminaApp>) -> impl Into
         .max_w(px(280.0))
         .bg(theme::bg_float())
         .border_1()
-        .border_color(theme::line_2())
+        .border_color(theme::line_rim())
         .rounded(theme::RADIUS_LG)
         .shadow_2xl()
-        .py_1()
+        .p(px(4.0))
         .flex()
         .flex_col()
+        .gap(px(1.0))
         .children((0..tracks.audio.len()).map(|index| {
             let is_cur = playing == Some(index);
             let name = tracks.audio_name(index);
@@ -492,8 +561,9 @@ fn render_audio_menu(this: &LuminaApp, cx: &mut Context<LuminaApp>) -> impl Into
                     Toggled::False
                 })
                 .aria_label(name.clone())
-                .px_3()
+                .px_2()
                 .py_1()
+                .rounded(theme::RADIUS_SM)
                 .hover(|s| s.bg(theme::bg_3()))
                 .cursor_pointer()
                 .flex()

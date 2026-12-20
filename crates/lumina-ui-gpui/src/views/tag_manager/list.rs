@@ -144,16 +144,32 @@ pub fn render_list(
         )
         .map(|col| {
             if rows.is_empty() {
+                let no_tags = app.library_tag_counts.is_empty();
                 col.child(
                     div()
-                        .p_4()
-                        .text_size(theme::TEXT_SMALL)
-                        .text_color(theme::t2())
-                        .child(if app.library_tag_counts.is_empty() {
-                            "No tags yet. Add tags from the inspector."
-                        } else {
-                            "No tags match the filter."
-                        }),
+                        .flex_1()
+                        .p_6()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .justify_center()
+                        .gap_2()
+                        .child(render_icon(
+                            if no_tags { Icon::Tag } else { Icon::SearchX },
+                            theme::ICON_LG,
+                            theme::t3(),
+                        ))
+                        .child(
+                            div()
+                                .text_size(theme::TEXT_SMALL)
+                                .text_color(theme::t2())
+                                .text_center()
+                                .child(if no_tags {
+                                    "No tags yet. Add tags from the inspector."
+                                } else {
+                                    "No tags match the filter."
+                                }),
+                        ),
                 )
             } else {
                 // Virtualised: thousands of keywords build only the rows on
@@ -264,9 +280,9 @@ fn render_row(
         .cursor_pointer()
         .map(|r| {
             if focused {
-                r.bg(theme::bg_2())
+                r.bg(theme::bg_selected())
             } else {
-                r.hover(|s| s.bg(theme::bg_2()))
+                r.hover(|s| s.bg(theme::bg_1()))
             }
         })
         .when(focused, |r| {
@@ -275,9 +291,10 @@ fn render_row(
                     .debug_selector(move || focus_selector.clone())
                     .absolute()
                     .left_0()
-                    .top_0()
-                    .bottom_0()
-                    .w(px(2.0))
+                    .top(px(6.0))
+                    .bottom(px(6.0))
+                    .w(px(2.5))
+                    .rounded_r_full()
                     .bg(theme::accent()),
             )
         })
@@ -343,7 +360,7 @@ fn render_row(
                             .debug_selector(move || aliases_selector.clone())
                             .flex_none()
                             .text_size(theme::TEXT_CAPTION)
-                            .text_color(theme::t3())
+                            .text_color(if focused { theme::t2() } else { theme::t3() })
                             .children(text_marker("tag-row-aliases", &marker))
                             .child(aliases),
                     )
@@ -393,16 +410,19 @@ fn render_row(
                             .font_features(theme::tabular_figures())
                             .text_size(theme::TEXT_CAPTION)
                             .text_color(theme::t2())
-                            .child(row.count.map_or(String::new(), |n| n.to_string())),
+                            .child(row.count.map_or(String::new(), crate::i18n::count)),
                     ),
             )
         })
-        .child(
+        .child({
+            let menu_open = menu_highlight.is_some();
             div()
                 .id(ElementId::Name(menu_selector.clone().into()))
+                .group("tag-row-menu-btn")
                 .debug_selector(move || menu_selector.clone())
                 .role(Role::Button)
                 .aria_label(menu_label.clone())
+                .aria_expanded(menu_open)
                 .tooltip(theme::tooltip_label(format!("{menu_label} (⇧F10)")))
                 .relative()
                 .w(px(ACT_WIDTH))
@@ -413,16 +433,28 @@ fn render_row(
                 .items_center()
                 .justify_center()
                 .cursor_pointer()
+                .when(menu_open, |b| b.bg(theme::bg_3()))
                 .hover(|s| s.bg(theme::bg_3()))
-                .child(render_icon(Icon::Ellipsis, theme::ICON_SM, theme::t3()))
+                .child(
+                    render_icon(
+                        Icon::Ellipsis,
+                        theme::ICON_SM,
+                        if menu_open { theme::t1() } else { theme::t3() },
+                    )
+                    .when(!menu_open, |svg| {
+                        svg.group_hover("tag-row-menu-btn", |s| s.text_color(theme::t1()))
+                    }),
+                )
                 .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
                     cx.stop_propagation();
                     this.open_tag_row_menu(menu_tag.clone(), cx);
                 }))
-                .children(menu_highlight.map(|highlight| {
-                    popover_under(Anchor::TopRight, row_menu(tag, highlight, cx))
-                })),
-        )
+                .children(
+                    menu_highlight.map(|highlight| {
+                        popover_under(Anchor::TopRight, row_menu(tag, highlight, cx))
+                    }),
+                )
+        })
         .into_any_element()
 }
 
@@ -440,13 +472,27 @@ fn row_menu(tag: &str, highlight: usize, cx: &mut Context<LuminaApp>) -> Statefu
             let selector = format!("tag-row-menu//{}", action.id());
             let active = i == highlight;
             let tag = tag.to_string();
-            theme::menu_item(ElementId::Name(selector.clone().into()), active)
-                .debug_selector(move || selector.clone())
+            let is_delete = action == TagRowAction::Delete;
+            let row = if is_delete && !active {
+                div()
+                    .id(ElementId::Name(selector.clone().into()))
+                    .h(px(26.0))
+                    .px(px(8.0))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .rounded(theme::RADIUS_SM)
+                    .text_size(theme::TEXT_BODY)
+                    .text_color(theme::danger())
+                    .hover(|s| s.bg(theme::danger_surface()).text_color(theme::on_danger()))
+                    .cursor_pointer()
+            } else {
+                theme::menu_item(ElementId::Name(selector.clone().into()), active)
+            };
+            row.debug_selector(move || selector.clone())
                 .role(Role::MenuItem)
                 .aria_label(action.label())
-                .when(action == TagRowAction::Delete && !active, |item| {
-                    item.text_color(theme::danger())
-                })
                 .child(action.label())
                 .child(
                     div()
@@ -493,11 +539,21 @@ fn checkbox(id: impl Into<ElementId>, state: Check) -> Stateful<Div> {
             Check::On => b
                 .bg(theme::accent())
                 .border_color(theme::accent())
+                .hover(|s| {
+                    s.bg(theme::accent_hover())
+                        .border_color(theme::accent_hover())
+                })
                 .child(render_icon(Icon::Check, theme::ICON_XS, theme::on_accent())),
             Check::Mixed => b
                 .bg(theme::accent())
                 .border_color(theme::accent())
+                .hover(|s| {
+                    s.bg(theme::accent_hover())
+                        .border_color(theme::accent_hover())
+                })
                 .child(div().w(px(8.0)).h(px(2.0)).bg(theme::on_accent())),
-            Check::Off => b.border_color(theme::line_2()),
+            Check::Off => b
+                .border_color(theme::line_2())
+                .hover(|s| s.border_color(theme::t2()).bg(theme::bg_2())),
         })
 }

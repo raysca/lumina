@@ -7,7 +7,6 @@ use gpui::*;
 use crate::app::smart_draft::DraftFocus;
 use crate::app::state::AlbumDraftState;
 use crate::i18n::{count, t, t_with};
-use crate::icons::{render_icon, Icon};
 use crate::theme;
 use crate::views::page_header::text_marker;
 use crate::LuminaApp;
@@ -76,11 +75,9 @@ pub(super) fn render_preview(app: &LuminaApp) -> impl IntoElement {
                 .flex_1()
                 .min_w_0()
                 .h(px(TILE_H))
-                .rounded(theme::RADIUS_MD)
+                .rounded(theme::RADIUS_XS)
                 .overflow_hidden()
                 .bg(theme::bg_2())
-                .border_1()
-                .border_color(theme::line())
                 .children(texture.map(|t| img(t).size_full().object_fit(ObjectFit::Cover)))
                 .into_any_element()
         })
@@ -95,10 +92,8 @@ pub(super) fn render_preview(app: &LuminaApp) -> impl IntoElement {
                     .flex_1()
                     .min_w_0()
                     .h(px(TILE_H))
-                    .rounded(theme::RADIUS_MD)
+                    .rounded(theme::RADIUS_XS)
                     .bg(theme::bg_2())
-                    .border_1()
-                    .border_color(theme::line_2())
                     .flex()
                     .flex_col()
                     .items_center()
@@ -269,9 +264,13 @@ pub(super) fn render_footer(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> imp
         }));
     let cancel_text: SharedString = t("smart_album.cancel").into();
     let cancel = button("album-builder-cancel", cancel_text.clone())
-        .border_color(ring(draft.focus == DraftFocus::Cancel))
-        .bg(theme::bg_3())
-        .hover(|s| s.bg(theme::plate()))
+        .border_color(if draft.focus == DraftFocus::Cancel {
+            theme::focus_ring()
+        } else {
+            theme::line()
+        })
+        .bg(theme::bg_2())
+        .hover(|s| s.bg(theme::bg_3()))
         .text_color(theme::t1())
         .font_weight(FontWeight::MEDIUM)
         .child(cancel_text)
@@ -289,7 +288,7 @@ pub(super) fn render_footer(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> imp
         .w_full()
         .h(px(64.0))
         .px(px(24.0))
-        .bg(theme::bg_2())
+        .bg(theme::bg_1())
         .border_t_1()
         .border_color(theme::line())
         .flex()
@@ -298,32 +297,17 @@ pub(super) fn render_footer(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> imp
         .items_center()
         .gap_3()
         .child(
-            div()
-                .min_w_0()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap(px(8.0))
-                .when(valid, |el| {
-                    el.child(render_icon(Icon::Sparkles, theme::ICON_SM, theme::accent()))
-                })
-                .child(
-                    div()
-                        .debug_selector(|| "album-builder-count".to_string())
-                        .text_size(theme::TEXT_BODY)
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(color)
-                        .truncate()
-                        .child(status),
-                )
-                .when(valid, |el| {
-                    el.child(
-                        div()
-                            .text_size(theme::TEXT_SMALL)
-                            .text_color(theme::t3())
-                            .child(t("smart_album.stays_current")),
-                    )
-                }),
+            div().min_w_0().flex().flex_row().items_center().child(
+                div()
+                    .debug_selector(|| "album-builder-count".to_string())
+                    .font_family(theme::FONT_SANS)
+                    .font_features(theme::tabular_figures())
+                    .text_size(theme::TEXT_BODY)
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(color)
+                    .truncate()
+                    .child(status),
+            ),
         )
         .child(
             div()

@@ -126,6 +126,7 @@ impl LuminaApp {
 
         div()
             .id(item_id_num)
+            .group("media-card")
             // Stable automation contract for card state:
             // media-card-<id>, media-card-photo-<id>,
             // media-card-skeleton-<id>, media-card-thumb-<id>,
@@ -337,6 +338,20 @@ impl LuminaApp {
                             )
                             .into_any_element()
                     })
+                    // Quiet optical hairline on hover for unselected tiles: zero layout
+                    // shift, invisible at rest, crisp target confirmation.
+                    // Placed before badges so it never paints over marks or check circles.
+                    .when(!is_selected, |well| {
+                        well.child(
+                            div()
+                                .absolute()
+                                .inset_0()
+                                .rounded(well_radius)
+                                .border_1()
+                                .border_color(gpui::transparent_black())
+                                .group_hover("media-card", |s| s.border_color(theme::line_2())),
+                        )
+                    })
                     // Meta pill (bottom-left): stars and colour label. It sits above the duration
                     // or RAW badge so the two never collide.
                     .child(if !compact && (item_rating > 0 || item_color.is_some()) {
@@ -351,7 +366,7 @@ impl LuminaApp {
                             }))
                             .h(px(BADGE_H))
                             .px(px(5.0))
-                            .rounded(theme::RADIUS_XS)
+                            .rounded(theme::RADIUS_SM)
                             .bg(theme::media_scrim())
                             .flex()
                             .flex_row()
@@ -478,7 +493,7 @@ fn square_badge(id: ElementId, label: &'static str, icon: Icon, color: Rgba) -> 
         .role(Role::Image)
         .aria_label(label)
         .size(px(20.0))
-        .rounded(theme::RADIUS_XS)
+        .rounded(theme::RADIUS_SM)
         .bg(theme::media_scrim())
         .flex()
         .items_center()
@@ -550,7 +565,12 @@ fn check_circle(item_id_num: usize, selected: bool) -> Stateful<Div> {
                     )),
             )
         })
-        .when(!selected, |d| d.bg(theme::check_idle()))
+        .when(!selected, |d| {
+            d.bg(theme::check_idle())
+                .border_1()
+                .border_color(theme::on_media().opacity(0.65))
+                .hover(|s| s.bg(theme::media_scrim()).border_color(theme::on_media()))
+        })
 }
 
 /// A mono pill badge pinned to the bottom of the tile (duration, RAW).
@@ -562,7 +582,7 @@ fn pill_badge(id: ElementId) -> Stateful<Div> {
         .bottom(px(BADGE_INSET))
         .h(px(BADGE_H))
         .px(px(6.0))
-        .rounded(theme::RADIUS_XS)
+        .rounded(theme::RADIUS_SM)
         .bg(theme::media_scrim())
         .font_family(theme::FONT_SANS)
         .font_features(theme::tabular_figures())

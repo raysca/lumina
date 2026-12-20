@@ -128,6 +128,7 @@ impl LuminaApp {
         let enabled = self.grid_zoom_enabled(step);
         div()
             .id(id)
+            .group(id)
             .debug_selector(move || id.to_string())
             .role(Role::Button)
             .aria_label(label.clone())
@@ -140,11 +141,16 @@ impl LuminaApp {
             .justify_center()
             .rounded_full()
             // Disabled reads as the dimmer t3 icon with no hover.
-            .child(render_icon(
-                icon,
-                theme::ICON_SM,
-                if enabled { theme::t2() } else { theme::t3() },
-            ))
+            .child(
+                render_icon(
+                    icon,
+                    theme::ICON_SM,
+                    if enabled { theme::t2() } else { theme::t3() },
+                )
+                .when(enabled, |el| {
+                    el.group_hover(id, |s| s.text_color(theme::t1()))
+                }),
+            )
             .when(enabled, |d| {
                 d.cursor_pointer()
                     .hover(|s| s.bg(theme::bg_3()))

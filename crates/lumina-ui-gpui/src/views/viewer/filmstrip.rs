@@ -163,8 +163,9 @@ fn thumb(
             if is_current {
                 thumb.border_2().border_color(theme::accent())
             } else {
-                // Frame: the other thumbs show their picture at 55%.
-                thumb.opacity(0.55)
+                // Frame: the other thumbs show their picture at 55% and lift
+                // on hover so scrubbing the strip gives immediate feedback.
+                thumb.opacity(0.55).hover(|s| s.opacity(0.9))
             }
         })
         .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {

@@ -438,3 +438,76 @@ fn get_info_stars_match_the_inspector_and_pop() {
     render_ui(icx);
     assert!(icx.debug_bounds("info-quick-fav-btn").is_some());
 }
+
+#[core::prelude::v1::test]
+fn dock_button_redocks_without_starting_a_window_drag_and_text_scale_syncs() {
+    use crate::views::floating_inspector::TEST_WINDOW_MOVES;
+    let mut cx = crate::tests::TestApp::single();
+    let (_temp_dir, view, icx) = get_info(&mut cx, "get_info_dock_and_scale");
+
+    // Changing ui_text_scale updates the floating Get Info window's rem size.
+    view.update(icx, |app, cx| {
+        app.config.ui_text_scale = 1.25;
+        cx.notify();
+    });
+    render_ui(icx);
+    let rem = icx.update(|window, _| f32::from(window.rem_size()));
+    assert!(
+        (rem - 20.0).abs() < 0.01,
+        "floating Info window must apply ui_text_scale (expected 20px rem, got {rem})"
+    );
+
+    // Control: pressing the empty titlebar starts a window move.
+    let bar = bounds(icx, "floating-inspector-titlebar");
+    let drag_point = gpui::point(bar.origin.x + gpui::px(8.0), bar.center().y);
+    let moves_initial = TEST_WINDOW_MOVES.with(|n| n.get());
+    icx.simulate_click(drag_point, gpui::Modifiers::none());
+    icx.run_until_parked();
+    assert_eq!(
+        TEST_WINDOW_MOVES.with(|n| n.get()),
+        moves_initial + 1,
+        "control: pressing the titlebar starts a window move"
+    );
+
+    // Clicking Dock must stop mouse-down propagation (no drag) and redock
+    // while removing the floating window.
+    let dock_center = bounds(icx, "floating-inspector-redock-btn").center();
+    let moves_before = TEST_WINDOW_MOVES.with(|n| n.get());
+    icx.simulate_click(dock_center, gpui::Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(
+        TEST_WINDOW_MOVES.with(|n| n.get()),
+        moves_before,
+        "clicking Dock must stop mouse-down propagation so the titlebar never starts a drag"
+    );
+    cx.update(|cx| {
+        assert!(
+            view.read(cx).inspector_open,
+            "clicking Dock must reopen the docked inspector"
+        );
+        assert_eq!(
+            cx.windows().len(),
+            1,
+            "clicking Dock must close the floating Info window"
+        );
+    });
+}
+
+#[core::prelude::v1::test]
+fn quit_action_in_floating_info_window_requests_quit() {
+    let mut cx = crate::tests::TestApp::single();
+    let (_temp_dir, view, icx) = get_info(&mut cx, "get_info_quit");
+
+    assert!(
+        !view.read_with(icx, |app, _| app.downloads.quit_requested),
+        "control: quit has not been requested yet"
+    );
+
+    icx.dispatch_action(crate::actions::QuitApp);
+    cx.run_until_parked();
+
+    assert!(
+        cx.update(|cx| view.read(cx).downloads.quit_requested),
+        "QuitApp from the focused Info window must invoke request_quit"
+    );
+}

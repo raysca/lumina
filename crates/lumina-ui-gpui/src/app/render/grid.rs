@@ -422,18 +422,23 @@ pub(super) fn render_grid_scrollbar<H: gpui::base::ScrollbarHandle + Clone>(
         .id(id)
         .mode(gpui::base::ScrollbarMode::Always)
         .styles(|styles| {
-            let thumb_idle: Hsla = Hsla::from(theme::t2()).opacity(0.55);
-            let thumb_hover: Hsla = Hsla::from(theme::t2()).opacity(0.85);
+            let idle_alpha = if theme::increased_contrast() {
+                0.62
+            } else {
+                0.38
+            };
+            let thumb_idle: Hsla = Hsla::from(theme::t2()).opacity(idle_alpha);
+            let thumb_hover: Hsla = Hsla::from(theme::t2()).opacity(0.78);
             let thumb_active: Hsla = Hsla::from(theme::t1()).opacity(0.95);
-            let track_idle: Hsla = Hsla::from(theme::bg_2()).opacity(0.28);
-            let track_hover: Hsla = Hsla::from(theme::bg_2()).opacity(0.55);
+            let track_idle: Hsla = Hsla::transparent_black();
+            let track_hover: Hsla = Hsla::from(theme::bg_2()).opacity(0.42);
             styles
                 .track(|t| t.width(GRID_SCROLLBAR_WIDTH).bg(track_idle))
                 .track_hover(|t| t.width(GRID_SCROLLBAR_WIDTH).bg(track_hover))
                 .track_active(|t| t.width(GRID_SCROLLBAR_WIDTH).bg(track_hover))
-                .thumb(|t| scrollbar_thumb_style(t, thumb_idle, 6.0))
-                .thumb_hover(|t| scrollbar_thumb_style(t, thumb_hover, 8.0))
-                .thumb_active(|t| scrollbar_thumb_style(t, thumb_active, 8.0))
+                .thumb(|t| scrollbar_thumb_style(t, thumb_idle, 5.0))
+                .thumb_hover(|t| scrollbar_thumb_style(t, thumb_hover, 7.0))
+                .thumb_active(|t| scrollbar_thumb_style(t, thumb_active, 7.0))
         });
     div()
         .when(scrollable, |d| {

@@ -39,9 +39,15 @@ pub fn render_detail(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> AnyElement
         return panel
             .items_center()
             .justify_center()
-            .text_size(theme::TEXT_BODY)
-            .text_color(theme::t2())
-            .child(t("tags.detail_empty"))
+            .gap_2()
+            .child(render_icon(Icon::Tag, theme::ICON_LG, theme::t3()))
+            .child(
+                div()
+                    .text_size(theme::TEXT_SMALL)
+                    .text_color(theme::t2())
+                    .text_center()
+                    .child(t("tags.detail_empty")),
+            )
             .into_any_element();
     };
     // The keyword and everything below it, loaded on focus.
@@ -118,6 +124,7 @@ fn render_header(
                 .child(
                     div()
                         .id("tag-detail-edit")
+                        .group("tag-detail-edit")
                         .debug_selector(|| "tag-detail-edit".to_string())
                         .role(Role::Button)
                         .aria_label(rename_label.clone())
@@ -127,7 +134,10 @@ fn render_header(
                         .rounded(theme::RADIUS_SM)
                         .cursor_pointer()
                         .hover(|s| s.bg(theme::bg_2()))
-                        .child(render_icon(Icon::Pencil, theme::ICON_SM, theme::t2()))
+                        .child(
+                            render_icon(Icon::Pencil, theme::ICON_SM, theme::t2())
+                                .group_hover("tag-detail-edit", |s| s.text_color(theme::t1())),
+                        )
                         .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
                             this.start_modal_tag_rename(rename_tag.clone(), cx);
                         })),
@@ -178,9 +188,13 @@ fn render_preview(app: &LuminaApp, tag: &str, cx: &mut Context<LuminaApp>) -> im
             .role(Role::Link)
             .aria_label(t("tags.view_all_label"))
             .tooltip(theme::tooltip_label(t("tags.view_all_label")))
+            .px(px(6.0))
+            .py(px(2.0))
+            .rounded(theme::RADIUS_SM)
             .cursor_pointer()
             .text_size(theme::TEXT_CAPTION)
             .text_color(theme::accent())
+            .hover(|s| s.bg(theme::bg_2()).text_color(theme::accent_hover()))
             .child(view_all)
             .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
                 // The search spans the library; ⌘[ comes back here.
@@ -229,7 +243,7 @@ fn render_items(app: &LuminaApp) -> AnyElement {
         .into_any_element()
 }
 
-/// Full-width danger-soft button and the hint with the real item count.
+/// Full-width danger-surface button and the hint with the real item count.
 fn render_delete(
     app: &LuminaApp,
     tag: &str,
@@ -272,13 +286,13 @@ fn render_delete(
                 .rounded(theme::RADIUS_LG)
                 .border_1()
                 .border_color(theme::danger_border())
-                .bg(theme::danger_soft())
+                .bg(theme::danger_surface())
                 .hover(|s| s.bg(theme::danger_bg_hover()))
                 .cursor_pointer()
                 .text_size(theme::TEXT_SMALL)
                 .font_weight(FontWeight::MEDIUM)
-                .text_color(theme::danger())
-                .child(render_icon(Icon::Trash, theme::ICON_SM, theme::danger()))
+                .text_color(theme::on_danger())
+                .child(render_icon(Icon::Trash, theme::ICON_SM, theme::on_danger()))
                 .child(t("tags.delete"))
                 .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
                     this.delete_tag_globally(delete_tag.clone(), cx);

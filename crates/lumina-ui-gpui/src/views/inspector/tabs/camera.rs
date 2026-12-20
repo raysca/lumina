@@ -3,6 +3,7 @@ use gpui::*;
 use lumina_core::MediaItem;
 
 use crate::app::info_details::InfoDetails;
+use crate::icons::{render_icon, Icon};
 use crate::theme;
 use crate::views::inspector::tabs::info::render_info_label_value_row;
 
@@ -44,72 +45,98 @@ pub fn render_camera_tab(item: &MediaItem, details: Option<&InfoDetails>) -> Any
         ("Software", file.and_then(|f| f.software.clone())),
     ];
     let has_any = rows.iter().any(|(_, v)| v.is_some());
+    let has_optical =
+        aperture.is_some() || item.exposure_time.is_some() || item.iso.is_some() || focal.is_some();
+
+    if !has_any && !has_optical {
+        return div()
+            .w_full()
+            .py_8()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap_2()
+            .child(render_icon(Icon::Camera, theme::ICON_LG, theme::t3()))
+            .child(
+                div()
+                    .text_size(theme::TEXT_SMALL)
+                    .text_color(theme::t2())
+                    .child("This file has no camera information."),
+            )
+            .into_any_element();
+    }
 
     div()
         .w_full()
         .flex()
         .flex_col()
         .gap_3()
-        .child(
-            div()
-                .id("camera-summary-strip")
-                .debug_selector(|| "camera-summary-strip".to_string())
-                .w_full()
-                .flex()
-                .flex_row()
-                .rounded(theme::RADIUS_MD)
-                .border_1()
-                .border_color(theme::line())
-                .bg(theme::bg_0())
-                .children(
-                    [
-                        (aperture, "Aperture"),
-                        (item.exposure_time.clone(), "Shutter"),
-                        (item.iso.map(|i| i.to_string()), "ISO"),
-                        (focal, "Focal length"),
-                    ]
-                    .into_iter()
-                    .enumerate()
-                    .map(|(i, (value, label))| {
-                        div()
-                            .flex_1()
-                            .py_2()
-                            .flex()
-                            .flex_col()
-                            .items_center()
-                            .gap_0p5()
-                            .when(i > 0, |cell| cell.border_l_1().border_color(theme::line()))
-                            .child(
-                                div()
-                                    .text_size(theme::TEXT_LARGE)
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(theme::t1())
-                                    .child(value.unwrap_or_else(|| "—".to_string())),
-                            )
-                            .child(
-                                div()
-                                    .text_size(theme::TEXT_CAPTION)
-                                    .text_color(theme::t3())
-                                    .child(label),
-                            )
-                    }),
-                ),
-        )
-        .child(if has_any {
-            div()
-                .w_full()
-                .flex()
-                .flex_col()
-                .children(rows.into_iter().filter_map(|(label, value)| {
-                    value.map(|value| render_info_label_value_row(label, &value))
-                }))
-                .into_any_element()
-        } else {
-            div()
-                .text_size(theme::TEXT_SMALL)
-                .text_color(theme::t2())
-                .child("This file has no camera information.")
-                .into_any_element()
+        .when(has_optical, |col| {
+            col.child(
+                div()
+                    .id("camera-summary-strip")
+                    .debug_selector(|| "camera-summary-strip".to_string())
+                    .w_full()
+                    .flex()
+                    .flex_row()
+                    .rounded(theme::RADIUS_MD)
+                    .border_1()
+                    .border_color(theme::line())
+                    .bg(theme::bg_0())
+                    .overflow_hidden()
+                    .children(
+                        [
+                            (aperture, "Aperture"),
+                            (item.exposure_time.clone(), "Shutter"),
+                            (item.iso.map(|i| i.to_string()), "ISO"),
+                            (focal, "Focal length"),
+                        ]
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, (value, label))| {
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .py_2()
+                                .px_1()
+                                .flex()
+                                .flex_col()
+                                .items_center()
+                                .gap_0p5()
+                                .when(i > 0, |cell| cell.border_l_1().border_color(theme::line()))
+                                .child(
+                                    div()
+                                        .w_full()
+                                        .truncate()
+                                        .text_center()
+                                        .font_family(theme::FONT_SANS)
+                                        .font_features(theme::tabular_figures())
+                                        .text_size(theme::TEXT_LARGE)
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(theme::t1())
+                                        .child(value.unwrap_or_else(|| "—".to_string())),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(theme::TEXT_CAPTION)
+                                        .text_color(theme::t3())
+                                        .child(label),
+                                )
+                        }),
+                    ),
+            )
+        })
+        .when(has_any, |col| {
+            col.child(
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .children(rows.into_iter().filter_map(|(label, value)| {
+                        value.map(|value| render_info_label_value_row(label, &value))
+                    })),
+            )
         })
         .into_any_element()
 }

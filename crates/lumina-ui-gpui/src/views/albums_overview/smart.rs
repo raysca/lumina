@@ -86,10 +86,13 @@ pub(crate) fn section(this: &LuminaApp, cx: &mut Context<LuminaApp>) -> AnyEleme
                         .debug_selector(|| "manage-rules".to_string())
                         .role(Role::Button)
                         .aria_label(t("albums.manage_rules"))
+                        .px(px(6.0))
+                        .py(px(2.0))
+                        .rounded(theme::RADIUS_SM)
                         .cursor_pointer()
                         .text_size(theme::TEXT_SMALL)
                         .text_color(theme::accent())
-                        .hover(|s| s.text_color(theme::accent_hover()))
+                        .hover(|s| s.bg(theme::bg_2()).text_color(theme::accent_hover()))
                         .child(t("albums.manage_rules"))
                         .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
                             this.set_albums_tab(AlbumsTab::SmartAlbums, cx);
@@ -163,9 +166,12 @@ fn empty_state(cx: &mut Context<LuminaApp>) -> AnyElement {
                 .debug_selector(|| "smart-empty-new".to_string())
                 .role(Role::Button)
                 .aria_label(t("command.new_smart_album"))
+                .px(px(6.0))
+                .py(px(2.0))
+                .rounded(theme::RADIUS_SM)
                 .cursor_pointer()
                 .text_color(theme::accent())
-                .hover(|s| s.text_color(theme::accent_hover()))
+                .hover(|s| s.bg(theme::bg_2()).text_color(theme::accent_hover()))
                 .child(t("command.new_smart_album"))
                 .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
                     this.open_album_builder(cx);
@@ -199,9 +205,9 @@ fn card(this: &LuminaApp, album: &SmartAlbum, cx: &mut Context<LuminaApp>) -> An
         // Always a border, so the ring never moves the content.
         .border_1()
         .border_color(if focused {
-            Hsla::from(theme::focus_ring())
+            theme::focus_ring()
         } else {
-            transparent_black()
+            theme::line()
         })
         .when(!focused, |card| {
             card.hover(|s| s.border_color(theme::line_2()))
@@ -314,7 +320,7 @@ fn chips(album: &SmartAlbum) -> Div {
             .items_center()
             .gap(px(5.0))
             .rounded(theme::RADIUS_SM)
-            .bg(theme::bg_0())
+            .bg(theme::bg_2())
             .font_family(theme::FONT_SANS)
             .font_features(theme::tabular_figures())
             .text_size(theme::TEXT_CAPTION)
@@ -388,12 +394,27 @@ pub(crate) fn card_menu(
                         )),
                     )
                     .child(
-                        row("smart-card-menu-delete", t("albums.card_delete")).on_click(
-                            cx.listener(move |this, _e: &ClickEvent, _w, cx| {
+                        div()
+                            .id("smart-card-menu-delete")
+                            .debug_selector(|| "smart-card-menu-delete".to_string())
+                            .role(Role::MenuItem)
+                            .aria_label(t("albums.card_delete"))
+                            .h(px(26.0))
+                            .px(px(8.0))
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .rounded(theme::RADIUS_SM)
+                            .text_size(theme::TEXT_BODY)
+                            .text_color(theme::danger())
+                            .hover(|s| s.bg(theme::danger_surface()).text_color(theme::on_danger()))
+                            .cursor_pointer()
+                            .child(t("albums.card_delete"))
+                            .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
                                 this.close_overview_menus(cx);
                                 this.prompt_delete_smart_album(album, cx);
-                            }),
-                        ),
+                            })),
                     ),
             ),
     )

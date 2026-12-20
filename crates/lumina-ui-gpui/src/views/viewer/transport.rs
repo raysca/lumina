@@ -102,6 +102,7 @@ fn playhead_pill(pct: f32, time: f64) -> Div {
                 .bg(theme::bg_float())
                 .border_1()
                 .border_color(theme::line_rim())
+                .shadow_sm()
                 .flex()
                 .items_center()
                 .justify_center()

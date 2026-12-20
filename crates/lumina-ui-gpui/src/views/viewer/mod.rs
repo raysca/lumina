@@ -330,6 +330,7 @@ impl MediaViewer {
                             .top(px(top_bar::TOP_BAR_HEIGHT))
                             .bottom_0()
                             .right_0()
+                            .shadow_xl()
                     })
                     .bg(theme::bg_1())
                     .border_l_1()

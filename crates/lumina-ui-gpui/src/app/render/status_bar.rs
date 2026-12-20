@@ -2,6 +2,7 @@ use gpui::*;
 
 use crate::app::LuminaApp;
 use crate::theme;
+use crate::views::grid::{GRID_ROW_PADDING_LEFT, GRID_ROW_PADDING_RIGHT};
 
 /// Right-hand status text: opening/import/scan progress takes priority,
 /// then the last action, then a static hint.
@@ -99,12 +100,13 @@ impl LuminaApp {
 
         div()
             .debug_selector(|| "status-bar".to_string())
-            .h(px(24.0))
+            .h(px(26.0))
             .w_full()
             .bg(theme::bg_0())
             .border_t_1()
             .border_color(theme::line())
-            .px_4()
+            .pl(px(GRID_ROW_PADDING_LEFT))
+            .pr(px(GRID_ROW_PADDING_RIGHT))
             .flex()
             .flex_row()
             .justify_between()
@@ -144,7 +146,9 @@ impl LuminaApp {
                     .gap_2()
                     .child(
                         div()
-                            .text_size(theme::TEXT_SMALL)
+                            .font_family(theme::FONT_SANS)
+                            .font_features(theme::tabular_figures())
+                            .text_size(theme::TEXT_CAPTION)
                             .text_color(if opening || is_scanning || importing.is_some() {
                                 theme::t1()
                             } else {

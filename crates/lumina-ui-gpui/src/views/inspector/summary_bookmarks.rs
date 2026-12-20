@@ -49,7 +49,13 @@ fn row_action(
         .rounded(theme::RADIUS_SM)
         .text_size(theme::TEXT_CAPTION)
         .text_color(if danger { theme::danger() } else { theme::t2() })
-        .hover(|s| s.bg(theme::bg_2()))
+        .hover(move |s| {
+            if danger {
+                s.bg(theme::danger_surface()).text_color(theme::on_danger())
+            } else {
+                s.bg(theme::bg_3()).text_color(theme::t1())
+            }
+        })
         .cursor_pointer()
         .child(verb)
 }
@@ -92,7 +98,13 @@ fn bookmark_row(
         } else {
             theme::bg_0()
         })
-        .hover(|s| s.bg(theme::bg_3()))
+        .hover(move |s| {
+            if row.current {
+                s
+            } else {
+                s.bg(theme::bg_2()).border_color(theme::line_2())
+            }
+        })
         .cursor_pointer()
         .flex()
         .flex_row()

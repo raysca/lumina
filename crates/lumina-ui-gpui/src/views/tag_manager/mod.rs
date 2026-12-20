@@ -106,6 +106,7 @@ pub(crate) fn render(app: &LuminaApp, window: &Window, cx: &mut Context<LuminaAp
 /// focus); the focus border shows the field is the keyboard target.
 fn render_search(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> impl IntoElement {
     let search = &app.tag_manager.search;
+    let focused = app.tag_manager.search_focused && !app.search_focused;
     let placeholder: SharedString = t("tags.filter_placeholder").into();
     div()
         .id("tag-manager-search")
@@ -120,10 +121,17 @@ fn render_search(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> impl IntoEleme
         .gap(px(8.0))
         .rounded(theme::RADIUS_LG)
         .border_1()
-        .border_color(if app.tag_manager.search_focused && !app.search_focused {
+        .border_color(if focused {
             theme::focus_ring()
         } else {
             theme::line()
+        })
+        .hover(move |s| {
+            if focused {
+                s
+            } else {
+                s.border_color(theme::line_2())
+            }
         })
         .bg(theme::bg_1())
         .cursor_text()
@@ -157,20 +165,23 @@ fn render_search(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> impl IntoEleme
 /// The text sort menu "Most used ▾" (Inter 11.5, t2) and its popover.
 fn render_sort(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> impl IntoElement {
     let label: SharedString = format!("{} ▾", app.tag_manager.sort.label()).into();
+    let sort_open = app.tag_manager.sort_menu.is_some();
     div()
         .id("tag-sort-menu")
         .debug_selector(|| "tag-sort-menu".to_string())
         .role(Role::Button)
         .aria_label(t("tags.sort_menu"))
+        .aria_expanded(sort_open)
         .relative()
         .flex_shrink_0()
-        .px(px(6.0))
-        .py(px(2.0))
+        .px(px(8.0))
+        .py(px(4.0))
         .rounded(theme::RADIUS_SM)
+        .when(sort_open, |b| b.bg(theme::bg_2()))
         .cursor_pointer()
-        .hover(|s| s.bg(theme::bg_2()))
+        .hover(|s| s.bg(theme::bg_2()).text_color(theme::t1()))
         .text_size(theme::TEXT_SMALL)
-        .text_color(theme::t2())
+        .text_color(if sort_open { theme::t1() } else { theme::t2() })
         .children(text_marker("tag-sort", &label))
         .child(label)
         .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
@@ -195,14 +206,25 @@ fn sort_menu(app: &LuminaApp, highlight: usize, cx: &mut Context<LuminaApp>) -> 
                 TagSortOrder::CountDesc => "tag-sort-most-used",
                 TagSortOrder::Alphabetical => "tag-sort-az",
             };
+            let active = i == highlight;
             let current = app.tag_manager.sort == order;
-            theme::menu_item(selector, i == highlight)
+            theme::menu_item(selector, active)
                 .debug_selector(move || selector.to_string())
                 .role(Role::MenuItemRadio)
                 .aria_label(order.label())
                 .aria_selected(current)
                 .child(order.label())
-                .child(if current { "✓" } else { "" })
+                .children(current.then(|| {
+                    render_icon(
+                        Icon::Check,
+                        theme::ICON_XS,
+                        if active {
+                            theme::on_accent()
+                        } else {
+                            theme::accent()
+                        },
+                    )
+                }))
                 .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
                     this.set_tag_sort_order(order, cx);
                 }))

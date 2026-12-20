@@ -192,6 +192,7 @@ pub fn render_tags_section(
                 .child(
                     div()
                         .text_size(theme::TEXT_SMALL)
+                        .font_features(theme::tabular_figures())
                         .text_color(theme::t2())
                         .child(if tags.len() == 1 {
                             "1 tag".to_string()
@@ -227,9 +228,9 @@ pub fn render_tags_section(
                         .px_2()
                         .py_0p5()
                         .rounded(theme::RADIUS_MD)
-                        .bg(theme::bg_3())
+                        .bg(theme::bg_2())
                         .border_1()
-                        .border_color(theme::line_2())
+                        .border_color(theme::line())
                         .flex()
                         .flex_row()
                         .items_center()
@@ -241,6 +242,8 @@ pub fn render_tags_section(
                                     let id = format!("filter-tag-{}", tag_name);
                                     move || id.clone()
                                 })
+                                .role(Role::Button)
+                                .aria_label(format!("Show items with tag {tag_name}"))
                                 .tooltip(theme::tooltip_label("Show items with this tag"))
                                 .cursor_pointer()
                                 .text_size(theme::TEXT_SMALL)
@@ -258,6 +261,7 @@ pub fn render_tags_section(
                         .child(
                             div()
                                 .id(ElementId::Name(format!("remove-tag-{}", tag_name).into()))
+                                .group("inspector-tab-tag-remove")
                                 .role(Role::Button)
                                 .aria_label(format!("Remove tag {tag_name}"))
                                 .tooltip(theme::tooltip_label("Remove tag"))
@@ -268,7 +272,12 @@ pub fn render_tags_section(
                                 .items_center()
                                 .justify_center()
                                 .cursor_pointer()
-                                .child(render_icon(Icon::X, theme::ICON_XS, theme::t1()))
+                                .child(
+                                    render_icon(Icon::X, theme::ICON_XS, theme::t2())
+                                        .group_hover("inspector-tab-tag-remove", |s| {
+                                            s.text_color(theme::t1())
+                                        }),
+                                )
                                 .on_click(move |_e, _window, cx| {
                                     if let Some(app) = app_remove.upgrade() {
                                         app.update(cx, |this, cx| {
@@ -280,7 +289,6 @@ pub fn render_tags_section(
                 }))
                 .into_any_element()
         })
-        .child(theme::section_label("Add tag"))
         // Always visible; clicking focuses it, Enter adds, Esc clears.
         .child(
             div()
@@ -298,6 +306,13 @@ pub fn render_tags_section(
                     theme::focus_ring()
                 } else {
                     theme::line()
+                })
+                .hover(|s| {
+                    if tag_input_active {
+                        s
+                    } else {
+                        s.border_color(theme::line_2())
+                    }
                 })
                 .cursor_text()
                 .text_size(theme::TEXT_BODY)
@@ -322,6 +337,8 @@ pub fn render_tags_section(
             div()
                 .id("open-tag-manager-link")
                 .debug_selector(|| "open-tag-manager-link".to_string())
+                .role(Role::Button)
+                .aria_label(crate::i18n::t("command.open_tag_manager"))
                 .cursor_pointer()
                 .text_size(theme::TEXT_SMALL)
                 .text_color(theme::t2())

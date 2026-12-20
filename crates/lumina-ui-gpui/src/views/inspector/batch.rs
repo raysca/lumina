@@ -106,6 +106,7 @@ pub fn render_batch(app: &LuminaApp, weak_app: WeakEntity<LuminaApp>) -> AnyElem
                 .border_t_1()
                 .border_color(theme::line())
                 .text_size(theme::TEXT_SMALL)
+                .font_features(theme::tabular_figures())
                 .text_color(theme::t2())
                 .child(crate::i18n::keys(&format!(
                     "{count} selected · ⌘-click to add or remove · ⇧-click for a range · ⌘A selects all"
@@ -177,6 +178,7 @@ fn render_header(app: &LuminaApp) -> Div {
                         .left(px(STACK_STEP * i as f32))
                         .top_0()
                         .size(px(STACK_TILE))
+                        .rounded(theme::RADIUS_XS)
                         .overflow_hidden()
                         .border_2()
                         .border_color(theme::bg_1())
@@ -197,6 +199,7 @@ fn render_header(app: &LuminaApp) -> Div {
                         .debug_selector(|| "batch-count".to_string())
                         .text_size(theme::TEXT_LARGE)
                         .font_weight(FontWeight::SEMIBOLD)
+                        .font_features(theme::tabular_figures())
                         .child(plural(summary.count, "item", "items")),
                 )
                 .child(
@@ -204,6 +207,7 @@ fn render_header(app: &LuminaApp) -> Div {
                         .id("batch-mix")
                         .debug_selector(|| "batch-mix".to_string())
                         .text_size(theme::TEXT_SMALL)
+                        .font_features(theme::tabular_figures())
                         .text_color(theme::t2())
                         .child(mix),
                 )
@@ -212,6 +216,7 @@ fn render_header(app: &LuminaApp) -> Div {
                         .id("batch-size-range")
                         .debug_selector(|| "batch-size-range".to_string())
                         .text_size(theme::TEXT_SMALL)
+                        .font_features(theme::tabular_figures())
                         .text_color(theme::t2())
                         .child(if summary.pending {
                             "…".to_string()
@@ -303,6 +308,13 @@ fn render_tags(app: &LuminaApp, weak_app: WeakEntity<LuminaApp>) -> Div {
                 } else {
                     theme::line()
                 })
+                .hover(move |s| {
+                    if input_active {
+                        s
+                    } else {
+                        s.border_color(theme::line_2())
+                    }
+                })
                 .text_color(if input_active {
                     theme::t1()
                 } else {
@@ -379,6 +391,7 @@ fn tag_chip(weak_app: WeakEntity<LuminaApp>, tag: String, n: usize, total: usize
     chip.child(
         div()
             .id(ElementId::Name(remove_selector.clone().into()))
+            .group("batch-tag-remove")
             .debug_selector(move || remove_selector.clone())
             .role(Role::Button)
             .aria_label(format!("Remove tag {remove_tag} from all"))
@@ -390,7 +403,10 @@ fn tag_chip(weak_app: WeakEntity<LuminaApp>, tag: String, n: usize, total: usize
             .cursor_pointer()
             .rounded_full()
             .hover(|s| s.bg(theme::line_2()))
-            .child(render_icon(Icon::X, theme::ICON_XS, theme::t2()))
+            .child(
+                render_icon(Icon::X, theme::ICON_XS, theme::t2())
+                    .group_hover("batch-tag-remove", |s| s.text_color(theme::t1())),
+            )
             .on_click(move |_e, _w, cx| {
                 // A dashed chip would otherwise add the tag.
                 cx.stop_propagation();
@@ -450,11 +466,6 @@ fn render_batch_metadata_row(
         value.to_string()
     };
     let mixed = !editing && value == "Mixed";
-    let hint = if editing {
-        "Enter to apply · Esc to cancel"
-    } else {
-        "Click to edit"
-    };
     let app = weak_app;
     div()
         .id(selector)
@@ -468,6 +479,13 @@ fn render_batch_metadata_row(
             theme::focus_ring()
         } else {
             theme::line()
+        })
+        .hover(move |s| {
+            if editing {
+                s
+            } else {
+                s.border_color(theme::line_2())
+            }
         })
         .cursor_pointer()
         .flex()
@@ -519,12 +537,14 @@ fn render_batch_metadata_row(
                     }),
             )
         })
-        .child(
-            div()
-                .text_size(theme::TEXT_SMALL)
-                .text_color(theme::t3())
-                .child(hint),
-        )
+        .when(editing, |row| {
+            row.child(
+                div()
+                    .text_size(theme::TEXT_CAPTION)
+                    .text_color(theme::t3())
+                    .child("Enter to apply · Esc to cancel"),
+            )
+        })
         .on_click(move |_e, _window, cx| {
             if let Some(app) = app.upgrade() {
                 app.update(cx, |this, cx| match row {

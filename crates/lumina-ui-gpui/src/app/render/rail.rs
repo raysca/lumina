@@ -33,18 +33,20 @@ const YEAR_H: f32 = 13.0;
 const BARS_TOP: f32 = 15.0;
 const YEAR_GAP: f32 = 20.0;
 /// Bars are right-aligned to this x; the longest is `BAR_MAX` wide.
-const BAR_RIGHT: f32 = 70.0;
-const BAR_MAX: f32 = 36.0;
+/// Keeps bars optically centred inside the two-year lens (`YEAR_LABEL_RIGHT..LENS_RIGHT`).
+const BAR_RIGHT: f32 = 73.0;
+const BAR_MAX: f32 = 29.0;
 /// The lens spans x 26-78 and is at least `LENS_MIN_H` tall.
 const LENS_LEFT: f32 = 26.0;
 const LENS_RIGHT: f32 = 78.0;
 const LENS_MIN_H: f32 = 29.0;
 /// Height of the "{year} ↓" row.
 const OLDER_H: f32 = 16.0;
-/// Right edges of a year label ("2026") and of the "{year} ↓" label. A lens
-/// that reaches a label's line starts right of it, so it never covers a date.
-const YEAR_LABEL_RIGHT: f32 = 34.0;
-const OLDER_LABEL_RIGHT: f32 = 48.0;
+/// Right edges of a year label ("2026") and of the "{year} ↓" label (including
+/// optical breathing room for 10px Inter tabular numerals on macOS). A lens
+/// that reaches a label's line starts right of it, so it never touches a date.
+const YEAR_LABEL_RIGHT: f32 = 40.0;
+const OLDER_LABEL_RIGHT: f32 = 52.0;
 
 /// One month with items.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -591,10 +593,10 @@ impl LuminaApp {
                     .flex()
                     .items_center()
                     .whitespace_nowrap()
-                    .bg(theme::bg_3())
+                    .bg(theme::hud_surface())
                     .rounded(theme::RADIUS_MD)
                     .border_1()
-                    .border_color(theme::line_2())
+                    .border_color(theme::line_rim())
                     .shadow_md()
                     .font_family(theme::FONT_SANS)
                     .font_features(theme::tabular_figures())
@@ -714,6 +716,16 @@ mod tests {
         let end = month_y(&rows, 3).unwrap();
         let (left, ..) = lens_rect(&rows, 2025, y - 6.0..end + 6.0);
         assert_eq!(left, YEAR_LABEL_RIGHT, "a lens over two years clears 2024");
+        // Optical invariant: 4-digit tabular year labels at x=10 clear the
+        // two-year lens, and the widest month bar stays inset inside it.
+        assert!(
+            left >= 38.0,
+            "two-year lens left edge ({left}) must leave breathing room past 10px Inter year labels"
+        );
+        assert!(
+            BAR_RIGHT - BAR_MAX >= left + 2.0 && BAR_RIGHT <= LENS_RIGHT - 2.0,
+            "month bars must sit optically inset inside the two-year lens"
+        );
     }
 
     #[core::prelude::v1::test]

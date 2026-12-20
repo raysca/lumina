@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use crate::app::text_input::FieldEditor;
 use gpui::*;
-use lumina_core::{MediaItem, MediaType};
+use lumina_core::MediaItem;
 
 use crate::app::info_details::InfoDetails;
 pub use crate::app::types::format_bytes;
@@ -89,12 +89,21 @@ pub struct InspectorBody<'a> {
 fn inspector_empty_state() -> AnyElement {
     div()
         .size_full()
+        .bg(theme::bg_1())
+        .p_6()
         .flex()
+        .flex_col()
         .justify_center()
         .items_center()
-        .text_size(theme::TEXT_BODY)
-        .text_color(theme::t2())
-        .child("No media selected")
+        .gap_2()
+        .child(render_icon(Icon::Info, theme::ICON_LG, theme::t3()))
+        .child(
+            div()
+                .text_size(theme::TEXT_SMALL)
+                .text_color(theme::t2())
+                .text_center()
+                .child(crate::i18n::t("inspector.nothing_selected")),
+        )
         .into_any_element()
 }
 
@@ -175,19 +184,8 @@ fn render_single_body(body: InspectorBody<'_>) -> AnyElement {
     let size_str = format_bytes(item.file_size);
     let is_fav = item.is_favorite;
 
-    let type_label = match item.media_type {
-        MediaType::Image => "Photo",
-        MediaType::Raw => "RAW Photo",
-        MediaType::Video => "Video",
-    };
-
     let display_title = display_title(&item);
 
-    let dim_str = if item.width > 0 && item.height > 0 {
-        format!("{} × {}", item.width, item.height)
-    } else {
-        "—".to_string()
-    };
     // Thumbnail keeps the media's aspect inside a 132×99 box.
     let (thumb_w, thumb_h) = if item.width > 0 && item.height > 0 {
         let aspect = item.width as f32 / item.height as f32;
@@ -199,8 +197,6 @@ fn render_single_body(body: InspectorBody<'_>) -> AnyElement {
     } else {
         (132.0, 99.0)
     };
-    let date_str = item.formatted_timestamp();
-    let meta_summary_line = format!("{} · {} · {} · {}", type_label, dim_str, size_str, date_str);
 
     let app_fav = weak_app.clone();
     let app_reveal = weak_app.clone();
@@ -240,9 +236,8 @@ fn render_single_body(body: InspectorBody<'_>) -> AnyElement {
                                 .debug_selector(|| "info-thumbnail".to_string())
                                 .w(px(thumb_w))
                                 .h(px(thumb_h))
+                                .rounded(theme::RADIUS_XS)
                                 .overflow_hidden()
-                                .border_1()
-                                .border_color(theme::line())
                                 .bg(theme::bg_0())
                                 .children(preview_image.clone().map(|img_render| {
                                     img(img_render).size_full().object_fit(ObjectFit::Cover)
@@ -275,22 +270,16 @@ fn render_single_body(body: InspectorBody<'_>) -> AnyElement {
                                 .text_size(theme::TEXT_SMALL)
                                 .font_family(theme::FONT_SANS)
                                 .font_features(theme::tabular_figures())
-                                .text_color(theme::t2())
+                                .text_color(theme::t3())
                                 .child(file_name.clone()),
                         )
                         .child(
                             div()
-                                .text_size(theme::TEXT_SMALL)
-                                .text_color(theme::t2())
-                                .child(meta_summary_line),
-                        )
-                        .child(
-                            div()
-                                .pt_1p5()
+                                .pt_2()
                                 .flex()
                                 .flex_row()
                                 .items_center()
-                                .gap_1p5()
+                                .gap_1()
                                 .flex_wrap()
                                 .child(
                                     header_button(
@@ -304,6 +293,11 @@ fn render_single_body(body: InspectorBody<'_>) -> AnyElement {
                                         is_fav,
                                         mark_pop.heart(Some(item.id)),
                                     )
+                                    .aria_toggled(if is_fav {
+                                        Toggled::True
+                                    } else {
+                                        Toggled::False
+                                    })
                                     .tooltip(theme::tooltip_label("Favorite (F)"))
                                     .on_click(
                                         move |_e, _w, cx| {
@@ -436,8 +430,9 @@ fn render_single_body(body: InspectorBody<'_>) -> AnyElement {
         .into_any_element()
 }
 
-/// Header action: 6px radius (not a pill); `on` is the amber "Favorited" fill.
-/// `pop` replays the icon's pop (`motion::MarkPop`).
+/// Quiet header action: borderless idle, `bg-2` when active or hovered.
+/// Active Favorite tints only its heart icon in `rating()`, matching the
+/// viewer top bar instead of flooding the button in amber.
 fn header_button(
     id: &'static str,
     label: &str,
@@ -445,25 +440,44 @@ fn header_button(
     on: bool,
     pop: Option<ElementId>,
 ) -> Stateful<Div> {
-    let fg = if on { theme::on_accent() } else { theme::t1() };
+    let icon_color = if on { theme::rating() } else { theme::t2() };
     div()
         .id(id)
+        .group("info-header-btn")
         .debug_selector(move || id.to_string())
+        .role(Role::Button)
+        .aria_label(label.to_string())
         .h(px(26.0))
         .px_2p5()
         .rounded(theme::RADIUS_MD)
-        .border_1()
-        .border_color(if on { theme::accent() } else { theme::line() })
-        .bg(if on { theme::accent() } else { theme::bg_2() })
-        .hover(move |s| if on { s } else { s.bg(theme::bg_3()) })
+        .bg(if on {
+            theme::bg_2()
+        } else {
+            theme::card_surface()
+        })
+        .hover(move |s| {
+            if on {
+                s.bg(theme::bg_3())
+            } else {
+                s.bg(theme::bg_2()).text_color(theme::t1())
+            }
+        })
         .cursor_pointer()
         .text_size(theme::TEXT_SMALL)
-        .text_color(fg)
+        .text_color(if on { theme::t1() } else { theme::t2() })
         .flex()
         .flex_row()
         .items_center()
         .gap_1p5()
-        .children(icon.map(|icon| crate::motion::pop(render_icon(icon, theme::ICON_XS, fg), pop)))
+        .children(icon.map(|icon| {
+            let svg = render_icon(icon, theme::ICON_XS, icon_color);
+            let svg = if on {
+                svg
+            } else {
+                svg.group_hover("info-header-btn", |s| s.text_color(theme::t1()))
+            };
+            crate::motion::pop(svg, pop)
+        }))
         .child(label.to_string())
 }
 
@@ -481,7 +495,7 @@ fn render_tab_bar(weak_app: WeakEntity<LuminaApp>, active_tab: InspectorTab) -> 
         .aria_label("Inspector tabs")
         .w_full()
         .h(px(28.0))
-        .bg(theme::bg_stage())
+        .bg(theme::bg_0())
         .border_1()
         .border_color(theme::line())
         .rounded(theme::RADIUS_MD)
@@ -514,7 +528,7 @@ fn render_tab_bar(weak_app: WeakEntity<LuminaApp>, active_tab: InspectorTab) -> 
                     FontWeight::NORMAL
                 })
                 .bg(if is_active {
-                    theme::bg_2()
+                    theme::bg_3()
                 } else {
                     theme::card_surface()
                 })

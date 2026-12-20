@@ -40,10 +40,11 @@ fn video_title_block(item: &MediaItem) -> Stateful<Div> {
 }
 
 /// A 30x30 icon button with a tooltip and an accessible label; `on` shows
-/// the active fill.
+/// the active fill. Uses a static group so idle icons lift to `t1` on hover.
 fn bar_button(id: &'static str, label: String, on: bool) -> Stateful<Div> {
     div()
         .id(id)
+        .group("viewer-bar-btn")
         .debug_selector(move || id.to_string())
         .role(Role::Button)
         .aria_label(label.clone())
@@ -60,11 +61,16 @@ fn bar_button(id: &'static str, label: String, on: bool) -> Stateful<Div> {
 }
 
 fn bar_icon(icon: Icon, on: bool) -> Svg {
-    render_icon(
+    let svg = render_icon(
         icon,
         theme::ICON_MD,
         if on { theme::t1() } else { theme::t2() },
-    )
+    );
+    if on {
+        svg
+    } else {
+        svg.group_hover("viewer-bar-btn", |s| s.text_color(theme::t1()))
+    }
 }
 
 /// The star popover's card: five stars (filled up to the rating) and the
@@ -93,6 +99,7 @@ fn rate_card(rating: u8, cx: &mut Context<LuminaApp>) -> Div {
                     let filled = n <= rating;
                     div()
                         .id(SharedString::from(id.clone()))
+                        .group("viewer-rate-star")
                         .debug_selector(move || id.clone())
                         .role(Role::Button)
                         .aria_label(t(&format!("command.rate_{n}")))
@@ -103,15 +110,22 @@ fn rate_card(rating: u8, cx: &mut Context<LuminaApp>) -> Div {
                         .justify_center()
                         .cursor_pointer()
                         .hover(|s| s.bg(theme::bg_3()))
-                        .child(render_icon(
-                            if filled { Icon::StarFilled } else { Icon::Star },
-                            theme::ICON_MD,
-                            if filled {
-                                theme::rating()
-                            } else {
-                                theme::rating_unset()
-                            },
-                        ))
+                        .child(
+                            render_icon(
+                                if filled { Icon::StarFilled } else { Icon::Star },
+                                theme::ICON_MD,
+                                if filled {
+                                    theme::rating()
+                                } else {
+                                    theme::rating_unset()
+                                },
+                            )
+                            .when(!filled, |icon| {
+                                icon.group_hover("viewer-rate-star", |s| {
+                                    s.text_color(theme::rating())
+                                })
+                            }),
+                        )
                         .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
                             this.rate_from_popover(n, cx);
                         }))
@@ -183,6 +197,7 @@ impl ViewerTopBar {
         let back_tooltip = t("viewer.back_tooltip").replace("{view}", &view_label);
         let back = div()
             .id("viewer-back")
+            .group("viewer-back-btn")
             .debug_selector(|| "viewer-back".to_string())
             .role(Role::Button)
             .aria_label(back_tooltip.clone())
@@ -191,14 +206,18 @@ impl ViewerTopBar {
             .pl(px(6.0))
             .pr(px(10.0))
             .bg(theme::bg_2())
-            .hover(|s| s.bg(theme::bg_3()))
+            .text_color(theme::t2())
+            .hover(|s| s.bg(theme::bg_3()).text_color(theme::t1()))
             .rounded(theme::RADIUS_LG)
             .cursor_pointer()
             .flex()
             .flex_row()
             .items_center()
             .gap(px(8.0))
-            .child(render_icon(Icon::ChevronLeft, theme::ICON_SM, theme::t2()))
+            .child(
+                render_icon(Icon::ChevronLeft, theme::ICON_SM, theme::t2())
+                    .group_hover("viewer-back-btn", |s| s.text_color(theme::t1())),
+            )
             .when(!compact, |back| {
                 back.child(
                     div()
@@ -206,7 +225,6 @@ impl ViewerTopBar {
                         .max_w(px(220.0))
                         .truncate()
                         .text_size(theme::TEXT_SMALL)
-                        .text_color(theme::t2())
                         .child(view_label),
                 )
             })
@@ -294,7 +312,12 @@ impl ViewerTopBar {
                                         },
                                         theme::ICON_MD,
                                         if is_fav { theme::rating() } else { theme::t2() },
-                                    ),
+                                    )
+                                    .when(!is_fav, |icon| {
+                                        icon.group_hover("viewer-bar-btn", |s| {
+                                            s.text_color(theme::t1())
+                                        })
+                                    }),
                                     this.mark_pop.heart(Some(item.id)),
                                 ))
                                 .on_click(cx.listener(
@@ -311,18 +334,29 @@ impl ViewerTopBar {
                                     t("viewer.rate_tooltip"),
                                     rate_open || rated,
                                 )
+                                .aria_expanded(rate_open)
                                 .relative()
-                                .child(render_icon(
-                                    if rated { Icon::StarFilled } else { Icon::Star },
-                                    theme::ICON_MD,
-                                    if rated {
-                                        theme::rating()
-                                    } else if rate_open {
-                                        theme::t1()
-                                    } else {
-                                        theme::t2()
-                                    },
-                                ))
+                                .child(
+                                    render_icon(
+                                        if rated { Icon::StarFilled } else { Icon::Star },
+                                        theme::ICON_MD,
+                                        if rated {
+                                            theme::rating()
+                                        } else if rate_open {
+                                            theme::t1()
+                                        } else {
+                                            theme::t2()
+                                        },
+                                    )
+                                    .when(
+                                        !rated && !rate_open,
+                                        |icon| {
+                                            icon.group_hover("viewer-bar-btn", |s| {
+                                                s.text_color(theme::t1())
+                                            })
+                                        },
+                                    ),
+                                )
                                 .when(rate_open, |button| {
                                     button.child(popover_under(
                                         Anchor::TopRight,

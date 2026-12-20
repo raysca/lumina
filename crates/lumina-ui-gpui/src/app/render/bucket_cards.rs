@@ -298,6 +298,13 @@ impl LuminaApp {
             } else {
                 gpui::transparent_black()
             })
+            .hover(move |s| {
+                if focused {
+                    s.bg(theme::bg_2())
+                } else {
+                    s.bg(theme::bg_2()).border_color(theme::line_2())
+                }
+            })
             .cursor_pointer()
             .child(
                 div()
@@ -379,7 +386,7 @@ impl LuminaApp {
                             } else {
                                 d.text_color(theme::t2())
                                     .cursor_pointer()
-                                    .hover(|s| s.bg(theme::bg_3()))
+                                    .hover(|s| s.bg(theme::bg_3()).text_color(theme::t1()))
                             }
                         })
                         .child(t(label))

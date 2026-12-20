@@ -168,7 +168,7 @@ fn card(this: &LuminaApp, drive: bool, preview: bool, cx: &mut Context<LuminaApp
                 .rounded(theme::RADIUS_LG)
                 .bg(theme::bg_float())
                 .border_1()
-                .border_color(theme::line_2())
+                .border_color(theme::line_rim())
                 .shadow_xl()
                 .flex()
                 .flex_col()

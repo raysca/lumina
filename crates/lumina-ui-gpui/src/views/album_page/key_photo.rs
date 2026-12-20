@@ -218,7 +218,7 @@ pub(crate) fn section(this: &LuminaApp, id: i64, cx: &mut Context<LuminaApp>) ->
 }
 
 /// The key photo badge on the cover's grid card: star and "KEY PHOTO" in
-/// mono accent on a dark pill, radius 4, 19 high.
+/// mono accent on a dark pill, radius 4, 20 high (matching the top badge row).
 pub(crate) fn badge(item_id: u64) -> Stateful<Div> {
     let label: SharedString = t("album_panel.key_photo").into();
     div()
@@ -226,7 +226,7 @@ pub(crate) fn badge(item_id: u64) -> Stateful<Div> {
         .debug_selector(move || format!("key-photo-badge-{item_id}"))
         .role(Role::Image)
         .aria_label(label.clone())
-        .h(px(19.0))
+        .h(px(20.0))
         .px(px(7.0))
         .rounded(theme::RADIUS_SM)
         .bg(theme::key_photo_scrim())

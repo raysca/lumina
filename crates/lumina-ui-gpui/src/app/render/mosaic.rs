@@ -317,18 +317,24 @@ impl LuminaApp {
                             .child(header.count),
                     )
                     .child(div().flex_1())
-                    .child(
+                    .child({
+                        let live = header.select_updating.is_none();
                         div()
                             .id(SharedString::from(format!("mosaic-day-select-{day}")))
                             .debug_selector(move || format!("mosaic-day-select-{day}"))
+                            .group("mosaic-day-select")
                             .role(Role::Button)
                             .aria_label(SharedString::from(header.select_label))
                             // Dimmed while the layout catches up: Select
                             // does nothing until then.
                             .map(|button| match header.select_updating {
                                 Some(why) => button.opacity(0.5).aria_description(why),
-                                None => button.cursor_pointer(),
+                                None => button
+                                    .cursor_pointer()
+                                    .hover(|s| s.bg(theme::bg_2()).text_color(theme::t1())),
                             })
+                            .px(px(6.0))
+                            .rounded(theme::RADIUS_SM)
                             .flex()
                             .flex_row()
                             .items_center()
@@ -336,16 +342,24 @@ impl LuminaApp {
                             .font_family(theme::FONT_SANS)
                             .text_size(theme::TEXT_SMALL)
                             .text_color(theme::t3())
-                            .hover(|s| s.text_color(theme::t1()))
                             .child(crate::i18n::t("mosaic.select"))
-                            .child(render_icon(Icon::ChevronRight, theme::ICON_XS, theme::t3()))
+                            .child(
+                                render_icon(Icon::ChevronRight, theme::ICON_XS, theme::t3()).when(
+                                    live,
+                                    |icon| {
+                                        icon.group_hover("mosaic-day-select", |s| {
+                                            s.text_color(theme::t1())
+                                        })
+                                    },
+                                ),
+                            )
                             // Keep the press from starting the surface's
                             // marquee, whose still release clears the selection.
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                             .on_click(cx.listener(move |this, _: &ClickEvent, _w, cx| {
                                 this.select_mosaic_range(items.clone(), cx);
-                            })),
-                    ),
+                            }))
+                    }),
             )
             .into_any_element()
     }

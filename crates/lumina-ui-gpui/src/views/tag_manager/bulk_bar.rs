@@ -23,19 +23,24 @@ pub(super) fn render_bulk_bar(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> i
         .items_center()
         .gap_2()
         .border_t_1()
-        .border_color(theme::line_2())
+        .border_color(theme::line_rim())
         .bg(theme::bg_float())
+        .shadow_md()
         .child(
             div()
                 .flex_1()
+                .font_family(theme::FONT_SANS)
+                .font_features(theme::tabular_figures())
                 .text_size(theme::TEXT_SMALL)
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(theme::t1())
-                .child(format!("{n} selected")),
+                .child(format!("{} selected", crate::i18n::count(n))),
         )
         .child(
             theme::control_primary("merge-tags-btn")
                 .debug_selector(|| "merge-tags-btn".to_string())
+                .role(Role::Button)
+                .aria_label(format!("Merge into “{target}”"))
                 .tooltip(theme::tooltip_label(format!("Merge into “{target}” (⌘M)")))
                 .child("Merge")
                 .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
@@ -45,6 +50,7 @@ pub(super) fn render_bulk_bar(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> i
         .child(
             div()
                 .id("bulk-delete-tags-btn")
+                .group("tag-bulk-delete")
                 .debug_selector(|| "bulk-delete-tags-btn".to_string())
                 .role(Role::Button)
                 .aria_label(t("tags.bulk_delete_tooltip").replace("{n}", &n.to_string()))
@@ -57,8 +63,11 @@ pub(super) fn render_bulk_bar(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> i
                 .items_center()
                 .justify_center()
                 .cursor_pointer()
-                .hover(|s| s.bg(theme::danger_soft()))
-                .child(render_icon(Icon::Trash, theme::ICON_SM, theme::danger()))
+                .hover(|s| s.bg(theme::danger_surface()))
+                .child(
+                    render_icon(Icon::Trash, theme::ICON_SM, theme::danger())
+                        .group_hover("tag-bulk-delete", |s| s.text_color(theme::on_danger())),
+                )
                 .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
                     this.bulk_delete_tags(selected.clone(), cx);
                 })),
@@ -66,6 +75,7 @@ pub(super) fn render_bulk_bar(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> i
         .child(
             div()
                 .id("clear-tag-selection-btn")
+                .group("tag-bulk-clear")
                 .debug_selector(|| "clear-tag-selection-btn".to_string())
                 .role(Role::Button)
                 .aria_label("Deselect all")
@@ -77,7 +87,10 @@ pub(super) fn render_bulk_bar(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> i
                 .justify_center()
                 .cursor_pointer()
                 .hover(|s| s.bg(theme::bg_3()))
-                .child(render_icon(Icon::X, theme::ICON_SM, theme::t2()))
+                .child(
+                    render_icon(Icon::X, theme::ICON_SM, theme::t2())
+                        .group_hover("tag-bulk-clear", |s| s.text_color(theme::t1())),
+                )
                 .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
                     this.clear_tag_manager_selection(cx);
                 })),

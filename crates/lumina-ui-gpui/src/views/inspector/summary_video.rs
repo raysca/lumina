@@ -185,7 +185,13 @@ fn chapter_row(weak_app: WeakEntity<LuminaApp>, row: ChapterRow) -> Stateful<Div
         } else {
             theme::bg_0()
         })
-        .hover(|s| s.bg(theme::bg_3()))
+        .hover(move |s| {
+            if row.current {
+                s
+            } else {
+                s.bg(theme::bg_2()).border_color(theme::line_2())
+            }
+        })
         .cursor_pointer()
         .flex()
         .flex_row()

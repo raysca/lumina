@@ -92,18 +92,30 @@ pub(super) fn picker(
     icon: Option<Icon>,
     label: impl Into<SharedString>,
     focused: bool,
+    expanded: bool,
     target: DraftFocus,
     cx: &mut Context<LuminaApp>,
 ) -> Stateful<Div> {
     let sel = selector.clone();
+    let label: SharedString = label.into();
     theme::control(ElementId::Name(selector.into()))
+        .group("builder-picker")
         .debug_selector(move || sel.clone())
+        .role(Role::Button)
+        .aria_label(label.clone())
+        .aria_expanded(expanded)
         .justify_between()
         .gap_2()
         .border_color(ring(focused))
-        .children(icon.map(|icon| render_icon(icon, theme::ICON_SM, theme::t2())))
-        .child(fill_and_truncate(div()).child(label.into()))
-        .child(render_icon(Icon::ChevronDown, theme::ICON_SM, theme::t2()))
+        .children(icon.map(|icon| {
+            render_icon(icon, theme::ICON_SM, theme::t2())
+                .group_hover("builder-picker", |s| s.text_color(theme::t1()))
+        }))
+        .child(fill_and_truncate(div()).child(label))
+        .child(
+            render_icon(Icon::ChevronDown, theme::ICON_SM, theme::t2())
+                .group_hover("builder-picker", |s| s.text_color(theme::t1())),
+        )
         .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
             this.toggle_draft_popup(target, cx);
         }))
@@ -129,6 +141,13 @@ pub(super) fn text_field(
     theme::field(ElementId::Name(selector.into()))
         .debug_selector(move || sel.clone())
         .border_color(ring(focused))
+        .hover(move |s| {
+            if focused {
+                s
+            } else {
+                s.border_color(theme::line_2())
+            }
+        })
         .child(fill_and_truncate(content).debug_selector(move || text_sel.clone()))
         .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
             this.set_draft_focus(target, cx);
@@ -163,6 +182,7 @@ pub(super) fn render_popup(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> AnyE
     let empty = options.is_empty();
     theme::menu("album-builder-popup")
         .debug_selector(|| "album-builder-popup".to_string())
+        .role(Role::Menu)
         .max_h(px(200.0))
         .overflow_y_scroll()
         .children(options.into_iter().enumerate().map(|(i, label)| {
@@ -171,6 +191,8 @@ pub(super) fn render_popup(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> AnyE
                 i == popup.highlight,
             )
             .debug_selector(move || format!("album-builder-option-{i}"))
+            .role(Role::MenuItem)
+            .aria_label(label.clone())
             .child(label)
             .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
                 this.pick_draft_option(i, cx);
@@ -210,6 +232,7 @@ pub(super) fn square_button(
 ) -> Stateful<Div> {
     let sel = selector.clone();
     theme::control(ElementId::Name(selector.into()))
+        .group("builder-square-btn")
         .debug_selector(move || sel.clone())
         .role(Role::Button)
         .aria_label(tooltip)
@@ -220,7 +243,10 @@ pub(super) fn square_button(
         .justify_center()
         .border_color(ring(focused))
         .tooltip(theme::tooltip_label(tooltip))
-        .child(render_icon(icon, theme::ICON_SM, theme::t2()))
+        .child(
+            render_icon(icon, theme::ICON_SM, theme::t2())
+                .group_hover("builder-square-btn", |s| s.text_color(theme::t1())),
+        )
         .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| on_click(this, cx)))
 }
 
@@ -239,12 +265,12 @@ fn hits_badge(selector: String, count: Option<usize>) -> AnyElement {
         .rounded_full()
         .border_1()
         .border_color(if zero {
-            theme::danger_outline()
+            theme::danger_border()
         } else {
             theme::line()
         })
         .bg(if zero {
-            theme::danger_soft()
+            theme::danger_surface()
         } else {
             theme::bg_1()
         })
@@ -253,7 +279,11 @@ fn hits_badge(selector: String, count: Option<usize>) -> AnyElement {
         .font_family(theme::FONT_SANS)
         .font_features(theme::tabular_figures())
         .text_size(theme::TEXT_CAPTION)
-        .text_color(if zero { theme::danger() } else { theme::t2() })
+        .text_color(if zero {
+            theme::on_danger()
+        } else {
+            theme::t2()
+        })
         .child(label)
         .into_any_element()
 }
@@ -269,20 +299,37 @@ fn rating_stars(
     let i = scope.index();
     let value: i64 = row.text.parse().unwrap_or(0);
     let buttons = (1..=5i64).map(|n| {
-        let (icon, color) = if n <= value {
-            (Icon::StarFilled, theme::accent())
+        let filled = n <= value;
+        let (icon, color) = if filled {
+            (Icon::StarFilled, theme::rating())
         } else {
-            (Icon::Star, theme::t3())
+            (Icon::Star, theme::rating_unset())
         };
         let star_id = format!("{prefix}-star-{i}-{n}");
         let star_sel = star_id.clone();
         div()
             .id(ElementId::Name(star_id.into()))
+            .group("builder-star")
             .debug_selector(move || star_sel.clone())
             .role(Role::Button)
             .aria_label(plural("smart_album.stars", n as usize))
+            .aria_toggled(if filled {
+                Toggled::True
+            } else {
+                Toggled::False
+            })
+            .size(px(20.0))
+            .rounded(theme::RADIUS_SM)
+            .flex()
+            .items_center()
+            .justify_center()
+            .hover(|s| s.bg(theme::bg_2()))
             .cursor_pointer()
-            .child(render_icon(icon, theme::ICON_SM, color))
+            .child(
+                render_icon(icon, theme::ICON_SM, color).when(!filled, |svg| {
+                    svg.group_hover("builder-star", |s| s.text_color(theme::rating()))
+                }),
+            )
             .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
                 cx.stop_propagation();
                 match scope {
@@ -320,6 +367,7 @@ fn keyword_tokens(
     scope: RowScope,
     row: &DraftRow,
     focused: bool,
+    expanded: bool,
     highlight: Option<usize>,
     cx: &mut Context<LuminaApp>,
 ) -> Stateful<Div> {
@@ -354,6 +402,12 @@ fn keyword_tokens(
                     .debug_selector(move || remove_sel.clone())
                     .role(Role::Button)
                     .aria_label(t_with("smart_album.remove_keyword", &[tag]))
+                    .size(px(16.0))
+                    .rounded_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .hover(|s| s.bg(theme::accent_soft()))
                     .cursor_pointer()
                     .child(render_icon(Icon::X, theme::ICON_XS, theme::accent()))
                     .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
@@ -372,6 +426,9 @@ fn keyword_tokens(
     div()
         .id(ElementId::Name(sel.clone().into()))
         .debug_selector(move || sel.clone())
+        .role(Role::Button)
+        .aria_label(t("smart_album.add_keyword"))
+        .aria_expanded(expanded)
         .flex_1()
         .min_h(px(36.0))
         .py(px(5.0))
@@ -380,6 +437,13 @@ fn keyword_tokens(
         .bg(theme::bg_0())
         .border_1()
         .border_color(ring(focused))
+        .hover(move |s| {
+            if focused {
+                s
+            } else {
+                s.border_color(theme::line_2())
+            }
+        })
         .flex()
         .flex_row()
         .flex_wrap()
@@ -426,11 +490,9 @@ fn render_scoped_row(
     let unit_focus = scope.unit_focus();
     let remove_focus = scope.remove_focus();
 
-    let popup_here = app.album_draft.popup.is_some_and(|p| {
-        p.target == field_focus
-            || p.target == op_focus
-            || p.target == value_focus
-            || p.target == unit_focus
+    let popup_target = app.album_draft.popup.map(|p| p.target);
+    let popup_here = popup_target.is_some_and(|target| {
+        target == field_focus || target == op_focus || target == value_focus || target == unit_focus
     });
 
     let value: AnyElement = match kind {
@@ -438,10 +500,15 @@ fn render_scoped_row(
         ValueKind::Choice(_) if row.field == RuleField::Rating => {
             rating_stars(scope, row, focus == value_focus, cx).into_any_element()
         }
-        ValueKind::TagList => {
-            keyword_tokens(scope, row, focus == value_focus, app.album_draft.token, cx)
-                .into_any_element()
-        }
+        ValueKind::TagList => keyword_tokens(
+            scope,
+            row,
+            focus == value_focus,
+            popup_target == Some(value_focus),
+            app.album_draft.token,
+            cx,
+        )
+        .into_any_element(),
         ValueKind::Choice(_) | ValueKind::Tags | ValueKind::Camera => {
             let label = match row.display_value() {
                 value if value.is_empty() => kind.placeholder().to_string(),
@@ -464,6 +531,7 @@ fn render_scoped_row(
                 icon,
                 label,
                 focus == value_focus,
+                popup_target == Some(value_focus),
                 value_focus,
                 cx,
             ))
@@ -539,6 +607,7 @@ fn render_scoped_row(
                         Some(field_icon(&row.field)),
                         field_label(&row.field),
                         focus == field_focus,
+                        popup_target == Some(field_focus),
                         field_focus,
                         cx,
                     ))
@@ -552,6 +621,7 @@ fn render_scoped_row(
                         None,
                         operator_label(&row.field, &row.operator),
                         focus == op_focus,
+                        popup_target == Some(op_focus),
                         op_focus,
                         cx,
                     ))
@@ -567,6 +637,7 @@ fn render_scoped_row(
                             None,
                             row.unit.label(),
                             focus == unit_focus,
+                            popup_target == Some(unit_focus),
                             unit_focus,
                             cx,
                         ))
@@ -621,13 +692,12 @@ pub(super) fn render_sub_group(
             let first = children.len().saturating_sub(row_count);
             *row_bounds.borrow_mut() = children[first..].to_vec();
         })
-        .ml(px(14.0))
+        .ml(px(16.0))
         .p(px(12.0))
         .rounded(theme::RADIUS_LG)
-        .bg(theme::bg_1())
+        .bg(theme::bg_0())
         .border_1()
-        .border_color(theme::line_2())
-        .border_l_2()
+        .border_color(theme::line())
         .flex()
         .flex_col()
         .gap(px(10.0))
@@ -646,13 +716,6 @@ pub(super) fn render_sub_group(
                         .gap(px(8.0))
                         .text_size(theme::TEXT_SMALL)
                         .text_color(theme::t2())
-                        .child(
-                            div()
-                                .w(px(3.0))
-                                .h(px(14.0))
-                                .rounded_full()
-                                .bg(theme::accent()),
-                        )
                         .child(t("smart_album.group_match_prefix"))
                         .child(
                             picker(
@@ -660,6 +723,7 @@ pub(super) fn render_sub_group(
                                 None,
                                 match_label(group.match_mode),
                                 focus == DraftFocus::GroupMatch,
+                                popup_on_group_match,
                                 DraftFocus::GroupMatch,
                                 cx,
                             )
