@@ -65,38 +65,94 @@ fn group(rows: impl IntoIterator<Item = Div>) -> Div {
 /// One row: the label column takes the free width; `controls` sit on the
 /// right, 24 px away. 43.5 tall, or 62.5 with a description.
 pub(super) fn row(label: &'static str, description: Option<&'static str>, controls: Div) -> Div {
+    labelled_row(label_column(label, description, None), controls)
+}
+
+/// A row about a file or folder: the label, an optional description, then
+/// the full path as a caption line. The path is shortened in the middle,
+/// keeping its start and end; its tooltip and VoiceOver name give all of it.
+pub(super) fn path_row(
+    label: &'static str,
+    description: Option<&'static str>,
+    id: &'static str,
+    path: String,
+    controls: Div,
+) -> Div {
+    labelled_row(
+        label_column(label, description, Some(path_line(id, path))),
+        controls,
+    )
+}
+
+fn labelled_row(label_column: Div, controls: Div) -> Div {
     div()
         .min_h(px(43.5))
         .flex()
         .flex_row()
         .items_center()
         .gap(px(24.0))
+        .child(label_column)
+        .child(controls)
+}
+
+/// The label, then the description and the path (if any) under it.
+fn label_column(
+    label: &'static str,
+    description: Option<&'static str>,
+    path: Option<Stateful<Div>>,
+) -> Div {
+    let lines = description.is_some() || path.is_some();
+    div()
+        .flex_1()
+        // The label column keeps room for the longest label; past that it
+        // gives way (a path line shortens) so the controls stay in the card.
+        .min_w(px(160.0))
+        .flex()
+        .flex_col()
+        .when(lines, |s| s.py(px(14.0)))
         .child(
             div()
-                .flex_1()
-                // A long path squeezes its pill, not the label: room for a
-                // one-line description beside it.
-                .min_w(px(240.0))
-                .flex()
-                .flex_col()
-                .when(description.is_some(), |s| s.py(px(14.0)))
-                .child(
-                    div()
-                        .text_size(theme::TEXT_BODY)
-                        .line_height(px(18.0))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(theme::t1())
-                        .child(label),
-                )
-                .children(description.map(|text| {
-                    div()
-                        .text_size(theme::TEXT_SMALL)
-                        .line_height(px(16.0))
-                        .text_color(theme::t2())
-                        .child(text)
-                })),
+                .text_size(theme::TEXT_BODY)
+                .line_height(px(18.0))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(theme::t1())
+                .child(label),
         )
-        .child(controls)
+        .children(description.map(|text| {
+            div()
+                .text_size(theme::TEXT_SMALL)
+                .line_height(px(16.0))
+                .text_color(theme::t2())
+                .child(text)
+        }))
+        .children(path)
+}
+
+/// A path as one caption line, shortened in the middle. Tests read it as
+/// `<id>-text:<path>`.
+fn path_line(id: &'static str, path: String) -> Stateful<Div> {
+    let marker = path.clone();
+    div()
+        .id(id)
+        .debug_selector(move || id.to_string())
+        .role(Role::Label)
+        .aria_label(SharedString::from(path.clone()))
+        .tooltip(theme::tooltip_label(path.clone()))
+        .min_w_0()
+        .child(
+            div()
+                .debug_selector(move || format!("{id}-text:{marker}"))
+                .min_w_0()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis_middle()
+                .font_family(theme::FONT_SANS)
+                .font_features(theme::tabular_figures())
+                .text_size(theme::TEXT_SMALL)
+                .line_height(px(16.0))
+                .text_color(theme::t3())
+                .child(path),
+        )
 }
 
 /// A two-line stacked row for wide multi-option controls (e.g. 4-option Theme
@@ -138,8 +194,7 @@ pub(super) fn row_stacked(
         .child(control)
 }
 
-/// The controls of a row, 8 px apart. It may shrink (a path pill
-/// truncates); its buttons do not.
+/// The controls of a row, 8 px apart. Its buttons never shrink.
 pub(super) fn controls() -> Div {
     div()
         .min_w_0()
@@ -161,41 +216,6 @@ pub(super) fn value(text: &str, mono: bool) -> Div {
     } else {
         v.text_size(theme::TEXT_SMALL).text_color(theme::t1())
     }
-}
-
-/// A path in a 34 px pill with a folder icon. It truncates from the start,
-/// keeping the folder name, and its tooltip shows the full path.
-pub(super) fn path_pill(id: &'static str, path: String) -> Stateful<Div> {
-    let marker = path.clone();
-    div()
-        .id(id)
-        .debug_selector(move || id.to_string())
-        .tooltip(theme::tooltip_label(path.clone()))
-        .h(px(34.0))
-        .min_w_0()
-        .px(px(11.0))
-        .flex()
-        .flex_row()
-        .items_center()
-        .gap(px(8.0))
-        .rounded(theme::RADIUS_LG)
-        .border_1()
-        .border_color(theme::line_2())
-        .bg(theme::bg_0())
-        .child(render_icon(Icon::Folder, theme::ICON_SM, theme::t3()).flex_shrink_0())
-        .child(
-            div()
-                // Tests read the path as `<id>-text:<path>`.
-                .debug_selector(move || format!("{id}-text:{marker}"))
-                .min_w_0()
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .text_ellipsis_start()
-                .font_family(theme::FONT_MONO)
-                .text_size(theme::TEXT_SMALL)
-                .text_color(theme::t2())
-                .child(path),
-        )
 }
 
 /// A 34 px row button (`bg_3`, `line_2` outline, 12.5/500), with an

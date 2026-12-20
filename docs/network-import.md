@@ -88,9 +88,9 @@ on it if it was showing at quit and the list still has rows.
 
 The screen groups rows into Active, Needs attention (paused and failed),
 Queued and Completed (newest first). Each header has an action: Pause all,
-Retry all (failures that can be retried; also Retry Failed Downloads in the
-command palette), Clear queue (waiting rows only) and View all (the
-Downloaded album). A failed row shows its message and when it was last
+Retry failed (failures that can be retried; also Retry Failed Downloads in
+the command palette), Clear queue (waiting rows only) and Show in Library
+(the Downloaded album). A failed row shows its message and when it was last
 tried. Queued rows can move up one place (the arrow, or ⌥⌘↑); there is no
 dragging. A completed row has Show in Library and a "…" menu with Show in
 Library, Download Again (rows already in the library) and Remove from List.

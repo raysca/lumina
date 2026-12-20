@@ -413,8 +413,8 @@ fn settings_rows_match_design_heights() {
     );
     assert_eq!(
         height(vcx, "settings-path-library"),
-        34.0,
-        "the library path pill is 34 tall"
+        16.0,
+        "the library path is one 16 px caption line"
     );
 }
 
@@ -445,16 +445,18 @@ fn long_library_path_truncates_inside_its_row() {
     let row = vcx
         .debug_bounds("settings-row-library")
         .expect("the library row renders");
-    let pill = vcx
+    let path = vcx
         .debug_bounds("settings-path-library")
-        .expect("the path pill renders");
+        .expect("the path line renders");
     let button = vcx
         .debug_bounds("preferences-change-library")
         .expect("Open Another… renders");
     assert!(
-        pill.left() > row.left() + gpui::px(100.0) && pill.right() <= button.left(),
-        "a long path truncates: the pill leaves room for the label and ends before \
-         the button, row {row:?}, pill {pill:?}, button {button:?}"
+        path.left() == row.left()
+            && path.top() >= row.top() + gpui::px(30.0)
+            && path.right() <= button.left(),
+        "a long path truncates under the label and ends before the button, \
+         row {row:?}, path {path:?}, button {button:?}"
     );
     assert!(
         button.right() <= row.right(),
@@ -471,14 +473,14 @@ fn long_library_path_truncates_inside_its_row() {
         row.size.height
     );
 
-    vcx.simulate_mouse_move(pill.center(), None, gpui::Modifiers::default());
+    vcx.simulate_mouse_move(path.center(), None, gpui::Modifiers::default());
     vcx.background_executor
         .advance_clock(std::time::Duration::from_millis(600));
     vcx.run_until_parked();
     render_ui(vcx);
     assert!(
         vcx.debug_bounds(leak(tooltip)).is_some(),
-        "hovering the truncated pill shows the full path in a tooltip"
+        "hovering the truncated path shows all of it in a tooltip"
     );
 
     // At the minimum window every row keeps its controls inside it.
@@ -490,7 +492,7 @@ fn long_library_path_truncates_inside_its_row() {
             .debug_bounds(control)
             .unwrap_or_else(|| panic!("{control} renders"));
         assert!(
-            control.left() >= row.left() + gpui::px(240.0)
+            control.left() >= row.left() + gpui::px(160.0)
                 && control.right() <= row.right()
                 && control.top() >= row.top()
                 && control.bottom() <= row.bottom(),
@@ -502,17 +504,38 @@ fn long_library_path_truncates_inside_its_row() {
     click(vcx, "settings-category-general");
     inside(vcx, "settings-row-editor", "preferences-choose-editor");
     click(vcx, "settings-category-storage");
-    for (row, control) in [
-        ("settings-row-cache", "settings-path-cache"),
-        ("settings-row-cache", "preferences-reveal-cache"),
-        ("settings-row-cache-size", "preferences-clear-cache"),
-        ("settings-row-config", "settings-path-config"),
-        ("settings-row-config", "preferences-reveal-config"),
-        ("settings-row-logs", "settings-path-logs"),
-        ("settings-row-logs", "preferences-reveal-logs"),
+    for (row, path, control) in [
+        (
+            "settings-row-cache",
+            "settings-path-cache",
+            "preferences-reveal-cache",
+        ),
+        (
+            "settings-row-config",
+            "settings-path-config",
+            "preferences-reveal-config",
+        ),
+        (
+            "settings-row-logs",
+            "settings-path-logs",
+            "preferences-reveal-logs",
+        ),
     ] {
         inside(vcx, row, control);
+        let path = vcx.debug_bounds(path).expect("the path line renders");
+        let control = vcx.debug_bounds(control).expect("the button renders");
+        assert!(
+            path.right() <= control.left(),
+            "the path line ends before its button, {path:?} vs {control:?}"
+        );
     }
+    inside(vcx, "settings-row-cache-size", "preferences-clear-cache");
+
+    // The Settings window's own minimum (app/windows.rs): the size text
+    // gives way so Rescan Library stays in its row.
+    vcx.simulate_resize(gpui::size(gpui::px(720.0), gpui::px(520.0)));
+    click(vcx, "settings-category-library");
+    inside(vcx, "settings-row-library-size", "preferences-rescan");
 }
 
 #[core::prelude::v1::test]
@@ -1122,7 +1145,7 @@ fn settings_has_library_downloads_and_storage_categories() {
         "the sidebar runs General, Library, Downloads, Storage, About: {tops:?}"
     );
     assert!(
-        vcx.debug_bounds("page-meta-text:Launch and external editor")
+        vcx.debug_bounds("page-meta-text:Appearance, launch and external editor")
             .is_some(),
         "General's meta no longer mentions the library"
     );
@@ -1433,13 +1456,16 @@ fn storage_card_shows_segments() {
         ("cache", 1024),
     ];
     let sum: u64 = parts.iter().map(|(_, b)| b).sum();
-    // With the volume known the segments are the library's share of it (the
-    // rest is the empty track); without it, a breakdown of the four parts.
-    for (capacity, whole, why) in [
-        (None, sum, "with no volume reading"),
+    // With the volume known the segments are shares of it (free space is the
+    // empty track); without it, a breakdown of the four parts. `other` is
+    // the rest of the volume's used space, so the filled bar
+    // matches the header's "X of Y used".
+    for (capacity, whole, other, why) in [
+        (None, sum, None, "with no volume reading"),
         (
             Some((4 * sum, sum)),
             4 * sum,
+            Some(2 * sum),
             "on a volume four times the library",
         ),
         // A volume reading smaller than the library's files (stale or odd)
@@ -1447,6 +1473,7 @@ fn storage_card_shows_segments() {
         (
             Some((sum / 2, 0)),
             sum,
+            None,
             "on a volume reading smaller than the library",
         ),
     ] {
@@ -1466,6 +1493,19 @@ fn storage_card_shows_segments() {
                 "{why}, the {name} segment is {bytes} of {whole} bytes of the bar: {:?} vs {want}",
                 seg.size.width
             );
+        }
+        let seg = vcx.debug_bounds("settings-storage-seg-other");
+        match other {
+            Some(bytes) => {
+                let seg = seg.unwrap_or_else(|| panic!("{why}, an Other files segment renders"));
+                let want = f32::from(bar.size.width) * bytes as f32 / whole as f32;
+                assert!(
+                    (f32::from(seg.size.width) - want).abs() <= 1.0,
+                    "{why}, Other files is {bytes} of {whole} bytes: {:?} vs {want}",
+                    seg.size.width
+                );
+            }
+            None => assert!(seg.is_none(), "{why}, there is no Other files segment"),
         }
     }
     view.update(vcx, |app, _| {
@@ -1512,9 +1552,9 @@ fn storage_card_shows_segments() {
     );
 
     assert!(
-        vcx.debug_bounds("settings-storage-clear-cache-text:Clear cache · 1.0 KB")
+        vcx.debug_bounds("settings-storage-clear-cache-text:Clear Cache · 1.0 KB")
             .is_some(),
-        "the Clear cache button names the cache size"
+        "the Clear Cache button names the cache size"
     );
     click(vcx, "settings-storage-clear-cache");
     render_ui(vcx);

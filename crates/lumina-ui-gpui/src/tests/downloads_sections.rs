@@ -118,9 +118,18 @@ fn downloads_screen_groups_rows() {
             "a queued row after the first has Move up",
         ),
         ("downloads-screen-more-6", "a completed row has the … menu"),
-        ("downloads-section-attention-action", "Retry all"),
-        ("downloads-section-queued-action", "Clear queue"),
-        ("downloads-section-completed-action", "View all"),
+        (
+            "downloads-section-attention-action-text:Retry failed",
+            "the attention header's action names what it retries",
+        ),
+        (
+            "downloads-section-queued-action-text:Clear queue",
+            "Clear queue",
+        ),
+        (
+            "downloads-section-completed-action-text:Show in Library",
+            "the completed header's action says where it goes",
+        ),
     ] {
         assert!(marker(vcx, selector.into()), "{why} ({selector})");
     }

@@ -35,7 +35,7 @@ fn category(tab: PreferencesTab) -> Category {
             label: "General",
             icon: Icon::Settings,
             selector: "settings-category-general",
-            meta: "Launch and external editor",
+            meta: "Appearance, launch and external editor",
         },
         PreferencesTab::Library => Category {
             label: "Library",

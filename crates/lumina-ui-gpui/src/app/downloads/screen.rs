@@ -1,4 +1,4 @@
-//! Actions only the Downloads screen offers: Move up, Retry all, Clear
+//! Actions only the Downloads screen offers: Move up, Retry failed, Clear
 //! queue, the completed row's "…" menu, and the screen's keys.
 
 use gpui::*;
@@ -80,7 +80,7 @@ impl LuminaApp {
         .detach();
     }
 
-    /// Retry all (the Needs attention header, ⌘K Retry Failed Downloads):
+    /// Retry failed (the Needs attention header, ⌘K Retry Failed Downloads):
     /// every failure that can be retried, back to the queue in list order.
     pub fn retry_all_downloads(&mut self, cx: &mut Context<Self>) {
         let failed: Vec<(i64, bool)> = self

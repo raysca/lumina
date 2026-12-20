@@ -1,6 +1,7 @@
 //! Settings › Library's storage card: what the library
-//! takes on disk, as a stacked bar of photos, videos, downloads and the
-//! thumbnail cache, a legend, and Clear cache.
+//! takes on disk, as a stacked bar of photos, videos, downloads, the
+//! thumbnail cache and (with the volume known) the volume's other files, a
+//! legend, and Clear cache.
 
 use gpui::*;
 
@@ -28,7 +29,7 @@ pub(super) fn render_storage_card(
     let (summary, cache) = (storage.summary, storage.cache.bytes);
     // ponytail: the design names no chart colours; the label blue and
     // purple stand in for its chart-blue and chart-violet.
-    let parts = [
+    let mut parts = vec![
         Part {
             name: "photos",
             label: "Photos",
@@ -63,14 +64,32 @@ pub(super) fn render_storage_card(
         ),
         None => format_bytes(storage.library_bytes()),
     };
-    // With the volume known, the segments are the library's share of it,
-    // matching "X of Y used", and the rest of the bar is the bg-3 track.
-    // Without it the bar is a breakdown of these four parts.
+    // With the volume known, the segments are the library's parts plus
+    // Other files, together the "X of Y used"; the free space is the bg-3
+    // track. Without it the bar is a breakdown of the library's four parts.
     let sum: u64 = parts.iter().map(|p| p.bytes).sum();
     let whole = match storage.capacity {
         Some((total, _)) => total.max(sum),
         None => sum,
     };
+    // Everything else on the volume, so the filled bar is the "X used" the
+    // header reads rather than a sliver for the library alone.
+    if let Some((total, available)) = storage.capacity {
+        let other = total.saturating_sub(available).saturating_sub(sum);
+        if other > 0 {
+            parts.push(Part {
+                name: "other",
+                label: "Other files",
+                // Half-strength `t3`: it reads on the track yet stays
+                // apart from Cache's full `t3`.
+                color: Rgba {
+                    a: 0.5,
+                    ..theme::t3()
+                },
+                bytes: other,
+            });
+        }
+    }
     let bar = div()
         .debug_selector(|| "settings-storage-bar".to_string())
         .w_full()
@@ -93,7 +112,9 @@ pub(super) fn render_storage_card(
         .flex()
         .flex_row()
         .flex_wrap()
-        .gap(px(16.0))
+        // A narrow window wraps the legend; its lines sit close together.
+        .gap_x(px(16.0))
+        .gap_y(px(6.0))
         .children(parts.iter().map(|p| {
             let marker = format!("{} {}", p.label, format_bytes(p.bytes));
             div()
@@ -122,7 +143,7 @@ pub(super) fn render_storage_card(
     let clear_label = if app.preferences_cache_job.clearing {
         "Clearing…".to_string()
     } else {
-        format!("Clear cache · {}", format_bytes(cache))
+        format!("Clear Cache · {}", format_bytes(cache))
     };
     let clear_marker = clear_label.clone();
     let button = SettingsButton::StorageCardClear;
@@ -178,6 +199,8 @@ pub(super) fn render_storage_card(
                 .child(
                     div()
                         .flex_1()
+                        .min_w_0()
+                        .truncate()
                         .text_size(theme::TEXT_BODY)
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(theme::t1())
@@ -187,22 +210,18 @@ pub(super) fn render_storage_card(
                     let marker = used.clone();
                     div()
                         .debug_selector(move || format!("settings-storage-used-text:{marker}"))
+                        // A narrow window cuts it rather than wrapping it.
+                        .min_w_0()
+                        .truncate()
                         .font_family(theme::FONT_SANS)
                         .font_features(theme::tabular_figures())
                         .text_size(theme::TEXT_SMALL)
                         .text_color(theme::t2())
                         .child(used)
-                }),
-        )
-        .child(bar)
-        .child(
-            div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .gap(px(16.0))
-                .child(legend)
+                })
+                // In the header, so the legend below has the full width.
                 .child(clear),
         )
+        .child(bar)
+        .child(legend)
 }

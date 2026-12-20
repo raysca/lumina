@@ -3,7 +3,7 @@
 
 use gpui::*;
 
-use super::rows::{controls, path_pill, row, row_button, section, value};
+use super::rows::{controls, path_row, row, row_button, section, value};
 use super::storage_card::render_storage_card;
 use crate::app::preferences::SettingsButton;
 use crate::app::types::format_bytes;
@@ -59,18 +59,18 @@ pub(super) fn render_library(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> An
             "LIBRARY",
             None,
             [
-                row(
+                path_row(
                     "Library location",
-                    Some("The folder this library lives in."),
-                    controls()
-                        .child(path_pill("settings-path-library", app.library_path_label()))
-                        .child(row_button(
-                            app,
-                            cx,
-                            SettingsButton::OpenAnother,
-                            "Open Another…",
-                            None,
-                        )),
+                    None,
+                    "settings-path-library",
+                    app.library_path_label(),
+                    controls().child(row_button(
+                        app,
+                        cx,
+                        SettingsButton::OpenAnother,
+                        "Open Another…",
+                        None,
+                    )),
                 )
                 .debug_selector(|| "settings-row-library".to_string()),
                 row(
@@ -79,6 +79,8 @@ pub(super) fn render_library(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> An
                     controls()
                         .child(
                             div()
+                                // The label stops at its minimum first; only a
+                                // very narrow window cuts this.
                                 .min_w_0()
                                 .debug_selector(|| "preferences-indexed".to_string())
                                 .child(value(&size, true).debug_selector(move || {

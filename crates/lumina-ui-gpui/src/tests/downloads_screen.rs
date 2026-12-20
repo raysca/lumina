@@ -126,7 +126,7 @@ fn downloads_screen_replaces_grid() {
 }
 
 #[core::prelude::v1::test]
-fn downloads_meta_adds_paused_and_speed() {
+fn downloads_meta_adds_paused_but_not_speed() {
     let (_dir, engine, fake, mut cx) = queue_app("dls_meta");
     let (view, vcx) = app_with_library(&mut cx, engine);
     install(&view, vcx, &fake);
@@ -139,8 +139,23 @@ fn downloads_meta_adds_paused_and_speed() {
     });
     render_ui(vcx);
     assert!(
-        meta_marker(vcx, "1 downloading · 1 paused · 24.8 MB/s"),
-        "the combined speed joins the meta once known"
+        meta_marker(vcx, "1 downloading · 1 paused"),
+        "the meta counts states; the speed is the status bar's alone"
+    );
+    assert!(
+        marker(
+            vcx,
+            "downloads-row-meta-text:example.com · resumes from the start".into()
+        ),
+        "a paused card says it restarts"
+    );
+    assert!(
+        marker(vcx, "downloads-screen-track-1".into()),
+        "a running card has its progress track"
+    );
+    assert!(
+        !marker(vcx, "downloads-screen-track-2".into()),
+        "a paused card shows no empty track: it restarts from zero"
     );
 }
 
@@ -437,6 +452,23 @@ fn download_filter_chips_count_and_filter() {
         "below 900 px the limits text hides first"
     );
     assert!(marker(vcx, "downloads-filter-completed".into()));
+
+    // An empty filter recedes: no "0" beside it, unless it is selected.
+    set_rows(&view, vcx, &[DownloadState::Done]);
+    render_ui(vcx);
+    assert!(
+        marker(vcx, "downloads-filter-all-count".into()),
+        "a filter with rows shows its count"
+    );
+    assert!(
+        !marker(vcx, "downloads-filter-downloading-count".into()),
+        "an empty filter shows no 0"
+    );
+    click(vcx, "downloads-filter-downloading");
+    assert!(
+        marker(vcx, "downloads-filter-downloading-count".into()),
+        "the selected filter shows its count, even 0"
+    );
 }
 
 const MB: u64 = 1024 * 1024;

@@ -3,7 +3,7 @@
 
 use gpui::*;
 
-use super::rows::{controls, path_pill, row, row_button, section};
+use super::rows::{controls, path_row, row, row_button, section};
 use super::tilde;
 use crate::app::preferences::SettingsButton;
 use crate::app::LuminaApp;
@@ -16,18 +16,18 @@ pub(super) fn render_downloads(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> 
         section(
             "SAVING",
             None,
-            [row(
+            [path_row(
                 "Downloads go to",
                 Some("Each download is filed by date and added to the library."),
-                controls()
-                    .child(path_pill("settings-downloads-path", tilde(&folder)))
-                    .child(row_button(
-                        app,
-                        cx,
-                        SettingsButton::RevealDownloads,
-                        crate::i18n::platform::SHOW,
-                        None,
-                    )),
+                "settings-downloads-path",
+                tilde(&folder),
+                controls().child(row_button(
+                    app,
+                    cx,
+                    SettingsButton::RevealDownloads,
+                    crate::i18n::platform::SHOW,
+                    None,
+                )),
             )
             .debug_selector(|| "settings-row-downloads-path".to_string())],
         )

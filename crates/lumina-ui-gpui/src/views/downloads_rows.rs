@@ -159,7 +159,8 @@ fn mono(text: String, color: Rgba) -> Div {
 }
 
 /// Active and attention rows: thumbnail, title over status, a progress
-/// track and the meta line, then Pause / Resume / Retry and ✕.
+/// track (running rows only) and the meta line, then Pause / Resume /
+/// Retry and ✕.
 pub(crate) fn card_row(
     app: &LuminaApp,
     entry: &DownloadEntry,
@@ -168,6 +169,7 @@ pub(crate) fn card_row(
     let row = &entry.row;
     let id = row.id;
     let failed = row.state == DownloadState::Failed;
+    let paused = row.state == DownloadState::Paused;
     let host = host_of(&row.url).to_string();
     let progress = entry.progress.as_ref();
     let fraction = progress.and_then(|p| {
@@ -217,15 +219,16 @@ pub(crate) fn card_row(
                 parts.push(format!("{}/s", format_bytes(p.speed_bytes_per_sec)));
             }
         }
+        if paused {
+            parts.push(t("downloads.resumes_from_start"));
+        }
         parts.join(" · ")
     };
-    let track = (!failed).then(|| {
-        let fill = if row.state == DownloadState::Running {
-            theme::accent()
-        } else {
-            theme::t3()
-        };
+    // A paused download restarts from zero, so it shows no bar: an empty
+    // one would only suggest progress it doesn't keep.
+    let track = (!failed && !paused).then(|| {
         div()
+            .debug_selector(move || format!("downloads-screen-track-{id}"))
             .h(px(4.0))
             .w_full()
             .rounded(theme::RADIUS_XS)
@@ -234,7 +237,7 @@ pub(crate) fn card_row(
                 div()
                     .h_full()
                     .rounded(theme::RADIUS_XS)
-                    .bg(fill)
+                    .bg(theme::accent())
                     .w(relative(fraction.unwrap_or(0.0))),
             )
     });

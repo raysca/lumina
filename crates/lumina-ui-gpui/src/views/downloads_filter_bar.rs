@@ -1,6 +1,7 @@
 //! The Downloads screen's filter bar: one chip per [`DownloadFilter`] with
-//! its count, the concurrency limit and a settings button. ←/→ move between
-//! the chips (see `app/downloads/screen.rs`).
+//! its count (an empty one is muted and shows none), the concurrency limit
+//! and a settings button. ←/→ move between the chips (see
+//! `app/downloads/screen.rs`).
 
 use gpui::prelude::FluentBuilder;
 use gpui::*;
@@ -33,6 +34,15 @@ pub(crate) fn render(app: &LuminaApp, window: &Window, cx: &mut Context<LuminaAp
         let on = filter == selected;
         let label = t(&format!("downloads.filter_{key}"));
         let count = app.download_filter_count(filter);
+        // An empty filter stays clickable but recedes: muted, with no "0".
+        let empty = count == 0 && !on;
+        let ink = if on {
+            theme::t1()
+        } else if empty {
+            theme::t3()
+        } else {
+            theme::t2()
+        };
         theme::chip(
             SharedString::from(format!("downloads-filter-{key}")),
             ChipKind::Normal,
@@ -43,7 +53,7 @@ pub(crate) fn render(app: &LuminaApp, window: &Window, cx: &mut Context<LuminaAp
         .aria_selected(on)
         .flex_shrink_0()
         .cursor_pointer()
-        .text_color(if on { theme::t1() } else { theme::t2() })
+        .text_color(ink)
         .when(on, |chip| {
             chip.bg(theme::accent_soft()).border_color(theme::accent())
         })
@@ -55,17 +65,20 @@ pub(crate) fn render(app: &LuminaApp, window: &Window, cx: &mut Context<LuminaAp
         .child(render_icon(
             filter.icon(),
             theme::ICON_SM,
-            if on { theme::accent() } else { theme::t2() },
+            if on { theme::accent() } else { ink },
         ))
         .child(label)
-        .child(
-            div()
-                .font_family(theme::FONT_SANS)
-                .font_features(theme::tabular_figures())
-                .text_size(theme::TEXT_CAPTION)
-                .text_color(if on { theme::accent() } else { theme::t3() })
-                .child(crate::i18n::count(count)),
-        )
+        .when(!empty, |chip| {
+            chip.child(
+                div()
+                    .debug_selector(move || format!("downloads-filter-{key}-count"))
+                    .font_family(theme::FONT_SANS)
+                    .font_features(theme::tabular_figures())
+                    .text_size(theme::TEXT_CAPTION)
+                    .text_color(if on { theme::accent() } else { theme::t3() })
+                    .child(crate::i18n::count(count)),
+            )
+        })
         .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
             this.set_download_filter(filter, cx);
         }))

@@ -588,6 +588,10 @@ fn downloads_popover_shell() {
             "{gone} moved to the header or the Downloads screen"
         );
     }
+    assert!(
+        vcx.debug_bounds("downloads-header-expand").is_none(),
+        "the footer is the one way to the Downloads screen; the header has no copy of it"
+    );
 
     // Pause all, then the same button resumes all.
     click(vcx, "downloads-header-pause");
@@ -600,9 +604,9 @@ fn downloads_popover_shell() {
         "pause turns into Resume all once nothing runs"
     );
     assert!(
-        vcx.debug_bounds("downloads-header-count-text:1 active")
+        vcx.debug_bounds("downloads-header-count-text:1 paused")
             .is_some(),
-        "a paused row is still active: it sits in the Active list and the toolbar badge counts it"
+        "a paused row keeps its count (the toolbar badge counts it) but the pill says paused"
     );
     click(vcx, "downloads-header-resume");
     settle(vcx, &view, "Resume all requeues the paused row", |app| {
@@ -616,23 +620,6 @@ fn downloads_popover_shell() {
             app.selection,
             crate::views::sidebar::AlbumSelection::Downloads,
             "and opens the Downloads screen"
-        );
-    });
-    view.update(vcx, |app, cx| {
-        app.select_album(crate::views::sidebar::AlbumSelection::AllLibrary, cx);
-        app.toggle_downloads_panel(cx);
-    });
-    render_ui(vcx);
-    click(vcx, "downloads-header-expand");
-    view.update(vcx, |app, _| {
-        assert!(
-            !app.downloads.open,
-            "the header's expand closes the popover"
-        );
-        assert_eq!(
-            app.selection,
-            crate::views::sidebar::AlbumSelection::Downloads,
-            "and opens the Downloads screen too"
         );
     });
 }

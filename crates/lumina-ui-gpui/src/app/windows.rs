@@ -168,6 +168,15 @@ pub fn open_preferences_window(
             is_movable: true,
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             window_min_size: Some(size(px(720.0), px(520.0))),
+            // Like the main window: the page draws under a transparent title
+            // bar, so it follows the app's theme instead of the system's.
+            #[cfg(target_os = "macos")]
+            titlebar: Some(TitlebarOptions {
+                title: Some("General".into()),
+                appears_transparent: true,
+                traffic_light_position: Some(point(px(18.0), px(19.0))),
+            }),
+            #[cfg(not(target_os = "macos"))]
             titlebar: Some(TitlebarOptions {
                 title: Some("General".into()),
                 appears_transparent: false,

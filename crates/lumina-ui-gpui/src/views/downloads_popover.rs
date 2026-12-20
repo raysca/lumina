@@ -48,16 +48,28 @@ pub(crate) fn named_popover_button(
         .child(render_icon(icon, theme::ICON_SM, fg))
 }
 
-/// "Downloads", the "N active" pill, then Pause all (or Resume all when
-/// nothing runs and some rows are paused), the Downloads screen and
-/// settings on its Downloads category.
+/// "Downloads", the "N active" pill ("N paused" when nothing runs), then
+/// Pause all (or Resume all when nothing runs and some rows are paused) and
+/// settings on its Downloads category. The footer opens the Downloads screen.
 pub(crate) fn header(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> Div {
     // Running, waiting and paused rows, as the toolbar badge counts and the
     // Active list shows them.
     let active = app.download_badge_count();
     let any_paused = app.any_download_in(&[DownloadState::Paused]);
     let plain = (theme::bg_1(), theme::t2());
-    let toggle = if app.running_or_waiting_count() > 0 {
+    let moving = app.running_or_waiting_count() > 0;
+    // The pill keeps the badge's count; with nothing running it says
+    // paused, in neutral colours, so "active" never names stalled rows.
+    let (pill_key, pill_bg, pill_fg) = if moving || !any_paused {
+        (
+            "downloads.header_active",
+            theme::accent_soft(),
+            theme::accent(),
+        )
+    } else {
+        ("downloads.header_paused", theme::bg_3(), theme::t2())
+    };
+    let toggle = if moving {
         Some(
             popover_button(
                 "downloads-header-pause".into(),
@@ -111,15 +123,15 @@ pub(crate) fn header(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> Div {
                     .h(px(18.0))
                     .px(px(7.0))
                     .rounded_full()
-                    .bg(theme::accent_soft())
+                    .bg(pill_bg)
                     .flex()
                     .items_center()
                     .font_family(theme::FONT_SANS)
                     .font_features(theme::tabular_figures())
                     .text_size(theme::TEXT_CAPTION)
-                    .text_color(theme::accent())
+                    .text_color(pill_fg)
                     .child({
-                        let text = t_with("downloads.header_active", &[&active.to_string()]);
+                        let text = t_with(pill_key, &[&active.to_string()]);
                         let marker = text.clone();
                         div()
                             .debug_selector(move || format!("downloads-header-count-text:{marker}"))
@@ -129,17 +141,6 @@ pub(crate) fn header(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> Div {
         })
         .child(div().flex_1())
         .children(toggle)
-        .child(
-            popover_button(
-                "downloads-header-expand".into(),
-                Icon::Maximize,
-                t("downloads.show_all"),
-                plain,
-            )
-            .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
-                this.show_downloads_screen(cx);
-            })),
-        )
         .child(
             popover_button(
                 "downloads-header-settings".into(),

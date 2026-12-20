@@ -9,7 +9,6 @@ use lumina_core::{DownloadState, SystemAlbum};
 
 use crate::app::downloads::DownloadSurface;
 use crate::app::render::empty_state::{empty_body, empty_button, empty_glyph, empty_headline};
-use crate::app::types::format_bytes;
 use crate::i18n::{t, t_with};
 use crate::icons::{render_icon, Icon};
 use crate::theme;
@@ -43,8 +42,9 @@ impl LuminaApp {
     }
 
     /// The top bar's meta line, e.g. "2 downloading · 1 paused · 1 queued ·
-    /// 1 failed · 24.8 MB/s". Zero parts are left out, and the speed until
-    /// one is known; with only finished rows it reads "N completed".
+    /// 1 failed". Zero parts are left out; with only finished rows it reads
+    /// "N completed". The speed is the status bar's, shown while anything
+    /// downloads, so it is not repeated here.
     pub(crate) fn downloads_meta(&self) -> Option<String> {
         let count = |states: &[DownloadState]| {
             self.downloads
@@ -53,7 +53,6 @@ impl LuminaApp {
                 .filter(|entry| states.contains(&entry.row.state))
                 .count()
         };
-        let speed = self.download_speed();
         let completed: &[DownloadState] = &[DownloadState::Done, DownloadState::Duplicate];
         let mut parts: Vec<String> = [
             (&[DownloadState::Running][..], "downloads.meta_downloading"),
@@ -75,9 +74,6 @@ impl LuminaApp {
                 "downloads.meta_completed",
                 &[&crate::i18n::count(done)],
             ));
-        }
-        if speed > 0 {
-            parts.push(format!("{}/s", format_bytes(speed)));
         }
         (!parts.is_empty()).then(|| parts.join(" · "))
     }
@@ -291,7 +287,7 @@ fn section_header(
     let selector = format!("downloads-section-{key}");
     let action_selector = format!("downloads-section-{key}-action");
     let label: SharedString = t(&format!("downloads.section_{key}_action")).into();
-    // Active pause/resume already lives in the page header; retry all shows
+    // Active pause/resume already lives in the page header; Retry failed shows
     // only when a failure can be retried.
     let can_act = match key {
         "active" => false,
@@ -311,6 +307,16 @@ fn section_header(
         .text_color(theme::t2())
         .cursor_pointer()
         .hover(|s| s.text_color(theme::t1()))
+        // Tests read the label as `downloads-section-<key>-action-text:<label>`.
+        .children(text_marker(
+            match key {
+                "active" => "downloads-section-active-action",
+                "attention" => "downloads-section-attention-action",
+                "queued" => "downloads-section-queued-action",
+                _ => "downloads-section-completed-action",
+            },
+            &label,
+        ))
         .child(label)
         .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| match key {
             "active" => this.pause_all_downloads(cx),

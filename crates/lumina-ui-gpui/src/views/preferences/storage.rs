@@ -2,7 +2,7 @@
 
 use gpui::*;
 
-use super::rows::{controls, path_pill, row, row_button, section, value};
+use super::rows::{controls, path_row, row, row_button, section, value};
 use super::tilde;
 use crate::app::preferences::{thumbnail_cache_dir, SettingsButton};
 use crate::app::LuminaApp;
@@ -32,21 +32,18 @@ pub(super) fn render_storage(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> An
             "THUMBNAIL CACHE",
             None,
             [
-                row(
+                path_row(
                     "Location",
                     None,
-                    controls()
-                        .child(path_pill(
-                            "settings-path-cache",
-                            tilde(&thumbnail_cache_dir()),
-                        ))
-                        .child(row_button(
-                            app,
-                            cx,
-                            SettingsButton::RevealCache,
-                            "Reveal Cache",
-                            None,
-                        )),
+                    "settings-path-cache",
+                    tilde(&thumbnail_cache_dir()),
+                    controls().child(row_button(
+                        app,
+                        cx,
+                        SettingsButton::RevealCache,
+                        "Reveal Cache",
+                        None,
+                    )),
                 )
                 .debug_selector(|| "settings-row-cache".to_string()),
                 row(
@@ -97,42 +94,36 @@ pub(super) fn render_storage(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> An
         .child(section(
             "SETTINGS FILE",
             None,
-            [row(
+            [path_row(
                 "Config",
                 None,
-                controls()
-                    .child(path_pill(
-                        "settings-path-config",
-                        tilde(&crate::config::AppConfig::config_path()),
-                    ))
-                    .child(row_button(
-                        app,
-                        cx,
-                        SettingsButton::RevealConfig,
-                        "Reveal Config",
-                        None,
-                    )),
+                "settings-path-config",
+                tilde(&crate::config::AppConfig::config_path()),
+                controls().child(row_button(
+                    app,
+                    cx,
+                    SettingsButton::RevealConfig,
+                    "Reveal Config",
+                    None,
+                )),
             )
             .debug_selector(|| "settings-row-config".to_string())],
         ))
         .child(section(
             "DIAGNOSTICS",
             None,
-            [row(
+            [path_row(
                 "Log file",
                 None,
-                controls()
-                    .child(path_pill(
-                        "settings-path-logs",
-                        tilde(&crate::logging::log_file_path()),
-                    ))
-                    .child(row_button(
-                        app,
-                        cx,
-                        SettingsButton::RevealLogs,
-                        "Reveal Logs",
-                        None,
-                    )),
+                "settings-path-logs",
+                tilde(&crate::logging::log_file_path()),
+                controls().child(row_button(
+                    app,
+                    cx,
+                    SettingsButton::RevealLogs,
+                    "Reveal Logs",
+                    None,
+                )),
             )
             .debug_selector(|| "settings-row-logs".to_string())],
         ))
