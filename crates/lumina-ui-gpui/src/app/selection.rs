@@ -98,6 +98,7 @@ impl LuminaApp {
         }
 
         self.viewer_state.reset();
+        self.stage_cue.clear();
         let current = self.selected_index.unwrap_or(0);
         let new_idx = if delta < 0 {
             current.saturating_sub((-delta) as usize)

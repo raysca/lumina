@@ -628,9 +628,29 @@ impl LuminaApp {
                 self.video.seek_refresh_until = None;
                 self.start_video_ticker();
             }
+            if self.is_fullscreen_viewer && !self.video.in_pip && self.slideshow.is_none() {
+                self.trigger_stage_cue(
+                    if self.video.is_playing {
+                        crate::motion::StageCueKind::Play
+                    } else {
+                        crate::motion::StageCueKind::Pause
+                    },
+                    cx,
+                );
+            }
             cx.notify();
         } else {
             self.video.is_playing = !self.video.is_playing;
+            if self.is_fullscreen_viewer && !self.video.in_pip && self.slideshow.is_none() {
+                self.trigger_stage_cue(
+                    if self.video.is_playing {
+                        crate::motion::StageCueKind::Play
+                    } else {
+                        crate::motion::StageCueKind::Pause
+                    },
+                    cx,
+                );
+            }
             cx.notify();
         }
     }
@@ -643,6 +663,20 @@ impl LuminaApp {
                 let maximum = if duration > 0.0 { duration } else { 3600.0 };
                 let target = (self.video.playback_time + delta_secs).clamp(0.0, maximum);
                 self.seek_video_to_time(target);
+                if self.is_fullscreen_viewer
+                    && !self.video.in_pip
+                    && self.slideshow.is_none()
+                    && delta_secs.abs() > 0.0
+                {
+                    self.trigger_stage_cue(
+                        if delta_secs < 0.0 {
+                            crate::motion::StageCueKind::SeekBack
+                        } else {
+                            crate::motion::StageCueKind::SeekForward
+                        },
+                        cx,
+                    );
+                }
                 cx.notify();
             }
             return;
@@ -655,6 +689,20 @@ impl LuminaApp {
         let base = self.current_player_position();
         let target = (base + delta_secs).clamp(0.0, max_d);
         self.seek_video_to_time(target);
+        if self.is_fullscreen_viewer
+            && !self.video.in_pip
+            && self.slideshow.is_none()
+            && delta_secs.abs() > 0.0
+        {
+            self.trigger_stage_cue(
+                if delta_secs < 0.0 {
+                    crate::motion::StageCueKind::SeekBack
+                } else {
+                    crate::motion::StageCueKind::SeekForward
+                },
+                cx,
+            );
+        }
         cx.notify();
     }
 

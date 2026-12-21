@@ -121,6 +121,8 @@ impl LuminaApp {
         self.abandon_import(cx);
 
         self.welcome.retry_generation += 1;
+        // This open is the user's (or startup's) choice now.
+        self.stop_missing_watch();
         let ticket = self.welcome.retry_generation;
         self.welcome.opening = Some((ticket, path.clone()));
         cx.notify();

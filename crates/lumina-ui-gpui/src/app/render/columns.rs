@@ -52,18 +52,31 @@ impl LuminaApp {
             .flex_row()
             // Sidebar
             .child(SidebarView::render(self, cx))
-            // Sidebar Resizer Drag Handle (180–320px)
+            // Sidebar Resizer Drag Handle (180–320px; double-click resets to default)
             .child(if !self.sidebar_collapsed {
                 div()
                     .id("sidebar-resizer")
+                    .debug_selector(|| "sidebar-resizer".to_string())
                     .w(px(4.0))
                     .h_full()
                     .cursor_col_resize()
-                    .hover(|s| s.bg(theme::line_2()))
+                    .tooltip(theme::tooltip_label(
+                        "Drag to resize · Double-click to reset",
+                    ))
+                    .hover(|s| s.bg(theme::accent_soft()))
                     .on_mouse_down(
                         MouseButton::Left,
-                        cx.listener(|this, _e: &MouseDownEvent, _w, cx| {
-                            this.is_dragging_sidebar_resizer = true;
+                        cx.listener(|this, e: &MouseDownEvent, _w, cx| {
+                            if e.click_count >= 2 {
+                                let previous = this.sidebar_width;
+                                this.sidebar_width = crate::config::default_sidebar_width();
+                                this.is_dragging_sidebar_resizer = false;
+                                if !this.save_config() {
+                                    this.sidebar_width = previous;
+                                }
+                            } else {
+                                this.is_dragging_sidebar_resizer = true;
+                            }
                             cx.notify();
                         }),
                     )

@@ -1,7 +1,7 @@
 //! Motion (v3.1 motion sheet): three durations, no transition over 220 ms.
-//! The one exception is the activity indicator ([`activity_bar`],
-//! [`turning`]): it loops for as long as work of unknown length runs, so it
-//! is a state, not a transition.
+//! The exceptions are states, not transitions: the activity indicator
+//! ([`activity_bar`], [`turning`]) loops while work of unknown length runs,
+//! and [`breathing`] while something waits on the user.
 //! Entrances ease out; exits are faster and ease in, so closing never feels
 //! sticky. Reduce Motion keeps fades and drops movement and scale.
 //! Overlays and the fullscreen viewer fade in with [`overlay_in`]; overlays
@@ -40,6 +40,13 @@ const POP_LIVE: Duration = if cfg!(test) {
     Duration::from_secs(60)
 } else {
     Duration::from_millis(280)
+};
+/// How long an optical stage cue (play/pause, ±5s seek) stays mounted while
+/// its fade-out animation finishes.
+const STAGE_CUE_LIVE: Duration = if cfg!(test) {
+    Duration::from_secs(60)
+} else {
+    Duration::from_millis(252)
 };
 
 fn entrance(duration: Duration) -> Animation {
@@ -289,6 +296,33 @@ fn activity_sweep(t: f32, width: f32, segment: f32) -> f32 {
 /// The Reduce Motion pulse at `t`: 0.35 → 1 → 0.35, so passes join smoothly.
 fn activity_pulse(t: f32) -> f32 {
     0.35 + 0.65 * (1.0 - (2.0 * t - 1.0).abs())
+}
+
+/// One breath of [`breathing`]: slower than the activity indicator, since
+/// it marks waiting for the user, not work under way.
+const BREATH: Duration = Duration::from_millis(2800);
+
+/// A slow breath needs few frames; a waiting screen can sit for hours.
+const BREATH_FPS: f32 = 15.0;
+
+/// Fades `el` slowly in and out (the [`activity_pulse`] curve) for as long
+/// as it shows: something quietly waiting, like the dot beside "opens by
+/// itself" while Lumina watches for a library to come back. It draws at
+/// [`BREATH_FPS`], and is still under Reduce Motion: nothing is working,
+/// so unlike the activity bar there is no progress to show.
+pub fn breathing<E: IntoElement + Styled + 'static>(el: E, id: &'static str) -> AnyElement {
+    if reduce_motion() {
+        return el.into_any_element();
+    }
+    el.with_animation(
+        id,
+        Animation::new(BREATH)
+            .repeat()
+            .with_easing(gpui::ease_in_out)
+            .with_max_fps(BREATH_FPS),
+        |el, t| el.opacity(activity_pulse(t)),
+    )
+    .into_any_element()
 }
 
 /// The aperture's turn at `t`, in radians: one blade (60°) per pass.
@@ -764,6 +798,96 @@ pub fn pop(icon: Svg, id: Option<ElementId>) -> AnyElement {
     .into_any_element()
 }
 
+/// Opacity curve for a brief stage confirmation cue: crisp and readable at
+/// first, then dissolving smoothly to zero by `t = 1`.
+fn stage_cue_opacity(t: f32) -> f32 {
+    0.92 * (1.0 - ease_in_cubic(t.clamp(0.0, 1.0)))
+}
+
+/// Scale curve for a brief stage confirmation cue: subtle optical expansion
+/// (`0.92 → 1.06`) when motion is enabled, static `1.0` under Reduce Motion.
+fn stage_cue_scale(t: f32) -> f32 {
+    if reduce_motion() {
+        1.0
+    } else {
+        0.92 + 0.14 * ease_out_quint()(t.clamp(0.0, 1.0))
+    }
+}
+
+/// Which icon an optical stage cue displays (video play/pause or ±5 s seek).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StageCueKind {
+    Play,
+    Pause,
+    SeekBack,
+    SeekForward,
+}
+
+/// Ephemeral centered stage confirmation emblem (play/pause, ±5 s seek).
+/// Each trigger bumps `generation`, giving the animation a fresh id.
+#[derive(Clone, Default)]
+pub struct StageCue {
+    kind: Option<StageCueKind>,
+    generation: u64,
+    at: Option<Instant>,
+}
+
+impl StageCue {
+    /// Arms a new stage cue and returns its generation id.
+    pub fn trigger(&mut self, kind: StageCueKind) -> u64 {
+        self.generation = self.generation.wrapping_add(1);
+        self.kind = Some(kind);
+        self.at = Some(Instant::now());
+        self.generation
+    }
+
+    /// Drops any active cue immediately (on viewer close or item switch).
+    pub fn clear(&mut self) {
+        self.kind = None;
+        self.at = None;
+    }
+
+    /// Clears the cue only if `generation` is still the active one.
+    pub fn clear_if(&mut self, generation: u64) -> bool {
+        if self.generation == generation && self.kind.is_some() {
+            self.clear();
+            true
+        } else {
+            false
+        }
+    }
+
+    /// The active cue and its animation element id while still live.
+    pub fn current(&self) -> Option<(StageCueKind, ElementId)> {
+        let kind = self.kind?;
+        self.at
+            .is_some_and(|at| at.elapsed() < STAGE_CUE_LIVE)
+            .then(|| {
+                (
+                    kind,
+                    ElementId::NamedInteger("viewer-stage-cue".into(), self.generation),
+                )
+            })
+    }
+}
+
+/// Brief optical pulse for a viewer stage cue (e.g. Play/Pause, ±5 s seek):
+/// holds crisp briefly then dissolves over [`MOTION_SLOW`] (220 ms), expanding
+/// the circular bezel subtly from `0.92×` to `1.06×` (static size under Reduce
+/// Motion).
+pub fn stage_pulse(el: Div, base_size: f32, id: ElementId) -> AnyElement {
+    let still = reduce_motion();
+    el.with_animation(id, Animation::new(MOTION_SLOW), move |el, t| {
+        let el = el.opacity(stage_cue_opacity(t));
+        if still {
+            el.size(px(base_size))
+        } else {
+            el.size(px(base_size * stage_cue_scale(t)))
+        }
+    })
+    .into_any_element()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -837,12 +961,50 @@ mod tests {
         REDUCE_MOTION.with(|on| on.set(false));
         assert_eq!(rise_px(), 8.0);
         assert!(pop_id(id()).is_some());
+        assert!(
+            stage_cue_scale(0.5) > 0.92 && stage_cue_scale(1.0) > 1.0,
+            "stage cue expands slightly when motion is enabled"
+        );
         REDUCE_MOTION.with(|on| on.set(true));
         assert_eq!(rise_px(), 0.0, "a toast only fades under Reduce Motion");
         assert!(
             pop_id(id()).is_none(),
             "marks do not pop under Reduce Motion"
         );
+        assert_eq!(
+            stage_cue_scale(0.0),
+            1.0,
+            "stage cue drops scale under Reduce Motion"
+        );
+        assert_eq!(stage_cue_scale(1.0), 1.0);
+    }
+
+    #[core::prelude::v1::test]
+    fn stage_cue_tracks_generations_and_fades_cleanly() {
+        assert!((stage_cue_opacity(0.0) - 0.92).abs() < 1e-5);
+        assert!(stage_cue_opacity(0.4) > 0.80, "holds legible early");
+        assert_eq!(stage_cue_opacity(1.0), 0.0, "dissolves completely");
+
+        let mut cue = StageCue::default();
+        assert!(cue.current().is_none());
+
+        let first = cue.trigger(StageCueKind::Play);
+        let (kind, id_one) = cue.current().expect("active after trigger");
+        assert_eq!(kind, StageCueKind::Play);
+
+        let second = cue.trigger(StageCueKind::Pause);
+        assert_ne!(first, second);
+        let (kind, id_two) = cue.current().expect("replaced with newer cue");
+        assert_eq!(kind, StageCueKind::Pause);
+        assert_ne!(id_one, id_two);
+
+        assert!(
+            !cue.clear_if(first),
+            "stale timer generation must not clear a newer cue"
+        );
+        assert!(cue.current().is_some());
+        assert!(cue.clear_if(second), "current generation clears the cue");
+        assert!(cue.current().is_none());
     }
 
     #[core::prelude::v1::test]

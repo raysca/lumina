@@ -48,6 +48,7 @@ pub(super) fn render_rail(this: &LuminaApp, cx: &mut Context<LuminaApp>) -> impl
         .child(
             div()
                 .id("sidebar-rail-albums")
+                .group("sidebar-rail-btn")
                 .debug_selector(|| "sidebar-rail-albums".to_string())
                 .role(Role::Button)
                 .aria_label(t("command.show_albums"))
@@ -65,15 +66,20 @@ pub(super) fn render_rail(this: &LuminaApp, cx: &mut Context<LuminaApp>) -> impl
                 .flex()
                 .justify_center()
                 .items_center()
-                .child(render_icon(
-                    crate::icons::Icon::Folder,
-                    theme::ICON_MD,
-                    if this.albums_overview_shown() {
-                        theme::accent()
-                    } else {
-                        theme::t2()
-                    },
-                ))
+                .child(
+                    render_icon(
+                        crate::icons::Icon::Folder,
+                        theme::ICON_MD,
+                        if this.albums_overview_shown() {
+                            theme::accent()
+                        } else {
+                            theme::t2()
+                        },
+                    )
+                    .when(!this.albums_overview_shown(), |icon| {
+                        icon.group_hover("sidebar-rail-btn", |s| s.text_color(theme::t1()))
+                    }),
+                )
                 .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
                     this.show_albums_overview(cx);
                 })),
@@ -81,6 +87,7 @@ pub(super) fn render_rail(this: &LuminaApp, cx: &mut Context<LuminaApp>) -> impl
         .child(
             div()
                 .id("sidebar-rail-settings")
+                .group("sidebar-rail-btn")
                 .debug_selector(|| "sidebar-rail-settings".to_string())
                 .role(Role::Button)
                 .aria_label(t("command.preferences"))
@@ -99,15 +106,20 @@ pub(super) fn render_rail(this: &LuminaApp, cx: &mut Context<LuminaApp>) -> impl
                 .flex()
                 .justify_center()
                 .items_center()
-                .child(render_icon(
-                    crate::icons::Icon::Settings,
-                    theme::ICON_MD,
-                    if this.preferences_open {
-                        theme::t1()
-                    } else {
-                        theme::t2()
-                    },
-                ))
+                .child(
+                    render_icon(
+                        crate::icons::Icon::Settings,
+                        theme::ICON_MD,
+                        if this.preferences_open {
+                            theme::t1()
+                        } else {
+                            theme::t2()
+                        },
+                    )
+                    .when(!this.preferences_open, |icon| {
+                        icon.group_hover("sidebar-rail-btn", |s| s.text_color(theme::t1()))
+                    }),
+                )
                 .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
                     this.open_preferences(cx);
                 })),
@@ -130,12 +142,30 @@ fn render_rail_button(
         theme::t2()
     };
     let pill = div()
+        .relative()
         .size_full()
         .rounded(theme::RADIUS_MD)
         .flex()
         .justify_center()
         .items_center()
-        .child(render_icon(entry.icon, theme::ICON_MD, icon_color));
+        .child(
+            render_icon(entry.icon, theme::ICON_MD, icon_color).when(!is_active, |icon| {
+                icon.group_hover("sidebar-rail-btn", |s| s.text_color(theme::t1()))
+            }),
+        )
+        // Quiet attention dot (e.g. Duplicates awaiting review) while collapsed.
+        .when(entry.attention, |pill| {
+            pill.child(
+                div()
+                    .debug_selector(move || format!("sidebar-rail-pip-{key}"))
+                    .absolute()
+                    .top(px(5.0))
+                    .right(px(5.0))
+                    .size(px(6.0))
+                    .rounded_full()
+                    .bg(theme::accent()),
+            )
+        });
     // The pill carries its own selector so tests can see which entry is active.
     let pill = if is_active {
         pill.debug_selector(|| "sidebar-rail-active".to_string())
@@ -151,6 +181,7 @@ fn render_rail_button(
     };
     button
         .id(ElementId::Name(format!("sidebar-rail-{key}").into()))
+        .group("sidebar-rail-btn")
         .debug_selector(move || format!("sidebar-rail-{key}"))
         .role(Role::Button)
         .aria_label(crate::i18n::nav_aria_label(entry.label, entry.count))

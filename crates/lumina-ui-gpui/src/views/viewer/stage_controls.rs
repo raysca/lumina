@@ -1,13 +1,40 @@
 //! Controls that float over the viewer stage (v3): the Fit button and zoom
 //! navigator while zoomed, and the previous/next buttons on the sides.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use gpui::prelude::FluentBuilder;
 use gpui::*;
 
+use super::transport::drag_tracker;
 use crate::app::LuminaApp;
 use crate::i18n::t;
 use crate::icons::{render_icon, Icon};
 use crate::theme;
 use crate::views::viewer_state::{ViewerZoomPreset, ZOOM_MIN_SCALE};
+
+/// Maps a window-space pointer position to normalized `(fx, fy)` coordinates
+/// in `0.0..=1.0` inside the zoom navigator's overview image.
+fn navigator_fraction(
+    position: Point<Pixels>,
+    bounds: &Rc<RefCell<Option<Bounds<Pixels>>>>,
+) -> Option<(f32, f32)> {
+    let bounds = (*bounds.borrow())?;
+    let width: f32 = bounds.size.width.into();
+    let height: f32 = bounds.size.height.into();
+    if width <= 0.0 || height <= 0.0 {
+        return None;
+    }
+    let left: f32 = bounds.origin.x.into();
+    let top: f32 = bounds.origin.y.into();
+    let px_x: f32 = position.x.into();
+    let px_y: f32 = position.y.into();
+    Some((
+        ((px_x - left) / width).clamp(0.0, 1.0),
+        ((px_y - top) / height).clamp(0.0, 1.0),
+    ))
+}
 
 /// While zoomed (v3): a round "Fit to window" button at the bottom and the
 /// navigator (with Fit · Fill · 1:1 buttons) at the top right. At Fit the
@@ -54,12 +81,16 @@ pub fn render_zoom_controls(this: &LuminaApp, cx: &mut Context<LuminaApp>) -> Op
                 })),
         );
     Some(
-        div()
-            .absolute()
-            .inset_0()
-            .child(fit)
-            .children(render_navigator(this, cx))
-            .into_any_element(),
+        crate::motion::fade_in(
+            div()
+                .absolute()
+                .inset_0()
+                .child(fit)
+                .children(render_navigator(this, cx)),
+            "viewer-zoom-controls-in",
+            crate::motion::MOTION_FAST,
+        )
+        .into_any_element(),
     )
 }
 
@@ -114,9 +145,23 @@ fn render_navigator(this: &LuminaApp, cx: &mut Context<LuminaApp>) -> Option<Any
                 this.apply_viewer_zoom_preset(preset, cx);
             }))
     });
+    let overview_bounds: Rc<RefCell<Option<Bounds<Pixels>>>> = Rc::new(RefCell::new(None));
+    let dragging_nav = this.viewer_state.is_dragging_navigator;
+    let nav_tip = t("viewer.navigator_tooltip");
     let overview = div()
+        .on_children_prepainted({
+            let overview_bounds = overview_bounds.clone();
+            move |child_bounds: Vec<Bounds<Pixels>>, _window, _cx| {
+                if let Some(bounds) = child_bounds.first() {
+                    *overview_bounds.borrow_mut() = Some(*bounds);
+                }
+            }
+        })
         .id("viewer-navigator")
         .debug_selector(|| "viewer-navigator".to_string())
+        .role(Role::Slider)
+        .aria_label(nav_tip.clone())
+        .tooltip(theme::tooltip_label(nav_tip))
         .w(px(width))
         .h(px(height))
         .rounded(theme::RADIUS_SM)
@@ -125,7 +170,44 @@ fn render_navigator(this: &LuminaApp, cx: &mut Context<LuminaApp>) -> Option<Any
         .border_color(theme::line_rim())
         .bg(theme::bg_float())
         .shadow_lg()
+        .cursor(if dragging_nav {
+            CursorStyle::ClosedHand
+        } else {
+            CursorStyle::OpenHand
+        })
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener({
+                let overview_bounds = overview_bounds.clone();
+                move |this, event: &MouseDownEvent, _w, cx| {
+                    cx.stop_propagation();
+                    if let Some((fx, fy)) = navigator_fraction(event.position, &overview_bounds) {
+                        this.begin_navigator_drag(fx, fy, cx);
+                    }
+                }
+            }),
+        )
+        .on_mouse_up(
+            MouseButton::Left,
+            cx.listener(|this, _e: &MouseUpEvent, _w, cx| {
+                this.end_navigator_drag(cx);
+            }),
+        )
+        .on_mouse_up_out(
+            MouseButton::Left,
+            cx.listener(|this, _e: &MouseUpEvent, _w, cx| {
+                this.end_navigator_drag(cx);
+            }),
+        )
         .child(img(image).size_full().object_fit(ObjectFit::Fill))
+        .child(drag_tracker(dragging_nav, cx.entity(), {
+            let overview_bounds = overview_bounds.clone();
+            move |this, position, cx| {
+                if let Some((fx, fy)) = navigator_fraction(position, &overview_bounds) {
+                    this.drag_navigator_to(fx, fy, cx);
+                }
+            }
+        }))
         .child(
             div()
                 .debug_selector(|| "viewer-navigator-region".to_string())
@@ -192,21 +274,36 @@ pub fn render_nav_buttons(this: &LuminaApp, cx: &mut Context<LuminaApp>) -> [Any
     } else {
         NAV_INSET
     };
+    let count = this.displayed_count();
+    let can_prev = this.selected_index.is_none_or(|i| i > 0);
+    let can_next = this
+        .selected_index
+        .is_none_or(|i| count == 0 || i + 1 < count);
     [
         nav_button(
             "viewer-prev",
-            t("viewer.prev_tooltip"),
+            if can_prev {
+                t("viewer.prev_tooltip")
+            } else {
+                t("viewer.at_first")
+            },
             Icon::ChevronLeft,
             -1,
+            can_prev,
             cx,
         )
         .left(px(NAV_INSET))
         .into_any_element(),
         nav_button(
             "viewer-next",
-            t("viewer.next_tooltip"),
+            if can_next {
+                t("viewer.next_tooltip")
+            } else {
+                t("viewer.at_last")
+            },
             Icon::ChevronRight,
             1,
+            can_next,
             cx,
         )
         .right(px(right))
@@ -219,6 +316,7 @@ fn nav_button(
     label: String,
     icon: Icon,
     delta: isize,
+    enabled: bool,
     cx: &mut Context<LuminaApp>,
 ) -> Stateful<Div> {
     div()
@@ -237,15 +335,55 @@ fn nav_button(
         .border_1()
         .border_color(theme::line_rim())
         .shadow_lg()
-        .hover(|s| s.bg(theme::bg_3()))
-        .cursor_pointer()
+        .when(enabled, |btn| {
+            btn.hover(|s| s.bg(theme::bg_3()))
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
+                    this.navigate_selection(delta, cx);
+                }))
+        })
+        .when(!enabled, |btn| btn.opacity(0.32))
         .flex()
         .items_center()
         .justify_center()
-        .child(render_icon(icon, theme::ICON_MD, theme::t1()))
-        .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
-            this.navigate_selection(delta, cx);
-        }))
+        .child(render_icon(
+            icon,
+            theme::ICON_MD,
+            if enabled { theme::t1() } else { theme::t3() },
+        ))
+}
+
+/// Centered, non-blocking optical stage confirmation pulse (video play/pause
+/// or ±5 s seek). Never occludes or intercepts clicks, and dissolves over 220 ms.
+pub fn render_stage_cue(this: &LuminaApp) -> Option<AnyElement> {
+    let (kind, id) = this.stage_cue.current()?;
+    let icon = match kind {
+        crate::motion::StageCueKind::Play => Icon::Play,
+        crate::motion::StageCueKind::Pause => Icon::Pause,
+        crate::motion::StageCueKind::SeekBack => Icon::RotateCcw,
+        crate::motion::StageCueKind::SeekForward => Icon::RotateCw,
+    };
+    let bezel = div()
+        .debug_selector(|| "viewer-stage-pulse".to_string())
+        .rounded_full()
+        .bg(theme::hud_surface())
+        .border_1()
+        .border_color(theme::line_rim())
+        .shadow_xl()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(render_icon(icon, theme::ICON_LG, theme::t1()));
+    Some(
+        div()
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(crate::motion::stage_pulse(bezel, 56.0, id))
+            .into_any_element(),
+    )
 }
 
 /// Bottom-center pill shown instead of the transport while PiP owns the

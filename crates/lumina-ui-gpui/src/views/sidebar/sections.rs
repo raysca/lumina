@@ -28,6 +28,7 @@ pub(super) fn render_library_section(
                 .child(
                     div()
                         .id("change-folder-btn")
+                        .group("sidebar-sec-action")
                         .debug_selector(|| "switch-library".to_string())
                         .role(Role::Button)
                         .aria_label("Open Library")
@@ -40,11 +41,14 @@ pub(super) fn render_library_section(
                         .items_center()
                         .cursor_pointer()
                         .tooltip(theme::tooltip_label("Open Library… (⌘O)"))
-                        .child(crate::icons::render_icon(
-                            crate::icons::Icon::Folder,
-                            theme::ICON_XS,
-                            theme::t2(),
-                        ))
+                        .child(
+                            crate::icons::render_icon(
+                                crate::icons::Icon::Folder,
+                                theme::ICON_XS,
+                                theme::t2(),
+                            )
+                            .group_hover("sidebar-sec-action", |s| s.text_color(theme::t1())),
+                        )
                         .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
                             this.pick_folder_dialog(cx);
                         })),
@@ -87,7 +91,13 @@ pub(super) fn render_user_smart_album_row(
     cx: &mut Context<LuminaApp>,
 ) -> impl IntoElement {
     let album_id = album.id;
+    let pinned = album.pinned;
     let edit_album = album.clone();
+    let pin_label = crate::i18n::t(if pinned {
+        "command.unpin_album"
+    } else {
+        "command.pin_album"
+    });
     theme::nav_item(
         format!("smart-album-row-{album_id}"),
         crate::app::smart_draft::smart_album_icon(&album.icon_name),
@@ -97,6 +107,33 @@ pub(super) fn render_user_smart_album_row(
         is_active,
     )
     .group("smart-album-row")
+    .child(
+        div()
+            .id(("smart-album-pin", album_id as u64))
+            .debug_selector(move || format!("smart-album-pin-{album_id}"))
+            .role(Role::Button)
+            .aria_label(format!("{pin_label} {}", album.title))
+            // Visible when the row is active (keyboard-accessible) or hovered.
+            .opacity(if is_active { 1.0 } else { 0.0 })
+            .group_hover("smart-album-row", |s| s.opacity(1.0))
+            .size(px(20.0))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(theme::RADIUS_SM)
+            .hover(|s| s.bg(theme::bg_3()))
+            .cursor_pointer()
+            .tooltip(theme::tooltip_label(pin_label))
+            .child(crate::icons::render_icon(
+                if pinned { Icon::StarFilled } else { Icon::Star },
+                theme::ICON_XS,
+                if pinned { theme::accent() } else { theme::t2() },
+            ))
+            .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
+                cx.stop_propagation();
+                this.set_smart_album_pinned_by_id(album_id, !pinned, cx);
+            })),
+    )
     .child(
         div()
             .id(("smart-album-edit", album_id as u64))
@@ -179,23 +216,27 @@ pub(super) fn render_smart_albums_section(
                 .child(
                     div()
                         .id("new-smart-album-btn")
+                        .group("sidebar-sec-action")
                         .debug_selector(|| "new-smart-album".to_string())
                         .role(Role::Button)
                         .aria_label("New smart album")
                         .w(px(20.0))
                         .h(px(20.0))
                         .rounded(theme::RADIUS_SM)
-                        .hover(|s| s.bg(theme::bg_2()).text_color(theme::t1()))
+                        .hover(|s| s.bg(theme::bg_2()))
                         .flex()
                         .justify_center()
                         .items_center()
                         .cursor_pointer()
                         .tooltip(theme::tooltip_label("New smart album (⌥⌘N)"))
-                        .child(crate::icons::render_icon(
-                            crate::icons::Icon::Plus,
-                            theme::ICON_XS,
-                            theme::t2(),
-                        ))
+                        .child(
+                            crate::icons::render_icon(
+                                crate::icons::Icon::Plus,
+                                theme::ICON_XS,
+                                theme::t2(),
+                            )
+                            .group_hover("sidebar-sec-action", |s| s.text_color(theme::t1())),
+                        )
                         .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
                             this.open_album_builder(cx);
                         })),

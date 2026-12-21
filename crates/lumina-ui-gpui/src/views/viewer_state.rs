@@ -32,8 +32,11 @@ pub struct ViewerState {
     pub zoom_scale: f32,
     pub pan_offset: (f32, f32),
     pub is_dragging: bool,
+    pub is_dragging_navigator: bool,
     pub drag_start_mouse: (f32, f32),
     pub drag_start_pan: (f32, f32),
+    /// Accumulated horizontal/vertical wheel pixels over the filmstrip.
+    pub filmstrip_scroll_accum: f32,
     /// Laid-out media canvas, captured at prepaint. `None` until painted.
     pub canvas: Option<ViewerCanvas>,
 }
@@ -147,8 +150,10 @@ impl Default for ViewerState {
             zoom_scale: ZOOM_MIN_SCALE,
             pan_offset: (0.0, 0.0),
             is_dragging: false,
+            is_dragging_navigator: false,
             drag_start_mouse: (0.0, 0.0),
             drag_start_pan: (0.0, 0.0),
+            filmstrip_scroll_accum: 0.0,
             canvas: None,
         }
     }
@@ -159,8 +164,10 @@ impl ViewerState {
         self.zoom_scale = ZOOM_MIN_SCALE;
         self.pan_offset = (0.0, 0.0);
         self.is_dragging = false;
+        self.is_dragging_navigator = false;
         self.drag_start_mouse = (0.0, 0.0);
         self.drag_start_pan = (0.0, 0.0);
+        self.filmstrip_scroll_accum = 0.0;
     }
 
     pub fn set_zoom(&mut self, scale: f32) {
@@ -168,6 +175,8 @@ impl ViewerState {
         if (self.zoom_scale - ZOOM_MIN_SCALE).abs() < 0.01 {
             self.zoom_scale = ZOOM_MIN_SCALE;
             self.pan_offset = (0.0, 0.0);
+            self.is_dragging = false;
+            self.is_dragging_navigator = false;
         } else {
             self.clamp_pan();
         }
@@ -228,6 +237,8 @@ impl ViewerState {
             // Fit always recenters, matching `set_zoom`.
             self.zoom_scale = ZOOM_MIN_SCALE;
             self.pan_offset = (0.0, 0.0);
+            self.is_dragging = false;
+            self.is_dragging_navigator = false;
         } else {
             self.pan_offset = pan;
             self.clamp_pan();
@@ -290,6 +301,47 @@ impl ViewerState {
 
     pub fn end_drag(&mut self) {
         self.is_dragging = false;
+        self.is_dragging_navigator = false;
+    }
+
+    /// Pans the zoomed media so normalized image coordinates `(fx, fy)` in
+    /// `0.0..=1.0` sit at the center of the canvas (the inverse of
+    /// [`Self::visible_region`]). Clamped like dragging; no-op at Fit, without
+    /// canvas geometry, or on non-finite input.
+    pub fn center_on_fraction(&mut self, fx: f32, fy: f32) {
+        if self.zoom_scale <= ZOOM_MIN_SCALE || !fx.is_finite() || !fy.is_finite() {
+            return;
+        }
+        let Some(c) = self.canvas else {
+            return;
+        };
+        let fx = fx.clamp(0.0, 1.0);
+        let fy = fy.clamp(0.0, 1.0);
+        let shown_w = c.fitted.0 * self.zoom_scale;
+        let shown_h = c.fitted.1 * self.zoom_scale;
+        self.pan_offset = ((0.5 - fx) * shown_w, (0.5 - fy) * shown_h);
+        self.clamp_pan();
+    }
+
+    /// Accumulates filmstrip wheel movement and returns whole-item steps
+    /// (`-1`, `+1`, etc.) once the delta crosses a crisp per-notch threshold.
+    pub fn step_from_filmstrip_scroll(&mut self, delta: f32) -> isize {
+        const STEP_PX: f32 = 36.0;
+        if !delta.is_finite() || delta.abs() < 0.01 {
+            return 0;
+        }
+        // Reversing direction resets leftover inertia from the opposite way.
+        if self.filmstrip_scroll_accum != 0.0
+            && self.filmstrip_scroll_accum.signum() != delta.signum()
+        {
+            self.filmstrip_scroll_accum = 0.0;
+        }
+        self.filmstrip_scroll_accum += delta;
+        let steps = (self.filmstrip_scroll_accum / STEP_PX).trunc() as isize;
+        if steps != 0 {
+            self.filmstrip_scroll_accum -= steps as f32 * STEP_PX;
+        }
+        steps
     }
 
     /// Pans by a delta (scroll-pan), clamped like drag-pan. No-op at Fit.
@@ -722,5 +774,65 @@ mod tests {
             !state.hits_media(gpui::point(gpui::px(20.0), gpui::px(300.0))),
             "the pillarbox beside height-bound media is not media"
         );
+    }
+
+    #[test]
+    fn test_center_on_fraction_inverts_visible_region_and_clamps() {
+        let mut state = ViewerState::default();
+        // No-op without canvas or at Fit.
+        state.center_on_fraction(0.2, 0.2);
+        assert_eq!(state.pan_offset, (0.0, 0.0));
+
+        // 3:2 media in 1200x600: fitted 900x600. At 2x, shown = 1800x1200.
+        state.canvas = ViewerCanvas::new((1200.0, 600.0), (600.0, 300.0), 1.5, 3000.0, 2.0);
+        state.center_on_fraction(0.0, 0.0);
+        assert_eq!(
+            state.pan_offset,
+            (0.0, 0.0),
+            "at Fit center_on_fraction must stay centered"
+        );
+
+        state.set_zoom(2.0);
+        // Top-left corner reveals x=0, y=0.
+        state.center_on_fraction(0.0, 0.0);
+        let (x, y, w, h) = state.visible_region().unwrap();
+        assert!(
+            x.abs() < 1e-4 && y.abs() < 1e-4,
+            "left/top edge: ({x}, {y})"
+        );
+        assert!((w - 2.0 / 3.0).abs() < 1e-4 && (h - 0.5).abs() < 1e-4);
+
+        // Bottom-right corner reveals right/bottom edges.
+        state.center_on_fraction(1.0, 1.0);
+        let (x, y, w, h) = state.visible_region().unwrap();
+        assert!(
+            (x + w - 1.0).abs() < 1e-4 && (y + h - 1.0).abs() < 1e-4,
+            "right/bottom edge: ({x}+{w}, {y}+{h})"
+        );
+
+        // Center fraction recenters pan.
+        state.center_on_fraction(0.5, 0.5);
+        assert!(
+            state.pan_offset.0.abs() < 1e-4 && state.pan_offset.1.abs() < 1e-4,
+            "center fraction must recenter pan"
+        );
+
+        // Non-finite input is ignored.
+        let before = state.pan_offset;
+        state.center_on_fraction(f32::NAN, 0.5);
+        state.center_on_fraction(0.5, f32::INFINITY);
+        assert_eq!(state.pan_offset, before);
+    }
+
+    #[test]
+    fn test_filmstrip_scroll_accumulates_and_reverses_cleanly() {
+        let mut state = ViewerState::default();
+        assert_eq!(state.step_from_filmstrip_scroll(18.0), 0);
+        assert_eq!(state.step_from_filmstrip_scroll(18.0), 1);
+        assert_eq!(state.step_from_filmstrip_scroll(10.0), 0);
+        // Reversing drops leftover momentum from the other direction.
+        assert_eq!(state.step_from_filmstrip_scroll(-20.0), 0);
+        assert_eq!(state.step_from_filmstrip_scroll(-16.0), -1);
+        assert_eq!(state.step_from_filmstrip_scroll(f32::NAN), 0);
     }
 }

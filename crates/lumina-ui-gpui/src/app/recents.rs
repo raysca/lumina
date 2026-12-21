@@ -27,6 +27,9 @@ pub(crate) struct WelcomeState {
     pub(crate) missing_error: Option<String>,
     /// Tab focus in the missing-library state: 0 Retry, 1 Choose.
     pub(crate) missing_focus: Option<usize>,
+    /// Bumped by each watch for the missing library to come back; only the
+    /// latest watch runs (see `app/missing_watch.rs`).
+    pub(crate) watch_ticket: u64,
     /// Counts library opens, Retry starts and Backs; an open, a Retry or a
     /// recent check applies only if it has not moved since it started.
     pub(crate) retry_generation: u64,
@@ -137,6 +140,8 @@ impl LuminaApp {
             StartupLibrary::Open(path) => self.open_library_inner(path, cx),
             StartupLibrary::Missing(path) => {
                 self.welcome.set_missing(Some(path.clone()));
+                // Plugging the drive back in opens it by itself.
+                self.watch_missing_library(path.clone(), cx);
                 // The folder may have moved with its volume (an external
                 // drive mounted elsewhere): look before asking the user.
                 self.try_relocate_library(path, cx);
@@ -204,6 +209,8 @@ impl LuminaApp {
     pub(crate) fn open_recent_library(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         // Back, a Retry or another library supersedes this check.
         let ticket = (self.library_generation, self.welcome.retry_generation);
+        // A missing library coming back must not take over this pick.
+        self.stop_missing_watch();
         let task = cx.background_executor().spawn({
             let path = path.clone();
             async move { path.is_dir() }
@@ -230,6 +237,7 @@ impl LuminaApp {
                     app.set_error(missing_library_message(&path), cx);
                 }
                 app.welcome.set_missing(Some(path.clone()));
+                app.watch_missing_library(path.clone(), cx);
                 // It may be the same volume at a new mount point.
                 app.try_relocate_library(path, cx);
                 cx.notify();

@@ -782,3 +782,72 @@ fn bucket_cards_scrollbar_shows_alongside_rail_and_scrolls() {
         "non-scrollable bucket-cards view must not expose grid-scrollbar"
     );
 }
+
+#[core::prelude::v1::test]
+fn timeline_rail_drag_scrubs_grid_and_keeps_bubble_visible() {
+    let (_dir, engine) = seed_many_years("timeline_rail_drag");
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = rail_app(&mut cx, engine);
+
+    let rail = bounds(vcx, "timeline-rail");
+    let top_pt = gpui::point(rail.center().x, rail.top() + gpui::px(30.0));
+    let bottom_pt = gpui::point(rail.center().x, rail.bottom() - gpui::px(16.0));
+
+    vcx.simulate_mouse_down(top_pt, gpui::MouseButton::Left, gpui::Modifiers::none());
+    render_ui(vcx);
+    view.update(vcx, |app, _| {
+        assert!(app.rail.dragging, "pressing the rail begins drag scrubbing");
+    });
+    assert!(
+        vcx.debug_bounds("timeline-bubble").is_some(),
+        "dragging the rail shows the floating date bubble"
+    );
+
+    // Drag down to the bottom of the rail — grid scrolls smoothly to older rows.
+    vcx.simulate_mouse_move(
+        bottom_pt,
+        Some(gpui::MouseButton::Left),
+        gpui::Modifiers::none(),
+    );
+    render_ui(vcx);
+    let dragged_row = view.update(vcx, |app, _| app.grid_top_row());
+    assert!(
+        dragged_row > 0,
+        "dragging down the timeline rail must scrub the grid to older rows (got row {dragged_row})"
+    );
+    assert!(
+        vcx.debug_bounds("timeline-bubble").is_some(),
+        "bubble remains visible while scrubbing"
+    );
+
+    vcx.simulate_mouse_up(bottom_pt, gpui::MouseButton::Left, gpui::Modifiers::none());
+    render_ui(vcx);
+    view.update(vcx, |app, _| {
+        assert!(!app.rail.dragging, "releasing ends rail drag scrubbing");
+    });
+
+    // A plain click (no drag) on a year must still take the animated
+    // smooth-scroll / long-jump dip path when motion is enabled.
+    crate::motion::REDUCE_MOTION.with(|on| on.set(false));
+    let (before_dip, before_anim) = view.update(vcx, |app, _| (app.grid_dip, app.grid_scroll_anim));
+    click(vcx, "timeline-year-2026");
+    render_ui(vcx);
+    let (after_dip, after_anim, mid_row) = view.update(vcx, |app, _| {
+        (app.grid_dip, app.grid_scroll_anim, app.grid_top_row())
+    });
+    assert!(
+        after_anim > before_anim && (after_dip > before_dip || mid_row > 0),
+        "a plain click must trigger smooth scroll or long-jump dip (before=({before_dip},{before_anim}), after=({after_dip},{after_anim}), mid_row={mid_row})"
+    );
+    std::thread::sleep(crate::motion::MOTION_SLOW + std::time::Duration::from_millis(30));
+    vcx.executor()
+        .advance_clock(crate::motion::MOTION_SLOW + std::time::Duration::from_millis(30));
+    vcx.run_until_parked();
+    render_ui(vcx);
+    assert_eq!(
+        view.update(vcx, |app, _| app.grid_top_row()),
+        0,
+        "clicking 2026 settles at row 0"
+    );
+    crate::motion::REDUCE_MOTION.with(|on| on.set(true));
+}

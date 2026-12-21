@@ -361,3 +361,61 @@ fn test_viewer_fits_a_photo_inside_the_stage_margins() {
         "a square photo fits as a square at most 760 tall: {fit_w}x{fit_h}"
     );
 }
+
+#[core::prelude::v1::test]
+fn test_viewer_navigator_click_and_drag_pans_zoomed_photo() {
+    let mut cx = crate::tests::TestApp::single();
+    let (_temp_dir, view, vcx) = viewer_with_gradient(&mut cx, "viewer_nav_drag", 1440.0, 900.0);
+    focus_app(vcx, &view);
+    keystrokes(vcx, "secondary-2");
+    render_viewer_ui(vcx);
+
+    let nav = vcx
+        .debug_bounds("viewer-navigator")
+        .expect("zoomed, the navigator must paint");
+    let top_left = gpui::point(nav.left() + gpui::px(6.0), nav.top() + gpui::px(6.0));
+    let bottom_right = gpui::point(nav.right() - gpui::px(6.0), nav.bottom() - gpui::px(6.0));
+
+    // Clicking the top-left of the navigator pans the visible region to the top-left.
+    vcx.simulate_mouse_down(top_left, gpui::MouseButton::Left, gpui::Modifiers::none());
+    render_viewer_ui(vcx);
+    view.update(vcx, |app, _| {
+        assert!(
+            app.viewer_state.is_dragging_navigator,
+            "pressing on the navigator begins a navigator drag"
+        );
+        let (x, y, _, _) = app.viewer_state.visible_region().unwrap();
+        assert!(
+            x < 0.05 && y < 0.05,
+            "clicking top-left of navigator must reveal top-left corner, got ({x}, {y})"
+        );
+    });
+
+    // Dragging to the bottom-right smoothly moves the visible region to the opposite edge.
+    vcx.simulate_mouse_move(
+        bottom_right,
+        Some(gpui::MouseButton::Left),
+        gpui::Modifiers::none(),
+    );
+    render_viewer_ui(vcx);
+    view.update(vcx, |app, _| {
+        let (x, y, w, h) = app.viewer_state.visible_region().unwrap();
+        assert!(
+            x + w > 0.95 && y + h > 0.95,
+            "dragging to bottom-right must reveal bottom-right corner, got ({x}+{w}, {y}+{h})"
+        );
+    });
+
+    vcx.simulate_mouse_up(
+        bottom_right,
+        gpui::MouseButton::Left,
+        gpui::Modifiers::none(),
+    );
+    render_viewer_ui(vcx);
+    view.update(vcx, |app, _| {
+        assert!(
+            !app.viewer_state.is_dragging_navigator,
+            "releasing ends the navigator drag"
+        );
+    });
+}

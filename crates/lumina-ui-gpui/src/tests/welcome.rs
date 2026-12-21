@@ -1495,6 +1495,25 @@ fn missing_library_state_retries_and_chooses() {
         );
     }
     assert!(
+        vcx.debug_bounds("sidebar").is_none(),
+        "no library is open, so the unreachable state shows no sidebar"
+    );
+    assert!(
+        vcx.debug_bounds("page-meta-text:No media yet").is_none(),
+        "nor an All Media header claiming an empty library"
+    );
+    assert!(
+        vcx.debug_bounds("page-title-text:All Media").is_none(),
+        "and no All Media title"
+    );
+    let body = vcx
+        .debug_bounds("missing-library-body")
+        .expect("the body renders");
+    assert!(
+        (f32::from(body.size.height) - 38.0).abs() <= 1.0,
+        "the body is two 19 px lines, the reassurance on its own: {body:?}"
+    );
+    assert!(
         painted_text(
             vcx,
             "missing-library-headline-text:Can't reach your library".into()
@@ -1546,6 +1565,104 @@ fn missing_library_state_retries_and_chooses() {
         );
         assert!(app.welcome.missing.is_none(), "the state is gone");
         assert!(!app.welcome.retrying, "the checking state is cleared");
+    });
+}
+
+/// Advances the test clock one watch interval and lets the watch run.
+fn tick_watch(vcx: &mut VisualTestContext) {
+    vcx.background_executor
+        .advance_clock(crate::app::missing_watch::WATCH_EVERY);
+    vcx.run_until_parked();
+    render_ui(vcx);
+}
+
+#[core::prelude::v1::test]
+fn missing_library_opens_by_itself_when_its_folder_comes_back() {
+    let library = temp_folder("comes_back");
+    std::fs::remove_dir(library.as_path()).unwrap();
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = missing_at_startup(&mut cx, &library);
+    assert!(
+        painted_text(
+            vcx,
+            "missing-library-watching-text:It opens by itself as soon as it's back.".into()
+        ),
+        "the state says Lumina is watching for the library"
+    );
+
+    tick_watch(vcx);
+    view.update(vcx, |app, _| {
+        assert!(app.grid_state.is_none(), "nothing opens while it is gone");
+        assert!(app.welcome.missing.is_some(), "and the state stays");
+    });
+
+    // The drive is plugged back in.
+    std::fs::create_dir_all(library.as_path()).unwrap();
+    tick_watch(vcx);
+    view.update(vcx, |app, _| {
+        assert_eq!(
+            open_root(app).as_deref(),
+            Some(library.as_path()),
+            "the library opens by itself once its folder is back"
+        );
+        assert!(app.welcome.missing.is_none(), "the state is gone");
+    });
+}
+
+#[core::prelude::v1::test]
+fn missing_library_watch_pauses_while_an_open_error_shows() {
+    let library = temp_folder("watch_error");
+    std::fs::remove_dir(library.as_path()).unwrap();
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = missing_at_startup(&mut cx, &library);
+    view.update(vcx, |app, cx| {
+        app.welcome.missing_error = Some("catalog is locked".into());
+        cx.notify();
+    });
+    render_ui(vcx);
+    assert!(
+        vcx.debug_bounds("missing-library-watching").is_none(),
+        "with an open error showing, it does not claim to open by itself"
+    );
+    tick_watch(vcx);
+
+    // A Retry found the folder gone again: the error clears and the watch,
+    // only paused, picks up.
+    view.update(vcx, |app, cx| {
+        app.welcome.missing_error = None;
+        cx.notify();
+    });
+    std::fs::create_dir_all(library.as_path()).unwrap();
+    tick_watch(vcx);
+    view.update(vcx, |app, _| {
+        assert_eq!(
+            open_root(app).as_deref(),
+            Some(library.as_path()),
+            "once the error clears the watch opens the library when it is back"
+        );
+    });
+}
+
+#[core::prelude::v1::test]
+fn missing_library_coming_back_never_takes_over_a_picked_library() {
+    let missing = temp_folder("watch_old");
+    std::fs::remove_dir(missing.as_path()).unwrap();
+    let picked = temp_folder("watch_picked");
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = missing_at_startup(&mut cx, &missing);
+    // The user opens another library; the old one turns up meanwhile.
+    view.update(vcx, |app, cx| {
+        app.open_library_inner(picked.to_path_buf(), cx)
+    });
+    std::fs::create_dir_all(missing.as_path()).unwrap();
+    tick_watch(vcx);
+    tick_watch(vcx);
+    view.update(vcx, |app, _| {
+        assert_eq!(
+            open_root(app).as_deref(),
+            Some(picked.as_path()),
+            "the library the user picked opens, not the one that came back"
+        );
     });
 }
 
@@ -1749,6 +1866,10 @@ fn missing_library_back_returns_to_welcome_and_drops_retry() {
             "{selector}: Back shows the normal welcome screen"
         );
     }
+    assert!(
+        vcx.debug_bounds("sidebar").is_some(),
+        "the welcome screen brings its dormant sidebar back"
+    );
 }
 
 #[core::prelude::v1::test]

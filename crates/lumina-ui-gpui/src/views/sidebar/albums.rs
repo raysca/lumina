@@ -31,6 +31,7 @@ pub(super) fn render_albums_section(
         .child(
             div()
                 .id("sidebar-albums-header")
+                .group("sidebar-albums-hdr")
                 .debug_selector(|| "sidebar-albums-header".to_string())
                 .role(Role::Button)
                 .aria_label(t("command.show_albums"))
@@ -48,7 +49,10 @@ pub(super) fn render_albums_section(
                 .px(px(10.0))
                 .py(px(2.0))
                 .child(theme::section_label(t("sidebar.albums")))
-                .child(render_icon(Icon::ChevronRight, theme::ICON_XS, theme::t3())),
+                .child(
+                    render_icon(Icon::ChevronRight, theme::ICON_XS, theme::t3())
+                        .group_hover("sidebar-albums-hdr", |s| s.text_color(theme::t1())),
+                ),
         )
         .children(
             this.albums
@@ -127,9 +131,10 @@ fn render_album_or_rename(
 
 fn render_album_row(this: &LuminaApp, album: &Album, cx: &mut Context<LuminaApp>) -> AnyElement {
     let id = album.id;
+    let pinned = album.pinned;
     let count = this.albums.counts.get(&id).copied().unwrap_or(0);
     let is_active = this.sidebar_highlights(&AlbumSelection::Album(id));
-    let action = |name: &'static str, tooltip: &'static str, icon: Icon| {
+    let action = |name: &'static str, tooltip: &'static str, icon: Icon, color: Rgba| {
         div()
             .id((name, id as u64))
             .debug_selector(move || format!("{name}-{id}"))
@@ -146,7 +151,7 @@ fn render_album_row(this: &LuminaApp, album: &Album, cx: &mut Context<LuminaApp>
             .hover(|s| s.bg(theme::bg_3()))
             .cursor_pointer()
             .tooltip(theme::tooltip_label(t(tooltip)))
-            .child(render_icon(icon, theme::ICON_XS, theme::t2()))
+            .child(render_icon(icon, theme::ICON_XS, color))
     };
 
     theme::nav_item(
@@ -160,15 +165,44 @@ fn render_album_row(this: &LuminaApp, album: &Album, cx: &mut Context<LuminaApp>
     .group("album-row")
     .tooltip(theme::tooltip_label(t("album.row_tooltip")))
     .child(
-        action("album-rename", "album.rename_tooltip", Icon::Pencil).on_click(cx.listener(
-            move |this, _e: &ClickEvent, _w, cx| {
-                cx.stop_propagation();
-                this.start_album_rename(id, cx);
+        action(
+            "album-pin",
+            if pinned {
+                "command.unpin_album"
+            } else {
+                "command.pin_album"
             },
-        )),
+            if pinned { Icon::StarFilled } else { Icon::Star },
+            if pinned { theme::accent() } else { theme::t2() },
+        )
+        .aria_label(format!(
+            "{} {}",
+            t(if pinned {
+                "command.unpin_album"
+            } else {
+                "command.pin_album"
+            }),
+            album.title
+        ))
+        .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
+            cx.stop_propagation();
+            this.set_album_pinned_by_id(id, !pinned, cx);
+        })),
     )
     .child(
-        action("album-delete", "album.delete_tooltip", Icon::X).on_click(cx.listener(
+        action(
+            "album-rename",
+            "album.rename_tooltip",
+            Icon::Pencil,
+            theme::t2(),
+        )
+        .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
+            cx.stop_propagation();
+            this.start_album_rename(id, cx);
+        })),
+    )
+    .child(
+        action("album-delete", "album.delete_tooltip", Icon::X, theme::t2()).on_click(cx.listener(
             move |this, _e: &ClickEvent, _w, cx| {
                 cx.stop_propagation();
                 this.prompt_delete_album(id, cx);

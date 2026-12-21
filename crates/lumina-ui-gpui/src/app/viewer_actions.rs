@@ -347,6 +347,8 @@ impl LuminaApp {
         }
         self.prefetch_viewer_neighbours();
         self.viewer_state.reset();
+        self.stage_cue.clear();
+        self.rate_popover_hover = None;
         self.sync_viewer_player(cx);
         cx.notify();
     }
@@ -377,6 +379,8 @@ impl LuminaApp {
         self.hud_idle = Default::default();
         self.viewer_shortcuts_open = false;
         self.rate_popover_open = false;
+        self.rate_popover_hover = None;
+        self.stage_cue.clear();
         self.context_menu_state = None;
         self.close_bookmarks_menu();
         self.cancel_panel_bookmark_rename();
@@ -483,6 +487,7 @@ impl LuminaApp {
     fn hide_immersive_hud(&mut self, cx: &mut Context<Self>) {
         self.immersive_hud_visible = false;
         self.rate_popover_open = false;
+        self.rate_popover_hover = None;
         self.context_menu_state = None;
         self.video.speed_menu_open = false;
         self.video.tracks.audio_menu_open = false;
@@ -524,6 +529,7 @@ impl LuminaApp {
             || self.video.is_scrubbing
             || self.video.volume_drag
             || self.viewer_state.is_dragging
+            || self.viewer_state.is_dragging_navigator
             || self.viewer_shortcuts_open
             || self.rate_popover_shown()
             || self.text_target().is_some()
@@ -593,6 +599,66 @@ impl LuminaApp {
     pub fn end_viewer_drag(&mut self, cx: &mut Context<Self>) {
         self.viewer_state.end_drag();
         cx.notify();
+    }
+
+    /// Click or drag start on the zoom navigator overview: centers the zoomed
+    /// canvas at normalized image coordinates `(fx, fy)` and tracks the drag.
+    pub fn begin_navigator_drag(&mut self, fx: f32, fy: f32, cx: &mut Context<Self>) {
+        if self.viewer_zoom_disabled_for_video()
+            || self.viewer_state.zoom_scale <= crate::views::viewer_state::ZOOM_MIN_SCALE
+        {
+            return;
+        }
+        self.wake_immersive_hud(cx);
+        self.viewer_state.is_dragging_navigator = true;
+        self.viewer_state.center_on_fraction(fx, fy);
+        cx.notify();
+    }
+
+    /// Updates pan while dragging inside (or outside) the zoom navigator.
+    pub fn drag_navigator_to(&mut self, fx: f32, fy: f32, cx: &mut Context<Self>) {
+        if !self.viewer_state.is_dragging_navigator {
+            return;
+        }
+        let before = self.viewer_state.pan_offset;
+        self.viewer_state.center_on_fraction(fx, fy);
+        if self.viewer_state.pan_offset != before {
+            cx.notify();
+        }
+    }
+
+    /// Ends an active zoom navigator drag.
+    pub fn end_navigator_drag(&mut self, cx: &mut Context<Self>) {
+        if self.viewer_state.is_dragging_navigator {
+            self.viewer_state.is_dragging_navigator = false;
+            cx.notify();
+        }
+    }
+
+    /// Fires a brief, non-blocking centered optical confirmation emblem over
+    /// the viewer stage (e.g. Play/Pause or ±5 s seek).
+    pub(crate) fn trigger_stage_cue(
+        &mut self,
+        kind: crate::motion::StageCueKind,
+        cx: &mut Context<Self>,
+    ) {
+        let generation = self.stage_cue.trigger(kind);
+        // Unmount cleanly once the 220 ms pulse finishes so no zero-opacity
+        // wrapper stays in the tree. Tests keep it deterministic unless exits
+        // are explicitly enabled.
+        if crate::motion::exits_on() {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor()
+                    .timer(crate::motion::MOTION_SLOW + std::time::Duration::from_millis(24))
+                    .await;
+                let _ = this.update(cx, |app, cx| {
+                    if app.stage_cue.clear_if(generation) {
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
+        }
     }
 }
 

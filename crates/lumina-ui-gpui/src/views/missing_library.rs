@@ -158,7 +158,34 @@ pub(crate) fn missing_library_state(props: MissingLibraryProps) -> AnyElement {
                                 .child(path),
                         ),
                 )
+                // Each body puts its reassurance on its own line (a newline
+                // in the copy), so no word is left alone on the last one.
                 .child(empty_body("missing-library-body", body.into()).mt(px(14.0)))
+                // Lumina is watching for the folder (app/missing_watch.rs);
+                // not after an open error, when the watch has stopped.
+                .when(error.is_none(), |col| {
+                    let watching = t("welcome.missing_watching");
+                    col.child(
+                        div()
+                            .debug_selector(|| "missing-library-watching".to_string())
+                            .mt(px(10.0))
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(7.0))
+                            .text_size(theme::TEXT_CAPTION)
+                            .text_color(theme::t3())
+                            .children(text_marker(
+                                "missing-library-watching",
+                                &watching.clone().into(),
+                            ))
+                            .child(crate::motion::breathing(
+                                div().size(px(6.0)).rounded_full().bg(theme::accent()),
+                                "missing-library-watching-dot",
+                            ))
+                            .child(watching),
+                    )
+                })
                 .child(
                     div()
                         .mt(px(16.0))

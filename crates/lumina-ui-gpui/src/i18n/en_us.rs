@@ -589,14 +589,15 @@ pub(super) fn en_us(key: &str) -> Option<&'static str> {
         }
         "welcome.missing_title" => "Can't reach your library",
         "welcome.missing_body_volume" => {
-            "The volume isn't mounted, or the folder has moved. Nothing has been changed."
+            "The volume isn't mounted, or the folder has moved.\nNothing has been changed."
         }
         "welcome.missing_body_folder" => {
-            "The folder isn't there, or its drive isn't connected. Nothing has been changed."
+            "The folder isn't there, or its drive isn't connected.\nNothing has been changed."
         }
         "welcome.missing_body_failed" => {
-            "The folder is there, but the library could not be opened. Your photos have not been changed."
+            "The folder is there, but the library could not be opened.\nYour photos have not been changed."
         }
+        "welcome.missing_watching" => "It opens by itself as soon as it's back.",
         "welcome.missing_retry" => "Retry",
         "welcome.missing_checking" => "Checking…",
         "welcome.missing_choose" => "Choose another library…",
@@ -957,12 +958,16 @@ pub(super) fn en_us(key: &str) -> Option<&'static str> {
         "viewer.unfavorite_tooltip" => "Unfavorite (F)",
         "viewer.rate_tooltip" => "Rate (1–5)",
         "viewer.rate_hint" => "1–5 rate · same again or 0 clears",
+        "viewer.rate_clear_hint" => "Click to clear rating",
+        "viewer.navigator_tooltip" => "Click or drag to pan",
         "viewer.edit_tooltip" => "Edit (E)",
         "viewer.share_tooltip" => "Share",
         "viewer.info_tooltip" => "Info (I)",
         "viewer.pip_tooltip" => "Picture in Picture (⌥P)",
         "viewer.prev_tooltip" => "Previous ([)",
         "viewer.next_tooltip" => "Next (])",
+        "viewer.at_first" => "First item",
+        "viewer.at_last" => "Last item",
         "jobs.export_running" => "An export is already running",
         "export.videos_as_originals_one" => "{n} video exported as the original",
         "export.videos_as_originals_other" => "{n} videos exported as originals",

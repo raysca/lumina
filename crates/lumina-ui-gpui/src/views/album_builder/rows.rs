@@ -1,5 +1,5 @@
-//! Condition rows, nested sub-group container, per-rule hit badges, and
-//! shared picker / text field / popup controls.
+//! Condition rows, nested sub-group container, and shared picker / text field
+//! / popup controls.
 
 use crate::app::text_input::{FieldEditor, TextTarget};
 use gpui::prelude::FluentBuilder;

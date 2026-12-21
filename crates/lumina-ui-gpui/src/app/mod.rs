@@ -31,6 +31,7 @@ pub mod loop_range;
 pub mod map;
 mod messages;
 pub mod missing;
+pub(crate) mod missing_watch;
 pub mod mosaic_layout;
 pub mod mosaic_nav;
 pub mod navigation;

@@ -81,7 +81,12 @@ impl LuminaApp {
         } else {
             size.width.min(size.height)
         } < COMPACT_TILE;
+        let in_trash = self.selection == AlbumSelection::Trash;
         let show_fav = is_fav && !compact;
+        let can_toggle_fav = !compact && !selection_mode && !self.cover_picking() && !in_trash;
+        let show_fav_hover = !is_fav && can_toggle_fav;
+        let heart_pop = self.mark_pop.heart(Some(item.id));
+        let item_for_fav = item.clone();
         let show_edited = is_edited && !compact;
         // The open album page's cover, from its cached stats.
         let is_key_photo = !compact && self.albums.page.shown_cover == Some(item.id);
@@ -96,7 +101,6 @@ impl LuminaApp {
         } else {
             (theme::RADIUS_XS, RING_OUTSET)
         };
-        let in_trash = self.selection == AlbumSelection::Trash;
         let has_texture = tex.is_some();
         let thumb_failed = !has_texture
             && self
@@ -429,13 +433,25 @@ impl LuminaApp {
                     // Top-right row, left to right: flag, favourite heart, missing file. One flex
                     // row, so no mark can cover another.
                     .when(
-                        show_fav || is_missing || flag != lumina_core::Flag::Unflagged,
+                        show_fav
+                            || show_fav_hover
+                            || is_missing
+                            || flag != lumina_core::Flag::Unflagged,
                         |well| {
                             well.child(
                                 badge_row()
                                     .right(px(BADGE_INSET))
                                     .child(flag_badge(item_id_num, flag))
-                                    .when(show_fav, |row| row.child(fav_badge(item_id_num)))
+                                    .when(show_fav || show_fav_hover, |row| {
+                                        row.child(fav_badge(
+                                            item_id_num,
+                                            is_fav,
+                                            can_toggle_fav,
+                                            heart_pop.clone(),
+                                            item_for_fav.clone(),
+                                            cx,
+                                        ))
+                                    })
                                     .when(is_missing, |row| row.child(missing_badge(item_id_num))),
                             )
                         },
@@ -525,15 +541,77 @@ fn missing_badge(item_id_num: usize) -> impl IntoElement {
     .debug_selector(move || format!("grid-missing-badge-{item_id_num}"))
 }
 
-/// Favourite: a heart on a matching dark scrim so it stays legible over light photos.
-fn fav_badge(item_id_num: usize) -> impl IntoElement {
-    square_badge(
-        ("media-card-fav", item_id_num as u64).into(),
-        "Favorite",
-        Icon::Heart,
-        theme::on_media(),
-    )
-    .debug_selector(move || format!("media-card-fav-{item_id_num}"))
+/// Favourite heart on a matching dark scrim so it stays legible over light
+/// photos. Favorited tiles keep `media-card-fav-<id>` visible at rest and pop
+/// when toggled; unfavorited tiles reveal a quiet one-click heart on hover.
+fn fav_badge(
+    item_id_num: usize,
+    is_fav: bool,
+    interactive: bool,
+    heart_pop: Option<ElementId>,
+    item: MediaItem,
+    cx: &mut Context<LuminaApp>,
+) -> Stateful<Div> {
+    let label = if !interactive {
+        "Favorite".to_string()
+    } else if is_fav {
+        crate::i18n::t("viewer.unfavorite_tooltip")
+    } else {
+        crate::i18n::t("viewer.favorite_tooltip")
+    };
+    let icon = crate::motion::pop(
+        render_icon(
+            if is_fav {
+                Icon::HeartFilled
+            } else {
+                Icon::Heart
+            },
+            theme::ICON_XS,
+            theme::on_media(),
+        ),
+        heart_pop,
+    );
+    div()
+        .id(("media-card-fav", item_id_num as u64))
+        .debug_selector(move || {
+            if is_fav {
+                format!("media-card-fav-{item_id_num}")
+            } else {
+                format!("media-card-fav-action-{item_id_num}")
+            }
+        })
+        .role(if interactive {
+            Role::Button
+        } else {
+            Role::Image
+        })
+        .aria_label(label.clone())
+        .when(interactive, |d| {
+            d.aria_toggled(if is_fav {
+                Toggled::True
+            } else {
+                Toggled::False
+            })
+        })
+        .size(px(20.0))
+        .rounded(theme::RADIUS_SM)
+        .bg(theme::media_scrim())
+        .flex()
+        .items_center()
+        .justify_center()
+        .tooltip(theme::tooltip_label(label))
+        .when(!is_fav, |d| {
+            d.opacity(0.0).group_hover("media-card", |s| s.opacity(1.0))
+        })
+        .when(interactive, |d| {
+            d.cursor_pointer()
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(cx.listener(move |this, _: &ClickEvent, _w, cx| {
+                    cx.stop_propagation();
+                    this.toggle_favorite_item(item.clone(), cx);
+                }))
+        })
+        .child(icon)
 }
 
 /// Selection-mode check circle: accent with a check when selected, a

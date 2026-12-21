@@ -18,6 +18,9 @@ impl LuminaApp {
         let preferences = self.preferences_layer(cx);
         let library_delete = self.library_delete_layer(cx);
         let opening = self.welcome.opening();
+        // Opening or unreachable, there is no library to browse: no sidebar
+        // or All Media header around it.
+        let bare = opening || self.welcome.missing.is_some();
         app_actions(div(), cx)
             // Like ⌘,: Settings… while settings is open closes it.
             .on_action(cx.listener(|this, _: &OpenPreferences, _w, cx| {
@@ -43,8 +46,9 @@ impl LuminaApp {
             .flex_col()
             .relative()
             .bg(theme::bg_0())
-            // The app shell with a dormant sidebar and the
-            // All Media header, around the welcome.
+            // The app shell around the welcome: the dormant sidebar and the
+            // All Media header, except while a library opens or can't be
+            // reached.
             .child(
                 div()
                     .flex_1()
@@ -52,9 +56,7 @@ impl LuminaApp {
                     .flex()
                     .flex_row()
                     .overflow_hidden()
-                    // While a library opens there is nothing to browse yet: no
-                    // sidebar or header, only the opening screen.
-                    .when(!opening, |row| {
+                    .when(!bare, |row| {
                         row.child(crate::views::sidebar::dormant::render_dormant(self))
                     })
                     .child(
@@ -66,21 +68,29 @@ impl LuminaApp {
                             .flex_col()
                             // Settings draws the banner while it covers this.
                             .when(!self.preferences_open, |col| {
-                                col.child(self.render_error_banner(cx))
-                                    .child(self.render_import_banner(cx))
+                                col.child(
+                                    div()
+                                        // With no sidebar the banners start at the
+                                        // window edge, under the traffic lights.
+                                        .when(bare && cfg!(target_os = "macos"), |d| {
+                                            d.pl(px(theme::TRAFFIC_LIGHTS_INSET))
+                                        })
+                                        .child(self.render_error_banner(cx))
+                                        .child(self.render_import_banner(cx)),
+                                )
                             })
-                            .when(!opening || own_controls, |col| {
-                                // Opening keeps the header only for its window
-                                // controls: an opening library is not "All
-                                // Media" with "No media yet".
+                            .when(!bare || own_controls, |col| {
+                                // A bare screen keeps the header only for its
+                                // window controls: it is not "All Media" with
+                                // "No media yet".
                                 col.child(crate::views::page_header::page_header(
                                     None,
-                                    if opening {
+                                    if bare {
                                         String::new()
                                     } else {
                                         crate::i18n::t("view.all_media")
                                     },
-                                    (!opening).then(|| crate::i18n::t("header.no_media").into()),
+                                    (!bare).then(|| crate::i18n::t("header.no_media").into()),
                                     div().when(own_controls, |d| {
                                         d.child(crate::app::render::toolbar::window_controls(
                                             window,

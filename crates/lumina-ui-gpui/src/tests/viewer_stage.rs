@@ -919,3 +919,157 @@ fn viewer_nav_buttons_sit_26px_from_stage_edges() {
         "immersive: Next keeps 26 from the floating panel: next={next:?} panel={panel:?}"
     );
 }
+
+#[core::prelude::v1::test]
+fn viewer_rate_button_pops_and_popover_tracks_hover_preview() {
+    crate::motion::REDUCE_MOTION.with(|on| on.set(false));
+    let mut cx = crate::tests::TestApp::single();
+    let (_dir, view, vcx) = viewer_with_panel(&mut cx, "viewer_rate_delight");
+    focus_app(vcx, &view);
+
+    click(vcx, "viewer-rate-btn");
+    let star4 = vcx
+        .debug_bounds("viewer-rate-star-4")
+        .expect("star 4 paints");
+    vcx.simulate_mouse_move(star4.center(), None, gpui::Modifiers::none());
+    render_ui(vcx);
+    view.update(vcx, |app, _| {
+        assert_eq!(
+            app.rate_popover_hover,
+            Some(4),
+            "hovering star 4 previews 4 stars"
+        );
+    });
+
+    click(vcx, "viewer-rate-star-4");
+    render_ui(vcx);
+    view.update(vcx, |app, _| {
+        let id = app.selected_item.as_ref().map(|i| i.id);
+        assert_eq!(app.rate_popover_hover, None, "rating clears hover preview");
+        assert_eq!(
+            app.mark_pop.star(id).map(|(star, _)| star),
+            Some(4),
+            "rating from the popover pops the viewer top-bar star"
+        );
+    });
+    assert!(
+        vcx.debug_bounds("viewer-rate-btn").is_some(),
+        "the top-bar star stays laid out while popping"
+    );
+    crate::motion::REDUCE_MOTION.with(|on| on.set(true));
+}
+
+#[core::prelude::v1::test]
+fn viewer_nav_buttons_respect_first_and_last_boundaries() {
+    let (_dir, engine) = seed_library_undecodable("viewer_nav_bounds", 2);
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_without_decodes(&mut cx, engine, &[]);
+    view.update(vcx, |app, cx| {
+        open_at(app, 0, cx);
+        detach_decoder_answers(app);
+        app.set_viewer_zoom(2.0, cx);
+    });
+    render_ui(vcx);
+
+    // At the first item, Previous stays rendered in place as a disabled no-op
+    // and must not fire `navigate_selection` (which would reset zoom to 1.0).
+    assert!(vcx.debug_bounds("viewer-prev").is_some());
+    click(vcx, "viewer-prev");
+    view.update(vcx, |app, _| {
+        assert_eq!(
+            app.selected_index,
+            Some(0),
+            "Previous at item 0 must stay on item 0"
+        );
+        assert_eq!(
+            app.viewer_state.zoom_scale, 2.0,
+            "disabled Previous must not invoke navigate_selection or reset zoom"
+        );
+    });
+
+    // Advance to the last item (enabled Next resets zoom and moves to index 1).
+    click(vcx, "viewer-next");
+    view.update(vcx, |app, cx| {
+        assert_eq!(app.selected_index, Some(1), "Next advances to item 1");
+        assert_eq!(
+            app.viewer_state.zoom_scale, 1.0,
+            "enabled Next invokes navigate_selection and resets zoom"
+        );
+        app.set_viewer_zoom(2.0, cx);
+    });
+    render_ui(vcx);
+
+    // At the last item, Next is inert and must preserve zoom_scale.
+    assert!(vcx.debug_bounds("viewer-next").is_some());
+    click(vcx, "viewer-next");
+    view.update(vcx, |app, _| {
+        assert_eq!(
+            app.selected_index,
+            Some(1),
+            "Next at the last item must stay on the last item"
+        );
+        assert_eq!(
+            app.viewer_state.zoom_scale, 2.0,
+            "disabled Next must not invoke navigate_selection or reset zoom"
+        );
+    });
+}
+
+#[core::prelude::v1::test]
+fn viewer_video_play_and_seek_emit_non_blocking_stage_pulse() {
+    let (_dir, engine) = seed_library_undecodable("viewer_stage_pulse", 2);
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_without_decodes(&mut cx, engine, &[]);
+    view.update(vcx, |app, cx| {
+        open_at(app, 0, cx);
+        detach_decoder_answers(app);
+        app.selected_item.as_mut().unwrap().media_type = lumina_core::MediaType::Video;
+        app.viewer_image = Some(crate::app::types::generate_gradient_image(
+            (40, 60, 90),
+            (10, 15, 30),
+            1280,
+            720,
+        ));
+        app.video.item = app.selected_item.clone();
+        app.video.duration = 60.0;
+        app.toggle_video_play(cx);
+    });
+    render_ui(vcx);
+    let pulse = vcx
+        .debug_bounds("viewer-stage-pulse")
+        .expect("toggling playback shows the centered optical stage pulse");
+    view.update(vcx, |app, _| {
+        assert!(app.video.is_playing);
+        assert_eq!(
+            app.stage_cue.current().map(|(k, _)| k),
+            Some(crate::motion::StageCueKind::Play)
+        );
+    });
+    // Clicking right through the centered pulse must still reach the video stage
+    // underneath (non-occluding) and pause playback.
+    click_point(
+        vcx,
+        f32::from(pulse.center().x),
+        f32::from(pulse.center().y),
+    );
+    view.update(vcx, |app, cx| {
+        assert!(
+            !app.video.is_playing,
+            "the optical stage pulse must never block clicks on the video stage"
+        );
+        assert_eq!(
+            app.stage_cue.current().map(|(k, _)| k),
+            Some(crate::motion::StageCueKind::Pause)
+        );
+        app.seek_video_relative(5.0, cx);
+        assert_eq!(
+            app.stage_cue.current().map(|(k, _)| k),
+            Some(crate::motion::StageCueKind::SeekForward)
+        );
+        // Stepping to another item clears the pulse immediately.
+        app.navigate_selection(1, cx);
+        assert!(app.stage_cue.current().is_none());
+    });
+    render_ui(vcx);
+    assert!(vcx.debug_bounds("viewer-stage-pulse").is_none());
+}

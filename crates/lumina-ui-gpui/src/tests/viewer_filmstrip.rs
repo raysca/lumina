@@ -393,3 +393,74 @@ fn test_viewer_bottom_filmstrip_selection_transition() {
         assert_eq!(app.selected_item.as_ref().unwrap().id, video_item.id);
     });
 }
+
+#[core::prelude::v1::test]
+fn viewer_filmstrip_shows_contact_sheet_marks_and_steps_on_scroll() {
+    let (_dir, engine) = seed_library_undecodable("viewer_filmstrip_delight", 6);
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_without_decodes(&mut cx, engine.clone(), &[]);
+    vcx.simulate_resize(gpui::size(gpui::px(1440.0), gpui::px(900.0)));
+    let all = ids(&view, vcx);
+
+    view.update(vcx, |app, cx| {
+        assert!(app.set_flag_on(&[all[1]], lumina_core::Flag::Pick, false, cx));
+        assert!(app.set_flag_on(&[all[3]], lumina_core::Flag::Reject, false, cx));
+        open_at(app, 2, cx);
+        detach_decoder_answers(app);
+        app.toggle_favorite_selected(cx);
+    });
+    render_ui(vcx);
+
+    assert!(
+        vcx.debug_bounds(leak(format!("viewer-filmstrip-flag-{}", all[1].0)))
+            .is_some(),
+        "a picked frame shows its contact-sheet pick pip"
+    );
+    assert!(
+        vcx.debug_bounds(leak(format!("viewer-filmstrip-flag-{}", all[3].0)))
+            .is_some(),
+        "a rejected frame shows its contact-sheet reject pip"
+    );
+    assert!(
+        vcx.debug_bounds(leak(format!("viewer-filmstrip-fav-{}", all[2].0)))
+            .is_some(),
+        "a favorited frame shows its contact-sheet heart pip"
+    );
+    assert!(
+        vcx.debug_bounds(leak(format!("viewer-filmstrip-flag-{}", all[0].0)))
+            .is_none(),
+        "unmarked frames stay visually quiet"
+    );
+
+    // Scrolling over the filmstrip steps through items without needing clicks.
+    let strip_center = vcx
+        .debug_bounds("viewer-filmstrip")
+        .expect("strip paints")
+        .center();
+    super::helpers::wheel(
+        vcx,
+        strip_center,
+        gpui::ScrollDelta::Lines(gpui::point(0.0, -1.0)),
+        gpui::Modifiers::none(),
+    );
+    view.update(vcx, |app, _| {
+        assert_eq!(
+            app.selected_index,
+            Some(3),
+            "scrolling down/forward over the filmstrip advances to the next item"
+        );
+    });
+    super::helpers::wheel(
+        vcx,
+        strip_center,
+        gpui::ScrollDelta::Lines(gpui::point(0.0, 1.0)),
+        gpui::Modifiers::none(),
+    );
+    view.update(vcx, |app, _| {
+        assert_eq!(
+            app.selected_index,
+            Some(2),
+            "scrolling back returns to the previous item"
+        );
+    });
+}

@@ -359,20 +359,38 @@ impl LuminaApp {
     /// out of the sidebar's Pinned group.
     // ponytail: not on the undo stack; pinning again is the undo.
     pub fn set_open_album_pinned(&mut self, pinned: bool, cx: &mut Context<Self>) {
+        match self.selection {
+            AlbumSelection::Album(id) => self.set_album_pinned_by_id(id, pinned, cx),
+            AlbumSelection::User(id) => self.set_smart_album_pinned_by_id(id, pinned, cx),
+            _ => {}
+        }
+    }
+
+    /// Pins or unpins hand-picked album `id` directly (used by sidebar row
+    /// actions and the open album page).
+    pub fn set_album_pinned_by_id(&mut self, id: i64, pinned: bool, cx: &mut Context<Self>) {
         let action = if pinned {
             "album.pin_failed"
         } else {
             "album.unpin_failed"
         };
-        let written = match self.selection {
-            AlbumSelection::Album(id) => {
-                self.album_write(action, |e| e.set_album_pinned(id, pinned), cx)
-            }
-            AlbumSelection::User(id) => {
-                self.album_write(action, |e| e.set_smart_album_pinned(id, pinned), cx)
-            }
-            _ => return,
+        let written = self.album_write(action, |e| e.set_album_pinned(id, pinned), cx);
+        self.finish_album_pin(written, pinned, cx);
+    }
+
+    /// Pins or unpins smart album `id` directly (used by sidebar row actions
+    /// and the open smart album).
+    pub fn set_smart_album_pinned_by_id(&mut self, id: i64, pinned: bool, cx: &mut Context<Self>) {
+        let action = if pinned {
+            "album.pin_failed"
+        } else {
+            "album.unpin_failed"
         };
+        let written = self.album_write(action, |e| e.set_smart_album_pinned(id, pinned), cx);
+        self.finish_album_pin(written, pinned, cx);
+    }
+
+    fn finish_album_pin(&mut self, written: Option<bool>, pinned: bool, cx: &mut Context<Self>) {
         if written.is_some() {
             self.refresh_album_counts();
         }

@@ -81,10 +81,19 @@ impl LuminaApp {
     }
 
     pub fn toggle_favorite_selected(&mut self, cx: &mut Context<Self>) {
-        let Some(item) = self.selected_item.clone() else {
-            return;
-        };
+        if let Some(item) = self.selected_item.clone() {
+            self.toggle_favorite_item(item, cx);
+        }
+    }
+
+    /// Toggles favorite on a specific item (used by the selected-item shortcut
+    /// and direct one-click favorite hearts on grid tiles).
+    pub fn toggle_favorite_item(&mut self, item: lumina_core::MediaItem, cx: &mut Context<Self>) {
         let new_fav = !item.is_favorite;
+        // Hold selection by id before writing so removing an item from
+        // Favorites (or an `is:favorite` smart album) remaps or clears
+        // position-based selection cleanly instead of pointing at a shifted row.
+        let held = self.hold_selection(&self.get_selected_ids(), 1);
         let result = if let Some(ref state) = self.grid_state {
             state.engine.toggle_favorite(item.id, new_fav)
         } else {
@@ -93,8 +102,11 @@ impl LuminaApp {
         match result {
             Ok(()) => {
                 if let Some(ref mut current) = self.selected_item {
-                    current.is_favorite = new_fav;
+                    if current.id == item.id {
+                        current.is_favorite = new_fav;
+                    }
                 }
+                self.reselect_held(held, cx);
                 self.mark_pop.favorited(Some(item.id));
                 self.push_undo(UndoAction::Favorite {
                     changes: vec![(item.id, item.is_favorite, new_fav)],

@@ -73,45 +73,65 @@ fn bar_icon(icon: Icon, on: bool) -> Svg {
     }
 }
 
-/// The star popover's card: five stars (filled up to the rating) and the
-/// key hint. It occludes, so clicks on it never reach the dismiss backdrop.
-fn rate_card(rating: u8, cx: &mut Context<LuminaApp>) -> Div {
-    div()
-        .debug_selector(|| "viewer-rate-popover".to_string())
-        .occlude()
-        .p_2()
-        .bg(theme::bg_float())
-        .border_1()
-        .border_color(theme::line_rim())
-        .rounded(theme::RADIUS_LG)
-        .shadow_2xl()
-        .flex()
-        .flex_col()
-        .items_center()
-        .gap_1()
-        .child(
-            div()
-                .flex()
-                .flex_row()
-                .gap_0p5()
-                .children((1..=5u8).map(|n| {
-                    let id = format!("viewer-rate-star-{n}");
-                    let filled = n <= rating;
-                    div()
-                        .id(SharedString::from(id.clone()))
-                        .group("viewer-rate-star")
-                        .debug_selector(move || id.clone())
-                        .role(Role::Button)
-                        .aria_label(t(&format!("command.rate_{n}")))
-                        .size(px(28.0))
-                        .rounded(theme::RADIUS_MD)
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .cursor_pointer()
-                        .hover(|s| s.bg(theme::bg_3()))
-                        .child(
-                            render_icon(
+/// The star popover's card: five stars with a live hover cascade preview and a
+/// contextual hint line. It occludes, so clicks on it never reach the dismiss
+/// backdrop.
+fn rate_card(rating: u8, hovered: Option<u8>, cx: &mut Context<LuminaApp>) -> impl IntoElement {
+    let preview = hovered.unwrap_or(rating);
+    let hint = match hovered {
+        Some(n) if n == rating && rating > 0 => t("viewer.rate_clear_hint"),
+        Some(n) => crate::i18n::plural("inspector.star", n as usize),
+        None => t("viewer.rate_hint"),
+    };
+    crate::motion::fade_in(
+        div()
+            .debug_selector(|| "viewer-rate-popover".to_string())
+            .occlude()
+            .min_w(px(210.0))
+            .p_2()
+            .bg(theme::bg_float())
+            .border_1()
+            .border_color(theme::line_rim())
+            .rounded(theme::RADIUS_LG)
+            .shadow_2xl()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap_1()
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .gap_0p5()
+                    .children((1..=5u8).map(|n| {
+                        let id = format!("viewer-rate-star-{n}");
+                        let filled = n <= preview;
+                        div()
+                            .id(SharedString::from(id.clone()))
+                            .debug_selector(move || id.clone())
+                            .role(Role::Button)
+                            .aria_label(t(&format!("command.rate_{n}")))
+                            .size(px(28.0))
+                            .rounded(theme::RADIUS_MD)
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .cursor_pointer()
+                            .hover(|s| s.bg(theme::bg_3()))
+                            .on_hover(cx.listener(move |this, on: &bool, _w, cx| {
+                                let next = if *on {
+                                    Some(n)
+                                } else if this.rate_popover_hover == Some(n) {
+                                    None
+                                } else {
+                                    this.rate_popover_hover
+                                };
+                                if this.rate_popover_hover != next {
+                                    this.rate_popover_hover = next;
+                                    cx.notify();
+                                }
+                            }))
+                            .child(render_icon(
                                 if filled { Icon::StarFilled } else { Icon::Star },
                                 theme::ICON_MD,
                                 if filled {
@@ -119,24 +139,27 @@ fn rate_card(rating: u8, cx: &mut Context<LuminaApp>) -> Div {
                                 } else {
                                     theme::rating_unset()
                                 },
-                            )
-                            .when(!filled, |icon| {
-                                icon.group_hover("viewer-rate-star", |s| {
-                                    s.text_color(theme::rating())
-                                })
-                            }),
-                        )
-                        .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
-                            this.rate_from_popover(n, cx);
-                        }))
-                })),
-        )
-        .child(
-            div()
-                .text_size(theme::TEXT_CAPTION)
-                .text_color(theme::t3())
-                .child(t("viewer.rate_hint")),
-        )
+                            ))
+                            .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
+                                this.rate_from_popover(n, cx);
+                            }))
+                    })),
+            )
+            .child(
+                div()
+                    .debug_selector(|| "viewer-rate-hint".to_string())
+                    .whitespace_nowrap()
+                    .text_size(theme::TEXT_CAPTION)
+                    .text_color(if hovered.is_some() {
+                        theme::t2()
+                    } else {
+                        theme::t3()
+                    })
+                    .child(hint),
+            ),
+        "viewer-rate-popover-in",
+        crate::motion::MOTION_FAST,
+    )
 }
 
 impl ViewerTopBar {
@@ -336,7 +359,7 @@ impl ViewerTopBar {
                                 )
                                 .aria_expanded(rate_open)
                                 .relative()
-                                .child(
+                                .child(crate::motion::pop(
                                     render_icon(
                                         if rated { Icon::StarFilled } else { Icon::Star },
                                         theme::ICON_MD,
@@ -356,11 +379,12 @@ impl ViewerTopBar {
                                             })
                                         },
                                     ),
-                                )
+                                    this.mark_pop.star(Some(item.id)).map(|(_, id)| id),
+                                ))
                                 .when(rate_open, |button| {
                                     button.child(popover_under(
                                         Anchor::TopRight,
-                                        rate_card(rating, cx),
+                                        rate_card(rating, this.rate_popover_hover, cx),
                                     ))
                                 })
                                 .on_click(cx.listener(

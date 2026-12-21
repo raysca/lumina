@@ -7,11 +7,12 @@ use std::ops::Range;
 
 use gpui::prelude::FluentBuilder;
 use gpui::*;
-use lumina_core::{MediaId, MediaItem};
+use lumina_core::{Flag, MediaId, MediaItem, MediaType};
 
 use crate::app::LuminaApp;
 use crate::icons::{render_icon, Icon};
 use crate::theme;
+use crate::views::marks::REJECTED_OPACITY;
 
 /// Most thumbs the strip renders: 7 either side of the current one.
 pub(crate) const FILMSTRIP_MAX: usize = 15;
@@ -74,20 +75,33 @@ pub(crate) fn render(this: &LuminaApp, cx: &mut Context<LuminaApp>) -> Option<An
     // edit the rows can be stale while `selected_index` is already remapped.
     let selected = this.selected_item.as_ref().map(|item| item.id);
     let rows = this.displayed_rows(window.clone());
-    let thumbs = rows.iter().zip(window.start..).map(|(item, index)| {
-        let texture = state
-            .texture_cache
-            .lock()
-            .get(&item.id)
-            .map(|t| t.image.clone());
-        if texture.is_none() {
-            // Skips ids already in flight or failed, so stepping queues
-            // only the thumb entering the strip.
-            this.queue_thumbnail_request_item(item);
-        }
-        let failed = this.missing_items.contains(&item.id) || state.is_failed(item.id);
-        thumb(item, index, selected == Some(item.id), texture, failed, cx)
-    });
+    let thumbs: Vec<_> = rows
+        .iter()
+        .zip(window.start..)
+        .map(|(item, index)| {
+            let texture = state
+                .texture_cache
+                .lock()
+                .get(&item.id)
+                .map(|t| t.image.clone());
+            if texture.is_none() {
+                // Skips ids already in flight or failed, so stepping queues
+                // only the thumb entering the strip.
+                this.queue_thumbnail_request_item(item);
+            }
+            let failed = this.missing_items.contains(&item.id) || state.is_failed(item.id);
+            let flag = this.item_flag(item.id);
+            thumb(
+                item,
+                index,
+                selected == Some(item.id),
+                flag,
+                texture,
+                failed,
+                cx,
+            )
+        })
+        .collect();
     // The strip is part of the viewer, not a hover overlay: it stays visible
     // while a video plays too.
     Some(
@@ -106,15 +120,46 @@ pub(crate) fn render(this: &LuminaApp, cx: &mut Context<LuminaApp>) -> Option<An
             .justify_center()
             .gap(px(GAP))
             .overflow_hidden()
+            .on_scroll(cx.listener(|this, e: &ScrollEvent, _w, cx| {
+                // One wheel line steps one item; trackpad pixel deltas
+                // accumulate so momentum feels controlled. Negative delta
+                // moves the strip left (advancing forward).
+                let (dx, dy) = match e.delta {
+                    ScrollDelta::Pixels(p) => (f32::from(p.x), f32::from(p.y)),
+                    ScrollDelta::Lines(p) => (p.x * 36.0, p.y * 36.0),
+                };
+                let delta = if dx.abs() >= dy.abs() { -dx } else { -dy };
+                let steps = this.viewer_state.step_from_filmstrip_scroll(delta);
+                if steps != 0 {
+                    let accum = this.viewer_state.filmstrip_scroll_accum;
+                    this.navigate_selection(steps, cx);
+                    this.viewer_state.filmstrip_scroll_accum = accum;
+                }
+                cx.stop_propagation();
+            }))
             .children(thumbs)
             .into_any_element(),
     )
+}
+
+/// Compact 16×16 on-media corner pip for a contact-sheet filmstrip thumb.
+fn strip_pip(selector: String, icon: Icon, color: Rgba) -> Div {
+    div()
+        .debug_selector(move || selector.clone())
+        .size(px(16.0))
+        .rounded(theme::RADIUS_XS)
+        .bg(theme::media_scrim())
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(render_icon(icon, theme::ICON_XS, color))
 }
 
 fn thumb(
     item: &MediaItem,
     index: usize,
     is_current: bool,
+    flag: Flag,
     texture: Option<std::sync::Arc<RenderImage>>,
     failed: bool,
     cx: &mut Context<LuminaApp>,
@@ -127,6 +172,28 @@ fn thumb(
     let side = if is_current { CURRENT } else { THUMB };
     let id = item.id.0;
     let item_id = item.id;
+    let is_video = item.media_type == MediaType::Video;
+    let flag_pip = match flag {
+        Flag::Pick => Some(strip_pip(
+            format!("viewer-filmstrip-flag-{id}"),
+            Icon::Check,
+            theme::accent_on_media(),
+        )),
+        Flag::Reject => Some(strip_pip(
+            format!("viewer-filmstrip-flag-{id}"),
+            Icon::X,
+            theme::danger_on_media(),
+        )),
+        Flag::Unflagged => None,
+    };
+    let fav_pip = item.is_favorite.then(|| {
+        strip_pip(
+            format!("viewer-filmstrip-fav-{id}"),
+            Icon::HeartFilled,
+            theme::on_media(),
+        )
+    });
+    let has_top_marks = flag_pip.is_some() || fav_pip.is_some();
     div()
         .id(SharedString::from(selector.clone()))
         .debug_selector(move || selector.clone())
@@ -159,9 +226,41 @@ fn thumb(
             // Still decoding: the plain well.
             None => thumb,
         })
+        // Whisper-quiet darkroom contact-sheet indicators: only marked frames
+        // or video clips show a badge, read strictly from in-memory caches.
+        .when(has_top_marks, |thumb| {
+            thumb.child(
+                div()
+                    .absolute()
+                    .top(px(3.0))
+                    .right(px(3.0))
+                    .flex()
+                    .flex_row()
+                    .gap(px(2.0))
+                    .children(flag_pip)
+                    .children(fav_pip),
+            )
+        })
+        .when(is_video, |thumb| {
+            thumb.child(
+                div()
+                    .absolute()
+                    .bottom(px(3.0))
+                    .left(px(3.0))
+                    .child(strip_pip(
+                        format!("viewer-filmstrip-video-{id}"),
+                        Icon::Play,
+                        theme::on_media(),
+                    )),
+            )
+        })
         .map(|thumb| {
             if is_current {
-                thumb.border_2().border_color(theme::accent())
+                thumb.border_2().border_color(theme::accent()).shadow_md()
+            } else if flag == Flag::Reject {
+                // Rejected frames recede further in the contact sheet so a cull
+                // reads at a glance, lifting on hover when hovered directly.
+                thumb.opacity(REJECTED_OPACITY).hover(|s| s.opacity(0.75))
             } else {
                 // Frame: the other thumbs show their picture at 55% and lift
                 // on hover so scrubbing the strip gives immediate feedback.
@@ -186,6 +285,7 @@ impl LuminaApp {
             return;
         };
         self.viewer_state.reset();
+        self.stage_cue.clear();
         self.select_index(index, cx);
     }
 }

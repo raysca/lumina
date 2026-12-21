@@ -839,3 +839,139 @@ fn sidebar_toggle_sits_on_the_title_bar_line_in_both_states() {
         );
     }
 }
+
+#[core::prelude::v1::test]
+fn sidebar_resizer_double_click_resets_width_to_default() {
+    let (_dir, engine) = seed_library("sidebar_resizer_reset", 2);
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, engine);
+    view.update(vcx, |app, cx| {
+        app.sidebar_width = 310.0;
+        cx.notify();
+    });
+    render_ui(vcx);
+
+    let resizer = vcx
+        .debug_bounds("sidebar-resizer")
+        .expect("sidebar resizer renders");
+    crate::tests::helpers::double_click_at(vcx, resizer.center());
+    render_ui(vcx);
+    view.update(vcx, |app, _| {
+        assert_eq!(
+            app.sidebar_width,
+            crate::config::default_sidebar_width(),
+            "double-clicking the sidebar resizer resets width to default"
+        );
+        assert!(
+            !app.is_dragging_sidebar_resizer,
+            "double-click reset must not leave drag state active"
+        );
+    });
+}
+
+#[core::prelude::v1::test]
+fn collapsed_rail_shows_attention_pip_for_duplicates() {
+    let (_dir, engine) = seed_library("sidebar_rail_pip", 2);
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, engine);
+    view.update(vcx, |app, cx| {
+        app.duplicate_items_count = 3;
+        app.sidebar_collapsed = true;
+        cx.notify();
+    });
+    render_ui(vcx);
+
+    assert!(
+        vcx.debug_bounds("sidebar-rail-pip-duplicates").is_some(),
+        "collapsed rail shows an accent attention pip when duplicates await review"
+    );
+    assert!(
+        vcx.debug_bounds("sidebar-rail-pip-favorites").is_none(),
+        "non-attention rail entries stay quiet"
+    );
+}
+
+#[core::prelude::v1::test]
+fn grid_card_heart_toggles_favorite_and_pops() {
+    let (_dir, engine) = seed_library("grid_card_heart_toggle", 2);
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, engine.clone());
+    render_ui(vcx);
+
+    let first_id = view.update(vcx, |app, _| app.get_active_slice(0..1)[0].id);
+    assert!(
+        vcx.debug_bounds(leak(format!("media-card-fav-{}", first_id.0)))
+            .is_none(),
+        "unfavorited card does not render the filled fav badge selector"
+    );
+    click(vcx, leak(format!("media-card-fav-action-{}", first_id.0)));
+    render_ui(vcx);
+
+    assert!(
+        engine.get_item_by_id(first_id).unwrap().is_favorite,
+        "clicking the card heart toggles favorite in the catalog"
+    );
+    assert!(
+        vcx.debug_bounds(leak(format!("media-card-fav-{}", first_id.0)))
+            .is_some(),
+        "favorited card displays media-card-fav-<id>"
+    );
+    view.update(vcx, |app, _| {
+        assert!(
+            app.mark_pop.heart(Some(first_id)).is_some(),
+            "toggling favorite from a grid card arms the heart pop"
+        );
+        assert!(
+            !app.is_fullscreen_viewer,
+            "clicking the card heart must not open the viewer"
+        );
+        assert!(
+            !app.grid_drag.active && app.selected_indices.is_empty(),
+            "clicking the card heart must not start a marquee drag or alter selection"
+        );
+    });
+
+    // Clicking the filled heart unfavorites it again.
+    click(vcx, leak(format!("media-card-fav-{}", first_id.0)));
+    render_ui(vcx);
+    assert!(
+        !engine.get_item_by_id(first_id).unwrap().is_favorite,
+        "clicking the filled heart clears favorite"
+    );
+
+    // Regression: in the Favorites view, unfavoriting an earlier card via its
+    // heart remaps position-based selection instead of leaving a stale index.
+    let items = engine.get_item_slice(0..2);
+    engine.toggle_favorite(items[0].id, true).unwrap();
+    engine.toggle_favorite(items[1].id, true).unwrap();
+    view.update(vcx, |app, cx| {
+        app.refresh_album_counts();
+        app.select_album(AlbumSelection::System(SystemAlbum::Favorites), cx);
+    });
+    render_ui(vcx);
+    // Select the second favorite (index 1), then unfavorite the first (index 0).
+    let fav_ids: Vec<_> = view.update(vcx, |app, _| {
+        app.get_active_slice(0..2).iter().map(|i| i.id).collect()
+    });
+    click(vcx, leak(format!("media-card-{}", fav_ids[1].0)));
+    render_ui(vcx);
+    click(vcx, leak(format!("media-card-fav-{}", fav_ids[0].0)));
+    render_ui(vcx);
+    view.update(vcx, |app, _| {
+        assert_eq!(
+            app.selected_item.as_ref().map(|i| i.id),
+            Some(fav_ids[1]),
+            "the remaining favorite stays selected by id"
+        );
+        assert_eq!(
+            app.selected_index,
+            Some(0),
+            "its position-based index remaps from 1 to 0"
+        );
+        assert_eq!(
+            app.selected_indices.iter().copied().collect::<Vec<_>>(),
+            vec![0],
+            "selected_indices contains only the remapped index"
+        );
+    });
+}

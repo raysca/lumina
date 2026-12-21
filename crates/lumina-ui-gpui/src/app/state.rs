@@ -555,6 +555,8 @@ pub struct LuminaApp {
     pub immersive_hud_visible: bool,
     pub(crate) hud_idle: crate::app::viewer_actions::HudIdle,
     pub(crate) mark_pop: crate::motion::MarkPop,
+    /// Brief optical confirmation pulse centered over the viewer stage.
+    pub(crate) stage_cue: crate::motion::StageCue,
     pub card_fit_mode: bool,
     /// User-visible, dismissible error banner (library open/save failures).
     pub error_message: Option<String>,
@@ -617,6 +619,8 @@ pub struct LuminaApp {
     pub toolbar_overflow_open: bool,
     /// The viewer's star popover (1–5 rate, 0 clears), while open.
     pub rate_popover_open: bool,
+    /// Which star (1–5) is hovered inside the viewer's star popover.
+    pub rate_popover_hover: Option<u8>,
     /// The Add filter menu, while open.
     pub filter_menu: Option<crate::views::filter_bar::FilterMenu>,
     pub preferences_open: bool,
@@ -886,6 +890,7 @@ impl LuminaApp {
             immersive_hud_visible: true,
             hud_idle: Default::default(),
             mark_pop: Default::default(),
+            stage_cue: Default::default(),
             card_fit_mode: config.card_fit_mode,
             error_message: None,
             error_retry: None,
@@ -917,6 +922,7 @@ impl LuminaApp {
             sort_menu_open: false,
             toolbar_overflow_open: false,
             rate_popover_open: false,
+            rate_popover_hover: None,
             filter_menu: None,
             preferences_open: false,
             preferences_tab: crate::app::preferences::PreferencesTab::General,

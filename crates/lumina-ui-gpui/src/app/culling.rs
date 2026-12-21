@@ -95,6 +95,7 @@ impl LuminaApp {
     /// edit mode has it.
     pub fn toggle_rate_popover(&mut self, cx: &mut Context<Self>) {
         self.rate_popover_open = !self.rate_popover_shown() && self.rate_popover_allowed();
+        self.rate_popover_hover = None;
         cx.notify();
     }
 
@@ -113,12 +114,14 @@ impl LuminaApp {
 
     pub fn close_rate_popover(&mut self, cx: &mut Context<Self>) {
         self.rate_popover_open = false;
+        self.rate_popover_hover = None;
         cx.notify();
     }
 
     /// A star or key in the popover: rate the viewer's item and close.
     pub fn rate_from_popover(&mut self, rating: u8, cx: &mut Context<Self>) {
         self.rate_popover_open = false;
+        self.rate_popover_hover = None;
         self.set_rating_selected(rating, cx);
         cx.notify();
     }
@@ -326,6 +329,7 @@ impl LuminaApp {
             .and_then(|(index, id)| self.positions_in(&[id], index, index + 2).get(&id).copied());
         if let Some(index) = target {
             self.viewer_state.reset();
+            self.stage_cue.clear();
             self.select_index(index, cx);
         }
         true

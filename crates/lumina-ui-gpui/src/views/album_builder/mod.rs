@@ -1,7 +1,7 @@
 //! Smart album builder dialog (Variant A — Refined Rule Sheet):
-//! selectable icon badge, title, inline Pin pill, starter presets,
-//! top-level conditions + optional 1-level nested sub-group with per-rule
-//! hit counts, and a non-clipping 8-slot live preview strip.
+//! selectable icon badge, title, inline Pin pill, starter presets (new albums),
+//! top-level conditions + optional 1-level nested sub-group, and a
+//! non-clipping 8-slot live preview strip.
 
 use crate::app::text_input::TextTarget;
 pub(crate) mod footer;

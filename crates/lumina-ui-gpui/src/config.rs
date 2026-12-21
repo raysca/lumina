@@ -698,7 +698,7 @@ pub fn validate_external_editor(raw: Option<&str>) -> Option<&str> {
     is_bundle_identifier.then_some(editor)
 }
 
-fn default_sidebar_width() -> f32 {
+pub(crate) fn default_sidebar_width() -> f32 {
     252.0
 }
 

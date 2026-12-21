@@ -343,3 +343,56 @@ fn file_menu_imports_smart_album_rules() {
         "File > Import Smart Album Rules… asks for a file"
     );
 }
+
+#[core::prelude::v1::test]
+fn sidebar_inline_pin_buttons_toggle_album_and_smart_album() {
+    let (_dir, engine) = seed_library("sidebar_inline_pin", 2);
+    let album = engine.create_album_with("Trips", &[]).unwrap();
+    let smart = two_rule_album(&engine, "Picks");
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, engine.clone());
+    render_ui(vcx);
+
+    assert!(
+        vcx.debug_bounds("sidebar-pinned-header").is_none(),
+        "precondition: nothing is pinned"
+    );
+
+    // Click the inline pin button on the hand-picked album row without opening it.
+    click(vcx, leak(format!("album-pin-{}", album.id)));
+    render_ui(vcx);
+    assert!(
+        engine.list_albums_with_counts()[0].0.pinned,
+        "clicking album-pin persists pinned=true"
+    );
+    assert!(
+        vcx.debug_bounds("sidebar-pinned-header").is_some(),
+        "Pinned section appears when an album is pinned"
+    );
+
+    // Pin the smart album via its inline button too.
+    click(vcx, leak(format!("smart-album-pin-{}", smart.id)));
+    render_ui(vcx);
+    assert!(
+        engine.list_smart_albums()[0].pinned,
+        "clicking smart-album-pin persists pinned=true"
+    );
+
+    // Clicking again unpins both and removes the Pinned section.
+    click(vcx, leak(format!("album-pin-{}", album.id)));
+    click(vcx, leak(format!("smart-album-pin-{}", smart.id)));
+    render_ui(vcx);
+    assert!(!engine.list_albums_with_counts()[0].0.pinned);
+    assert!(!engine.list_smart_albums()[0].pinned);
+    assert!(
+        vcx.debug_bounds("sidebar-pinned-header").is_none(),
+        "unpinning the last item hides the Pinned section"
+    );
+    view.update(vcx, |app, _| {
+        assert_eq!(
+            app.selection,
+            AlbumSelection::AllLibrary,
+            "inline pin clicks must not navigate away from the current view"
+        );
+    });
+}

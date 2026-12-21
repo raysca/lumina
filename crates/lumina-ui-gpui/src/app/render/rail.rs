@@ -67,6 +67,13 @@ pub struct TimelineRail {
     pub total: usize,
     /// The pointer is over the rail (shows the bubble).
     pub hovered: bool,
+    /// Active press-and-drag scrub along the rail.
+    pub dragging: bool,
+    /// True once pointer movement occurred during the current rail press, so a
+    /// release after dragging does not re-trigger a child bar/year `on_click`.
+    pub dragged: bool,
+    /// The rail's painted top Y in window coordinates, measured at prepaint.
+    pub origin_y: Rc<Cell<f32>>,
     /// The rail's painted height, measured at prepaint (0 before the first
     /// frame). Years past it collapse into the "{year} ↓" row.
     pub height: Rc<Cell<f32>>,
@@ -206,6 +213,48 @@ fn month_y(rows: &[RailRow], index: usize) -> Option<f32> {
         RailRow::Older { first, y, .. } if index >= first => Some(y + OLDER_H / 2.0),
         _ => None,
     })
+}
+
+/// Grid item offset nearest to `local_y` (rail-local vertical coordinate), for
+/// direct click-and-drag timeline scrubbing. Clamps cleanly to the first/last
+/// laid-out row when dragging past the rail's top or bottom.
+fn row_offset_for_y(
+    rows: &[RailRow],
+    rail: &TimelineRail,
+    direction: SortDirection,
+    local_y: f32,
+) -> Option<usize> {
+    if !local_y.is_finite() || rows.is_empty() {
+        return None;
+    }
+    let mut best: Option<(f32, usize)> = None;
+    for row in rows {
+        let (center_y, offset) = match *row {
+            RailRow::Year { year, y } => {
+                let Some(off) = rail.year_offset(year, direction) else {
+                    continue;
+                };
+                (y + YEAR_H * 0.5, off)
+            }
+            RailRow::Bar { index, y } => {
+                let Some(m) = rail.months.get(index) else {
+                    continue;
+                };
+                (y + BAR_H * 0.5, rail.offset(m, direction))
+            }
+            RailRow::Older { year, y, .. } => {
+                let Some(off) = rail.year_offset(year, direction) else {
+                    continue;
+                };
+                (y + OLDER_H * 0.5, off)
+            }
+        };
+        let dist = (local_y - center_y).abs();
+        if best.is_none_or(|(best_dist, _)| dist < best_dist) {
+            best = Some((dist, offset));
+        }
+    }
+    best.map(|(_, off)| off)
 }
 
 /// The lens over `ys` (top to bottom, in rail coordinates) as (left, top,
@@ -382,6 +431,84 @@ impl LuminaApp {
         }
     }
 
+    /// Instant scroll without smooth-scroll animation or dip, used while
+    /// scrubbing the timeline rail so the grid tracks the pointer 1:1.
+    fn scroll_grid_to_offset_instant(&mut self, offset: usize, cx: &mut Context<Self>) {
+        if self.mosaic_shown() {
+            if self.group_level() != crate::config::GroupLevel::Days {
+                self.set_group_level(crate::config::GroupLevel::Days, cx);
+            }
+            self.scroll_mosaic_to_item(offset, cx);
+            return;
+        }
+        let Some(state) = self.grid_state.as_ref() else {
+            return;
+        };
+        let cols = self.grid_cols();
+        let mut y = (offset / cols) as f32 * self.row_height();
+        let handle = state.scroll_handle.0.borrow();
+        let base = &handle.base_handle;
+        let max = f32::from(base.max_offset().y);
+        if max > 0.0 {
+            y = y.min(max);
+        }
+        let current = -f32::from(base.offset().y);
+        // Cancel any in-flight smooth scroll even if it is transiently passing
+        // through `y` so it cannot fight the drag.
+        self.grid_scroll_anim += 1;
+        if (y - current).abs() < 0.5 {
+            return;
+        }
+        base.set_offset(point(base.offset().x, px(-y)));
+        drop(handle);
+        cx.notify();
+    }
+
+    /// Maps window pointer `position` onto the timeline rail and scrubs the
+    /// grid immediately to that month/year.
+    pub(crate) fn scrub_timeline_rail_at(
+        &mut self,
+        position: Point<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        let height = match self.rail.height.get() {
+            h if h > 0.0 => h,
+            _ => f32::INFINITY,
+        };
+        let rows = layout(&self.rail.months, height);
+        let local_y = f32::from(position.y) - self.rail.origin_y.get();
+        if let Some(offset) = row_offset_for_y(&rows, &self.rail, self.sort.direction, local_y) {
+            self.scroll_grid_to_offset_instant(offset, cx);
+        }
+    }
+
+    /// Arms a potential drag scrub without scrolling yet, so a plain click on a
+    /// year or month bar still takes its smooth-scroll / dip path on release.
+    pub(crate) fn begin_timeline_rail_drag(&mut self, cx: &mut Context<Self>) {
+        self.rail.dragging = true;
+        self.rail.dragged = false;
+        cx.notify();
+    }
+
+    pub(crate) fn drag_timeline_rail_to(
+        &mut self,
+        position: Point<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.rail.dragging {
+            return;
+        }
+        self.rail.dragged = true;
+        self.scrub_timeline_rail_at(position, cx);
+    }
+
+    pub(crate) fn end_timeline_rail_drag(&mut self, cx: &mut Context<Self>) {
+        if self.rail.dragging {
+            self.rail.dragging = false;
+            cx.notify();
+        }
+    }
+
     pub(crate) fn render_year_rail(&self, cx: &mut Context<Self>) -> impl IntoElement {
         if !self.timeline_rail_shown() {
             return Empty.into_any_element();
@@ -469,6 +596,9 @@ impl LuminaApp {
                         .children(text_marker("timeline-year", &name.clone().into()))
                         .child(name)
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            if std::mem::take(&mut this.rail.dragged) {
+                                return;
+                            }
                             this.scroll_to_year(year, cx);
                         }))
                         .into_any_element()
@@ -489,7 +619,6 @@ impl LuminaApp {
                     let label = t("timeline.month")
                         .replace("{month}", &crate::i18n::month_year(year, month))
                         .replace("{items}", &crate::i18n::plural("header.items", m.count));
-                    let group: SharedString = format!("timeline-bar-{year}-{month}").into();
                     // A taller hit target than the 4 px bar, so it is clickable.
                     div()
                         .id(ElementId::NamedInteger(
@@ -497,7 +626,7 @@ impl LuminaApp {
                             (year as u64) * 100 + month as u64,
                         ))
                         .debug_selector(move || format!("timeline-bar-{year}-{month:02}"))
-                        .group(group.clone())
+                        .group("timeline-bar")
                         .role(Role::Button)
                         .aria_label(label.clone())
                         .tooltip(theme::tooltip_label(label))
@@ -519,9 +648,12 @@ impl LuminaApp {
                                 .h(px(BAR_H))
                                 .rounded(theme::RADIUS_XS)
                                 .bg(color)
-                                .group_hover(group, |s| s.bg(theme::accent_hover())),
+                                .group_hover("timeline-bar", |s| s.bg(theme::accent_hover())),
                         )
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            if std::mem::take(&mut this.rail.dragged) {
+                                return;
+                            }
                             this.scroll_grid_to_offset(offset, cx);
                         }))
                         .into_any_element()
@@ -554,6 +686,9 @@ impl LuminaApp {
                         .hover(|s| s.text_color(theme::t1()))
                         .child(format!("{name} ↓"))
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            if std::mem::take(&mut this.rail.dragged) {
+                                return;
+                            }
                             this.scroll_to_year(year, cx);
                         }))
                         .into_any_element()
@@ -561,11 +696,13 @@ impl LuminaApp {
             });
         }
 
-        // The rail's real height, for the next layout. A change asks for one
-        // more frame (a refresh during a draw is ignored, so it waits).
+        // The rail's real height and top origin, for the next layout and drag
+        // scrubbing. A height change asks for one more frame.
         let measured = rail.height.clone();
+        let origin_y = rail.origin_y.clone();
         let measure = canvas(
             move |bounds, window, _| {
+                origin_y.set(f32::from(bounds.origin.y));
                 let h = f32::from(bounds.size.height);
                 if (measured.get() - h).abs() > 0.5 {
                     measured.set(h);
@@ -577,8 +714,7 @@ impl LuminaApp {
         .absolute()
         .size_full();
 
-        let bubble = rail
-            .hovered
+        let bubble = (rail.hovered || rail.dragging)
             .then(|| self.timeline_bubble_label())
             .flatten()
             .map(|label| {
@@ -619,6 +755,31 @@ impl LuminaApp {
                 this.rail.hovered = *hovered;
                 cx.notify();
             }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                    this.begin_timeline_rail_drag(cx);
+                }),
+            )
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseUpEvent, _, cx| {
+                    this.end_timeline_rail_drag(cx);
+                }),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseUpEvent, _, cx| {
+                    this.end_timeline_rail_drag(cx);
+                }),
+            )
+            .child(crate::views::viewer::transport::drag_tracker(
+                rail.dragging,
+                cx.entity(),
+                |this, position, cx| {
+                    this.drag_timeline_rail_to(position, cx);
+                },
+            ))
             .child(measure)
             // Rows clip to the rail, so they never paint over the status bar
             // or a banner; the bubble sits outside the rail and is not clipped.
@@ -750,6 +911,33 @@ mod tests {
             older[0].0,
             2026 - shown as i32,
             "it names the newest hidden year"
+        );
+    }
+
+    #[core::prelude::v1::test]
+    fn row_offset_for_y_maps_and_clamps_to_nearest_row() {
+        let r = rail(&[((2025, 7), 4), ((2025, 5), 3), ((2024, 1), 2)]);
+        let rows = layout(&r.months, f32::INFINITY);
+        assert_eq!(
+            row_offset_for_y(&rows, &r, SortDirection::Descending, -100.0),
+            Some(0),
+            "above the rail clamps to the newest item"
+        );
+        assert_eq!(
+            row_offset_for_y(&rows, &r, SortDirection::Descending, 9999.0),
+            Some(7),
+            "below the rail clamps to the oldest month offset"
+        );
+        let mid_y = month_y(&rows, 1).unwrap();
+        assert_eq!(
+            row_offset_for_y(&rows, &r, SortDirection::Descending, mid_y),
+            Some(4),
+            "middle month bar maps to its exact offset"
+        );
+        assert_eq!(
+            row_offset_for_y(&rows, &r, SortDirection::Descending, f32::NAN),
+            None,
+            "non-finite y is ignored"
         );
     }
 }

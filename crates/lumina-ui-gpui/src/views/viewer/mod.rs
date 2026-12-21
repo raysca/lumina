@@ -217,6 +217,7 @@ impl MediaViewer {
                             .items_center()
                             .justify_center()
                             .child(ViewerViewport::render(this, cx))
+                            .children(stage_controls::render_stage_cue(this))
                             .when(show_chrome && !editing && !presenting, |frame| {
                                 frame.children(stage_controls::render_nav_buttons(this, cx))
                             }),
@@ -301,7 +302,7 @@ impl MediaViewer {
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, _e: &MouseUpEvent, _w, cx| {
-                    if this.viewer_state.is_dragging {
+                    if this.viewer_state.is_dragging || this.viewer_state.is_dragging_navigator {
                         this.end_viewer_drag(cx);
                     }
                 }),
