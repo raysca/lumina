@@ -1,7 +1,8 @@
 // Lumina product page. Without this script the page is complete: every
 // download button links to the releases page. With it, the main button
 // offers the file for the visitor's OS, the ▾ menu lists every platform,
-// shortcuts show Linux keys on Linux, and the nav turns solid on scroll.
+// shortcuts show Linux keys on Linux, shown keys light up when pressed,
+// the sidecar diagram writes itself in, and the nav turns solid on scroll.
 (function () {
   "use strict";
 
@@ -57,6 +58,31 @@
     Array.prototype.forEach.call(document.querySelectorAll("[data-linux-key]"), function (el) {
       el.textContent = el.getAttribute("data-linux-key");
     });
+  }
+
+  // The culling keys shown on the page light up when pressed, so a visitor
+  // can feel the keyboard flow before installing anything.
+  var keys = document.querySelectorAll("kbd");
+  document.addEventListener("keydown", function (e) {
+    if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+    Array.prototype.forEach.call(keys, function (k) {
+      if (k.textContent.toLowerCase() !== e.key.toLowerCase()) return;
+      k.classList.add("hit");
+      setTimeout(function () { k.classList.remove("hit"); }, 250);
+    });
+  });
+
+  // Write the sidecars in once the folder diagram is mostly on screen.
+  var xmp = document.querySelector(".xmp-card");
+  if (xmp && "IntersectionObserver" in window) {
+    xmp.classList.add("armed");
+    var io = new IntersectionObserver(function (entries) {
+      if (!entries[0].isIntersecting) return;
+      xmp.classList.add("in");
+      io.disconnect();
+    }, { threshold: 0.6 });
+    io.observe(xmp);
   }
 
   var nav = document.querySelector(".nav");

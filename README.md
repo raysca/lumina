@@ -1,48 +1,45 @@
 <div align="center">
   <a href="https://raysca.github.io/lumina/">
-    <img src="resources/app_icon.png" width="88" height="88" alt="Lumina app icon">
+    <img src="resources/app_icon.png" width="88" height="88" alt="Lumina website">
   </a>
   <h1>Lumina</h1>
   <p>
-    <strong>A fast, local-first photo and video library for macOS and Linux.</strong><br>
-    Your files stay in ordinary folders on your own drive — no account, no cloud, no telemetry.
+    <strong>Turn off your Wi-Fi and Lumina still works.</strong><br>
+    A fast photo and video library for macOS and Linux. Your files stay in ordinary folders on your own drive: no account, no cloud, no telemetry.
   </p>
   <p>
-    <a href="https://raysca.github.io/lumina/">Website</a> •
-    <a href="#install">Download &amp; Install</a> •
+    <a href="#get-started">Get started</a> •
     <a href="#features">Features</a> •
     <a href="#privacy-and-network">Privacy</a> •
-    <a href="#build-from-source">Build from Source</a>
+    <a href="https://raysca.github.io/lumina/">Website</a>
   </p>
   <p>
-    <a href="https://github.com/raysca/lumina/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/raysca/lumina?include_prereleases&style=flat-square&labelColor=0a0a0c&color=E9A23B&label=release"></a>
-    <a href="https://github.com/raysca/lumina/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/raysca/lumina/ci.yml?branch=main&style=flat-square&labelColor=0a0a0c&label=ci"></a>
-    <a href="https://github.com/raysca/lumina/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/raysca/lumina?style=flat-square&labelColor=0a0a0c&color=E9A23B&logo=github"></a>
-    <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-E9A23B?style=flat-square&labelColor=0a0a0c"></a>
-    <img alt="Telemetry: none" src="https://img.shields.io/badge/telemetry-none-E9A23B?style=flat-square&labelColor=0a0a0c">
-    <img alt="Built with Rust + GPUI" src="https://img.shields.io/badge/built%20with-Rust%20%2B%20GPUI-E9A23B?style=flat-square&labelColor=0a0a0c">
+    <a href="https://github.com/raysca/lumina/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/raysca/lumina?style=flat-square&amp;labelColor=0a0a0c&amp;color=E9A23B&amp;label=release"></a>
+    <a href="https://github.com/raysca/lumina/actions/workflows/ci.yml"><img alt="CI status" src="https://img.shields.io/github/actions/workflow/status/raysca/lumina/ci.yml?branch=main&amp;style=flat-square&amp;labelColor=0a0a0c&amp;label=ci"></a>
+    <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-E9A23B?style=flat-square&amp;labelColor=0a0a0c"></a>
   </p>
 </div>
 
 <p align="center">
-  <img src="docs/assets/screenshots/hero.webp" width="100%" alt="Lumina main window showing the sidebar, virtualized photo mosaic with ratings and labels, and the EXIF/tag inspector">
+  <img src="docs/assets/screenshots/hero.webp" width="100%" alt="The Lumina window: folders in the sidebar, a grid of photos, and the photo details panel">
 </p>
 
-> [!NOTE]
-> **macOS users:** macOS will warn on first launch because Lumina is not signed with a paid Apple Developer license key yet. See the [two-step workaround](#install) below.
+## Get started
+
+1. Download the latest release from [GitHub Releases](https://github.com/raysca/lumina/releases): the `.dmg` on macOS, the `.deb` on Linux.
+2. Install it: drag Lumina to **Applications**, or run `sudo apt install ./Lumina-*-linux-amd64.deb`.
+3. Open it and pick your Pictures folder. Nothing is copied or uploaded; Lumina reads the folders where they are.
+
+On macOS, the first launch needs one extra approval step; see [First launch on macOS](#first-launch-on-macos).
 
 ---
 
-## Why Lumina?
+## What makes it different
 
-I wanted to build a cross-platform media manager that is private by default — an application that is actually useful and beautiful on both macOS and Linux.
-
-- **Private & offline by default** — No accounts, no cloud sync, no analytics, and no crash uploads. Even the Places world map and reverse geocoding run locally on your machine.
-- **Native speed in Rust & GPUI** — Built on [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui) (the GPU-accelerated UI engine behind Zed) with an SQLite FTS5 catalog and background thumbnail decoding for smooth 120 Hz scrolling across thousands of files.
-- **A real video player** — Native AVFoundation (macOS) and GStreamer (Linux) playback with real-frame scrubbing, frame stepping, loop ranges, speed memory (`0.25×`–`4×`), audio track switching, named bookmarks, and floating Picture-in-Picture.
-- **Built-in URL video downloader** — Paste a YouTube, Vimeo, HLS (`.m3u8`), or direct video link to preview metadata, detect duplicates, and queue downloads straight into your library.
-- **Keyboard-first culling** — Pick (`P`), reject (`X`), rate (`0`–`5`), compare 2–9 shots side by side (`C`), group bursts and RAW+JPEG pairs, and trigger any action from the command palette (`⌘K`).
-- **Zero lock-in** — Your originals are never modified. Ratings, keywords, captions, and IPTC rights are written to standard `.xmp` sidecars readable by Lightroom and darktable.
+- **Offline, all the way down.** No account, no sync, no analytics, no crash uploads. Even the Places map and the city lookup run from data bundled in the app.
+- **Your folders, your files.** Originals are never modified. Ratings, keywords and captions go into standard `.xmp` sidecars beside each file, so they outlive Lumina.
+- **Photos and video in one place.** A real video player sits next to a keyboard-first culling workflow, so you don't need a second app for clips.
+- **Fast on large libraries.** Release builds are held to measured performance gates: jumping through the timeline in under 1 ms, search in under 5 ms.
 
 ---
 
@@ -51,49 +48,56 @@ I wanted to build a cross-platform media manager that is private by default — 
 <table>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/assets/screenshots/pip.jpg" width="100%" alt="Floating Picture-in-Picture video player above the photo grid">
-      <p align="center"><sub><strong>Picture-in-Picture (⌥P)</strong> — Keep a clip playing while you browse and cull the rest of your library.</sub></p>
+      <img src="docs/assets/screenshots/search.webp" width="100%" alt="Search results with filter chips for tags and star ratings">
+      <p align="center"><sub><strong>Instant search</strong>: filenames, cameras, lenses, places, tags and captions, all searched on your Mac or PC.</sub></p>
     </td>
     <td width="50%" valign="top">
-      <img src="docs/assets/screenshots/search.webp" width="100%" alt="Instant search with filter chips for tags and star ratings">
-      <p align="center"><sub><strong>Instant Search &amp; Filter Chips</strong> — Query filenames, cameras, lenses, places, tags, and captions locally.</sub></p>
+      <img src="docs/assets/screenshots/compare.webp" width="100%" alt="Two photos side by side with Pick and Reject flags">
+      <p align="center"><sub><strong>Compare (C)</strong>: inspect 2–9 shots together with shared zoom, ratings and pick/reject flags.</sub></p>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/assets/screenshots/map.webp" width="100%" alt="Offline Places world map with clustered photo pins">
-      <p align="center"><sub><strong>Offline Places Map</strong> — Bundled world outline and local city lookup; no map tiles leave your device.</sub></p>
+      <img src="docs/assets/screenshots/map.webp" width="100%" alt="World map with clustered photo pins">
+      <p align="center"><sub><strong>Places</strong>: a bundled world map and city lookup; no map tiles are fetched.</sub></p>
     </td>
     <td width="50%" valign="top">
-      <img src="docs/assets/screenshots/compare.webp" width="100%" alt="Side-by-side photo comparison with Pick and Reject ratings">
-      <p align="center"><sub><strong>Side-by-Side Compare (C)</strong> — Inspect 2–9 shots together with shared zoom, ratings, and pick/reject flags.</sub></p>
+      <img src="docs/assets/screenshots/palette.webp" width="100%" alt="The command palette listing actions that match what was typed">
+      <p align="center"><sub><strong>Command palette (⌘K)</strong>: every action, one keystroke away.</sub></p>
     </td>
   </tr>
 </table>
 
 <details>
-<summary><strong>More screenshots</strong> — Video player, smart albums, downloads queue, and timeline grid</summary>
+<summary><strong>More screenshots</strong>: video player, Picture-in-Picture, smart albums, downloads and timeline</summary>
 <br>
 <table>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/assets/screenshots/video.webp" width="100%" alt="Built-in video player with scrub bar, playback speed, loop, and fullscreen controls">
-      <p align="center"><sub><strong>Video Player</strong> — Real-frame scrubbing, chapters, loop ranges, and bookmarks.</sub></p>
+      <img src="docs/assets/screenshots/video.webp" width="100%" alt="Video player with scrub bar, speed, loop and fullscreen controls">
+      <p align="center"><sub><strong>Video player</strong>: real-frame scrubbing, chapters, loop ranges and bookmarks.</sub></p>
     </td>
     <td width="50%" valign="top">
-      <img src="docs/assets/screenshots/smart-album.webp" width="100%" alt="Smart album rule builder with live matching count and preview">
-      <p align="center"><sub><strong>Smart Albums</strong> — Rule builder with live counts and instant previews.</sub></p>
+      <img src="docs/assets/screenshots/pip.jpg" width="100%" alt="A floating video window above the photo grid">
+      <p align="center"><sub><strong>Picture-in-Picture (⌥P)</strong>: keep a clip playing while you cull the rest.</sub></p>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/assets/screenshots/downloads.jpg" width="100%" alt="Downloads queue showing active and completed video imports">
-      <p align="center"><sub><strong>Downloads Queue</strong> — Concurrent queue with pause, resume, retry, and library integration.</sub></p>
+      <img src="docs/assets/screenshots/smart-album.webp" width="100%" alt="Smart album rules with a live count of matching items">
+      <p align="center"><sub><strong>Smart albums</strong>: rules with live counts and previews.</sub></p>
     </td>
     <td width="50%" valign="top">
-      <img src="docs/assets/screenshots/grid.webp" width="100%" alt="Library organized by month with a timeline scrubber">
-      <p align="center"><sub><strong>Timeline Browsing</strong> — Years, Months, and Days buckets with a fast timeline scrubber.</sub></p>
+      <img src="docs/assets/screenshots/downloads.jpg" width="100%" alt="Downloads list showing active and finished video imports">
+      <p align="center"><sub><strong>Downloads</strong>: a queue with pause, resume and retry.</sub></p>
     </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/assets/screenshots/grid.webp" width="100%" alt="Library grouped by month with a timeline scrubber">
+      <p align="center"><sub><strong>Timeline</strong>: years, months and days with a fast scrubber.</sub></p>
+    </td>
+    <td width="50%" valign="top"></td>
   </tr>
 </table>
 </details>
@@ -102,80 +106,108 @@ I wanted to build a cross-platform media manager that is private by default — 
 
 ## Features
 
-### Library, Search & Smart Albums
-- **SQLite FTS5 catalog** — Instant local search across filenames, folders, cameras, lenses, places, tags, and captions (`camera:Sony iso:>800 city:Kyoto rating:>=4 is:pick`). See [Search syntax](docs/search.md).
-- **Hierarchical keywords & aliases** — Organize nested tags like `places/japan/kyoto` and map quick aliases (e.g., `kyoto`) without cluttering the photo metadata.
-- **Smart & curated albums** — 12 built-in system views plus a rule-based Smart Album builder with live counts, rule JSON export/import, and pinned albums.
-- **Offline geocoding & map** — Built-in city database (~150 major cities) and bundled Natural Earth map outline.
+### Find anything
+- **Search** across filenames, folders, cameras, lenses, places, tags and captions, with filters such as `camera:Sony iso:>800 city:Kyoto rating:>=4 is:pick`. See [Search syntax](docs/search.md).
+- **Nested keywords** like `places/japan/kyoto`, with short aliases (`kyoto`).
+- **Smart albums**: 12 built-in views plus your own rules, with live counts and pinning.
+- **Places**: about 150 major cities and a world map, bundled in the app.
 
-### Culling & Keyboard Workflow
-- **Fast shortcuts** — `P` pick, `X` reject, `U` clear flag, `0`–`5` rate, `C` compare 2–9 shots with synchronized zoom, `⌥⌘S` slideshow, and `⌘K` command palette.
-- **Duplicates & similar shots** — Dedicated review tabs for exact duplicates and bursts / RAW+JPEG stacks with single-key keep/reject actions and full undo (`⌘Z`).
-- **Moved-file recovery** — Rename or reorganize folders outside Lumina; tags, ratings, and video bookmarks follow automatically.
+### Cull from the keyboard
+- `P` pick, `X` reject, `U` clear, `0`–`5` rate, `C` compare 2–9 shots, `⌥⌘S` slideshow, `⌘K` for everything else.
+- **Duplicates and similar shots**: review exact duplicates, bursts and RAW+JPEG pairs with single-key keep or reject, and undo (`⌘Z`).
+- **Moved files**: move or rename files inside your library folder and their ratings, tags and bookmarks follow. Files moved elsewhere show as Missing; **Locate…** reconnects them.
 
-### Video & URL Import
-- **Native playback** — Real-frame scrubbing, frame stepping, `⌥I` / `⌥O` loop ranges, chapter navigation, audio track switching, and detached Picture-in-Picture (`⌥P`).
-- **Video bookmarks** — Press `B` to save and name timestamps, jump with `[` / `]`, and browse them from the info panel.
-- **Import Video from URL (`⌥⌘U`)** — Preview title, format, and file size before downloading from YouTube, Vimeo, HLS (`.m3u8`), or direct video URLs into a managed download queue. See [URL import](docs/network-import.md).
+### Watch and import video
+- **Playback** with real-frame scrubbing, frame stepping, loop ranges (`⌥I` / `⌥O`), chapters, audio tracks, speeds from `0.25×` to `4×`, and Picture-in-Picture (`⌥P`).
+- **Bookmarks**: press `B` to name a moment, jump between them with `[` and `]`.
+- **Import Video from URL (`⌥⌘U`)**: paste a link, check the title and size, and download it into your library. Only download videos you have the right to keep. See [URL import](docs/network-import.md).
 
-### Non-Destructive Edits & Files
-- **Standard XMP sidecars** — Originals stay untouched on disk:
+### Keep your files yours
+- **XMP sidecars** beside each original, named the way darktable and digiKam name them:
 
-```text
-Pictures/2026 Kyoto/
-├── IMG_0412.HEIC        # Original file — never modified
-├── IMG_0412.xmp         # Rating, keywords, caption, IPTC rights (Lightroom / darktable compatible)
-├── IMG_0413.JPG
-└── IMG_0413.xmp
-```
+  ```text
+  Pictures/2026 Kyoto/
+  ├── IMG_0412.HEIC        # never modified
+  ├── IMG_0412.HEIC.xmp    # rating, keywords, caption, rights
+  ├── IMG_0413.JPG
+  └── IMG_0413.JPG.xmp
+  ```
 
-- **Quick edits & privacy-safe export** — Non-destructive rotate, exposure, auto enhance, and aspect-ratio crop, plus `⌘E` to open in an external editor. Export JPEGs with edits baked in and all EXIF/GPS metadata stripped.
+- **Quick edits**: non-destructive rotate, exposure, auto enhance and crop; `⌘E` opens a file in your own editor.
+- **Private export**: JPEGs with your edits applied and all EXIF and GPS data removed.
 
-For the complete reference, see [docs/features.md](docs/features.md).
+### Keyboard and accessibility
+Every action is reachable from the keyboard, through the menus and the command palette. Screen-reader support is partial and has not yet been checked with VoiceOver; see [Accessibility](docs/accessibility.md).
+
+The complete reference is in [docs/features.md](docs/features.md).
 
 ---
 
 ## Privacy and Network
 
-Turn off your Wi-Fi and Lumina still works. It makes **no background network connections** (verifiable with Little Snitch, LuLu, or OpenSnitch) and only goes online for two explicit user actions:
+Lumina makes no network connections of its own unless you turn on **Check Daily** for updates (off by default). You can confirm this with Little Snitch, LuLu or OpenSnitch. It goes online only for:
 
-| Trigger | Network activity | Default |
+| Trigger | What it contacts | Default |
 | --- | --- | --- |
-| **Check for Updates…** or **Check Daily** | Fetches the GitHub release manifest (`update.json`) and verifies signatures before staging any update. ([Details](docs/updates.md)) | Off |
-| **Import Video from URL…** | Contacts only the URL you pasted and its media host/CDN to fetch metadata or download the video. ([Details](docs/network-import.md)) | Manual only |
+| **Check for Updates…** or **Check Daily** | GitHub's release list, to fetch a signed `update.json`; nothing is installed unless the signature checks out. ([Details](docs/updates.md)) | Off |
+| **Import Video from URL…** | Only the site you pasted and the servers it sends the video from. ([Details](docs/network-import.md)) | Only when you use it |
 
 ---
 
 ## Install
 
-Download the latest build from [GitHub Releases](https://github.com/raysca/lumina/releases) (or via the [website](https://raysca.github.io/lumina/)) and verify checksums against `SHA256SUMS.txt`.
-
-| Platform | Status | Package | Notes |
+| Platform | Status | Download | Notes |
 | --- | --- | --- | --- |
-| **macOS 12+** (Apple silicon & Intel) | Supported (preview builds) | `.dmg` / `.zip` | Ad-hoc signed; see Gatekeeper note below |
-| **Linux** (`x86_64`, Ubuntu 24.04+) | Supported (preview builds) | `.deb` | HEIC and RAW previews are macOS-only for now ([Linux notes](docs/linux.md)) |
-| **Windows** | Planned | — | Track progress in [ROADMAP.md](ROADMAP.md) |
+| **macOS 12+** (Apple silicon and Intel) | Supported | `.dmg` (or `.zip` for scripted installs) | Not notarized yet; see [First launch](#first-launch-on-macos) |
+| **Linux** (`x86_64`, Ubuntu 24.04+) | Supported | `.deb` | No HEIC or RAW previews yet; URL import of site pages needs `yt-dlp` (installed with the package's recommended dependencies). Flatpak is in progress. See [Linux notes](docs/linux.md). |
+| **Windows** | Planned | — | See [ROADMAP.md](ROADMAP.md) |
 
-> [!WARNING]
-> **First launch on macOS:** macOS will complain on first launch because Lumina is not yet signed with a paid Apple Developer license key. Move `Lumina.app` to **Applications**, open it once, then go to **System Settings › Privacy & Security**, click **Open Anyway** (on macOS 12–14: Control-click `Lumina.app` › **Open**), and confirm.
+### First launch on macOS
 
-On first launch, choose **Explore a Sample Library** to try every feature immediately on generated sample media before opening your own folders.
+Lumina is signed but not yet notarized by Apple, so macOS says it can't check the app the first time you open it.
+
+**macOS 15 and later**
+1. Drag Lumina to **Applications** and open it once.
+2. Open **System Settings › Privacy & Security** and click **Open Anyway**.
+3. Confirm.
+
+**macOS 12 to 14**
+1. Drag Lumina to **Applications**.
+2. Control-click Lumina and choose **Open**.
+3. Confirm.
+
+### Verify the download
+
+- **macOS**: `shasum -a 256 -c SHA256SUMS.txt` in the folder with the download.
+- **Linux**: the checksums are signed with the Linux release key:
+
+  ```sh
+  gpg --import lumina-linux-signing-key.asc
+  gpg --verify SHA256SUMS-linux.txt.asc SHA256SUMS-linux.txt
+  sha256sum --check SHA256SUMS-linux.txt
+  ```
+
+### Try it first
+
+On the welcome screen, **Explore a Sample Library** opens 24 generated photos so you can try browsing, rating, keywords and search before pointing Lumina at your own folders.
 
 ### Supported formats
 
 | Media | macOS | Linux |
 | --- | --- | --- |
 | **Photos** | JPEG, PNG, WebP, HEIC/HEIF, TIFF | JPEG, PNG, WebP, TIFF |
-| **Camera RAW** | ARW, CR2, CR3, NEF, DNG, RAF, RW2, ORF (via system decoder) | — |
-| **Videos** | MP4, MOV, M4V, AVI, MKV (AVFoundation) | MP4, MOV, M4V, AVI, MKV (GStreamer + `ffmpeg` previews) |
+| **Camera RAW** | ARW, CR2, CR3, NEF, DNG, RAF, RW2, ORF¹ | — |
+| **Videos** | MP4, MOV, M4V, AVI, MKV | MP4, MOV, M4V, AVI, MKV |
 
-See the full format test matrix and limits in [docs/features.md#supported-formats](docs/features.md#supported-formats).
+¹ RAW files show the camera's embedded preview or the system rendering, not a full RAW develop, and haven't yet been checked across real camera files.
+
+Full limits are in [docs/features.md](docs/features.md#supported-formats).
 
 ---
 
 ## Build from Source
 
-Requires **Rust `1.95` or newer**, plus Xcode Command Line Tools on macOS or the GStreamer/`ffmpeg` packages listed in [docs/linux.md](docs/linux.md) on Linux.
+Requires **Rust 1.95 or newer**, plus the Xcode Command Line Tools on macOS. On Ubuntu, `./scripts/install_linux_deps.sh` installs the build dependencies.
 
 ```bash
 git clone https://github.com/raysca/lumina.git
@@ -183,40 +215,38 @@ cd lumina
 make dev              # or: cargo run -p lumina-ui-gpui
 ```
 
-Common development targets:
-
 ```bash
-make test             # Run the full workspace test suite
-make lint             # Clippy (--all-targets --all-features -D warnings)
-make fmt              # Check rustfmt formatting
-make bench            # Run opt-in performance benchmarks
+make test             # full test suite
+make lint             # clippy, warnings as errors
+make fmt              # rustfmt check
+make bench            # opt-in performance gates
 ```
 
 ### Architecture
 
-- **`crates/lumina-core`** — UI-free Rust core: SQLite FTS5 catalog, incremental scanner, EXIF/XMP sidecar engine, disk/memory thumbnail cache, offline geocoder, filesystem watcher, smart-album SQL compiler, and URL importer.
-- **`crates/lumina-ui-gpui`** — Native desktop app built with [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui), AVFoundation (macOS) and GStreamer (Linux) video backends, and in-process UI automation tests.
+- **`crates/lumina-core`**: the UI-free core. SQLite catalog with FTS5 search, incremental scanner, EXIF and XMP sidecars, thumbnail cache, offline geocoder, filesystem watcher, smart-album SQL and the URL importer.
+- **`crates/lumina-ui-gpui`**: the desktop app, built on [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui) (the UI engine behind Zed), with AVFoundation (macOS) and GStreamer (Linux) video playback and in-process UI automation tests.
 
 ---
 
 ## Documentation
 
-| Document | Description |
+| Document | What's in it |
 | --- | --- |
-| [Features](docs/features.md) | Complete feature reference and supported format matrix |
-| [Search Syntax](docs/search.md) | Query operators, filters, and FTS5 behavior |
-| [URL Video Import](docs/network-import.md) | How `yt-dlp` and `ffmpeg` are bundled and invoked |
-| [Self-Updates](docs/updates.md) | Signed `update.json` manifest verification and rollback |
-| [Linux Notes](docs/linux.md) | Linux build dependencies, packaging, and current status |
-| [Accessibility](docs/accessibility.md) | Keyboard navigation, AccessKit coverage, and known gaps |
-| [Development](docs/development.md) | Build targets, UI automation layers, and smoke tests |
-| [Releasing](RELEASING.md) | Version bumping, signing, notarization, and release workflow |
-| [Roadmap](ROADMAP.md) & [Known Issues](BUGS.md) | Planned milestones and open technical debt |
+| [Features](docs/features.md) | Full feature reference and format matrix |
+| [Search Syntax](docs/search.md) | Query operators and filters |
+| [URL Video Import](docs/network-import.md) | How URL import works and what it contacts |
+| [Self-Updates](docs/updates.md) | Signed manifests, verification and rollback |
+| [Linux Notes](docs/linux.md) | Build dependencies, packaging and status |
+| [Accessibility](docs/accessibility.md) | Keyboard paths, screen-reader coverage and gaps |
+| [Development](docs/development.md) | Build targets, UI automation and smoke tests |
+| [Releasing](RELEASING.md) | Versioning, signing and the release workflow |
+| [Roadmap](ROADMAP.md) and [Known Issues](BUGS.md) | Planned milestones and open issues |
 
 ---
 
-## Contributing & License
+## Contributing and License
 
-Contributions are welcome! Read [CONTRIBUTING.md](CONTRIBUTING.md) for local setup and PR checks, and [AGENTS.md](AGENTS.md) for the project's data-safety and engineering standards.
+Found a bug or have an idea? [Open an issue](https://github.com/raysca/lumina/issues). For code, read [CONTRIBUTING.md](CONTRIBUTING.md) for setup and PR checks, and [AGENTS.md](AGENTS.md) for the project's data-safety and engineering standards.
 
-Released under the [MIT License](LICENSE). Copyright © 2026 Lumina contributors. Third-party fonts, icons, and map data attributions are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Released under the [MIT License](LICENSE). Copyright © 2026 Lumina contributors. Font, icon and map data attributions are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

@@ -25,7 +25,7 @@ cp "$root"/docs/assets/readme/hero.jpg "$out/assets/readme/"
 cp "$root"/docs/assets/library/*.jpg "$out/assets/library/"
 # The page draws its Lucide glyphs as masks, so only the ones it uses are
 # copied. Keep this list in step with the icon classes in assets/style.css.
-for icon in download chevron-down shield-check zap search film folder-open bookmark picture-in-picture-2 repeat git-compare-arrows layers sparkles sliders-horizontal; do
+for icon in download chevron-down; do
   cp "$root/resources/icons/$icon.svg" "$out/assets/icons/$icon.svg"
 done
 # Download links name the release files directly: GitHub's /releases/latest
