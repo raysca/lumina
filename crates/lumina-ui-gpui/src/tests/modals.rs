@@ -127,3 +127,123 @@ fn ui_automation_preferences_modal() {
         assert!(!app.preferences_open, "Escape should close preferences");
     });
 }
+
+#[core::prelude::v1::test]
+fn command_palette_clear_button_and_empty_state() {
+    let (_temp_dir, engine) = seed_library("palette_polish", 3);
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, engine);
+    focus_app(vcx, &view);
+
+    keystrokes(vcx, "secondary-k");
+    render_ui(vcx);
+    assert!(
+        vcx.debug_bounds("command-input-clear").is_none(),
+        "empty palette query hides the clear button"
+    );
+
+    view.update(vcx, |app, cx| {
+        app.command_query = "zzzz-no-such-command".into();
+        cx.notify();
+    });
+    render_ui(vcx);
+    assert!(
+        vcx.debug_bounds("command-palette-empty").is_some(),
+        "unmatched query renders the centered empty state"
+    );
+    assert!(
+        vcx.debug_bounds("command-input-clear").is_some(),
+        "non-empty query shows the clear button"
+    );
+
+    click(vcx, "command-input-clear");
+    render_ui(vcx);
+    view.update(vcx, |app, _| {
+        assert!(
+            app.command_query.is_empty(),
+            "clicking clear empties the palette query"
+        );
+        assert_eq!(app.command_selected, 0);
+    });
+    assert!(
+        vcx.debug_bounds("command-palette-empty").is_none(),
+        "clearing restores matching commands"
+    );
+}
+
+#[core::prelude::v1::test]
+fn shortcuts_header_stays_pinned_while_scrolling() {
+    let (_temp_dir, engine) = seed_library("shortcuts_fixed_header", 2);
+    let mut cx = crate::tests::TestApp::single();
+    let (_view, vcx) = app_with_library(&mut cx, engine);
+    keystrokes(vcx, "secondary-/");
+    render_ui(vcx);
+
+    let header_top = vcx
+        .debug_bounds("shortcuts-header")
+        .expect("shortcuts header paints")
+        .top();
+    keystrokes(vcx, "end");
+    render_ui(vcx);
+    let header_after = vcx
+        .debug_bounds("shortcuts-header")
+        .expect("shortcuts header stays visible after scrolling to End")
+        .top();
+    assert_eq!(
+        header_after, header_top,
+        "scrolling the shortcuts sheet must keep the header pinned"
+    );
+    assert!(
+        vcx.debug_bounds("shortcuts-close").is_some(),
+        "close button remains reachable after scrolling"
+    );
+}
+
+#[core::prelude::v1::test]
+fn delete_modals_share_unified_footer_button_height() {
+    let (_temp_dir, engine) = seed_library("delete_modal_unified", 2);
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, engine);
+    focus_app(vcx, &view);
+
+    // Select first item and open Delete confirmation modal.
+    keystrokes(vcx, "home backspace");
+    render_ui(vcx);
+    let cancel = vcx
+        .debug_bounds("cancel-delete-btn")
+        .expect("delete modal cancel button");
+    let confirm = vcx
+        .debug_bounds("confirm-delete-btn")
+        .expect("delete modal confirm button");
+    assert_eq!(
+        cancel.size.height,
+        px(36.0),
+        "delete modal uses shared 36px dialog footer button"
+    );
+    assert_eq!(confirm.size.height, px(36.0));
+
+    // Expanding to Permanent Delete renders the unified destructive danger
+    // button (disabled until acknowledged, enabled once checked).
+    click(vcx, "delete-more-options-btn");
+    click(vcx, "opt-disk-permanent");
+    render_ui(vcx);
+    assert!(
+        vcx.debug_bounds("confirm-delete-btn-text:disabled")
+            .is_some(),
+        "permanent delete button starts disabled before acknowledgement"
+    );
+    click(vcx, "delete-permanent-ack-row");
+    render_ui(vcx);
+    assert!(
+        vcx.debug_bounds("confirm-delete-btn-text:disabled")
+            .is_none(),
+        "acknowledging permanent delete enables the destructive footer button"
+    );
+    assert_eq!(
+        vcx.debug_bounds("confirm-delete-btn")
+            .expect("danger confirm button")
+            .size
+            .height,
+        px(36.0)
+    );
+}

@@ -1,6 +1,9 @@
 use crate::app::types::format_bytes;
 use crate::icons::{render_icon, Icon};
 use crate::theme;
+use crate::views::import_dialog::{
+    dialog_footer_button, dialog_footer_button_with, dialog_footer_danger_button,
+};
 use crate::{DeleteIntent, LuminaApp};
 use gpui::prelude::FluentBuilder;
 use gpui::*;
@@ -108,10 +111,12 @@ impl DeleteConfirmModal {
                             .absolute()
                             .left(px(THUMB_STEP * i as f32))
                             .size(px(THUMB))
+                            .rounded(theme::RADIUS_SM)
                             .overflow_hidden()
                             .border_2()
                             .border_color(theme::bg_1())
                             .bg(theme::bg_media())
+                            .shadow_sm()
                             .child(img(image).size_full().object_fit(ObjectFit::Cover))
                     }))
             }))
@@ -124,6 +129,7 @@ impl DeleteConfirmModal {
                         div()
                             .id("delete-title")
                             .debug_selector(|| "delete-title".to_string())
+                            .font_family(theme::FONT_DISPLAY)
                             .text_size(theme::TEXT_LARGE)
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(theme::t1())
@@ -139,115 +145,84 @@ impl DeleteConfirmModal {
                     ),
             );
 
-        let ack = (target == DeletionTarget::PermanentDisk).then(|| {
-            let on = state.permanent_acknowledged;
-            div()
-                .id("delete-permanent-ack-row")
-                .debug_selector(|| "delete-permanent-ack-row".to_string())
-                .role(Role::CheckBox)
-                .aria_label(format!(
-                    "I understand {} will be deleted from disk and can't be recovered",
-                    items
-                ))
-                .cursor_pointer()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap_2p5()
-                .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
-                    this.toggle_delete_permanent_acknowledged(cx);
-                }))
-                .child(
-                    div()
-                        .size(px(16.0))
-                        .flex_none()
-                        .rounded(theme::RADIUS_SM)
-                        .border_1()
-                        .border_color(theme::danger())
-                        .bg(if on { theme::danger() } else { theme::bg_0() })
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .children(
-                            on.then(|| render_icon(Icon::Check, theme::ICON_XS, theme::bg_0())),
-                        ),
-                )
-                .child(
-                    div()
-                        .text_size(theme::TEXT_SMALL)
-                        .text_color(theme::danger())
-                        .child(format!(
+        let ack =
+            (target == DeletionTarget::PermanentDisk).then(|| {
+                let on = state.permanent_acknowledged;
+                div()
+                    .id("delete-permanent-ack-row")
+                    .debug_selector(|| "delete-permanent-ack-row".to_string())
+                    .role(Role::CheckBox)
+                    .aria_toggled(if on { Toggled::True } else { Toggled::False })
+                    .aria_label(format!(
+                        "I understand {} will be deleted from disk and can't be recovered",
+                        items
+                    ))
+                    .cursor_pointer()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_2p5()
+                    .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
+                        this.toggle_delete_permanent_acknowledged(cx);
+                    }))
+                    .child(
+                        div()
+                            .size(px(16.0))
+                            .flex_none()
+                            .rounded(theme::RADIUS_SM)
+                            .border_1()
+                            .border_color(theme::danger())
+                            .bg(if on {
+                                theme::danger_surface()
+                            } else {
+                                theme::bg_0()
+                            })
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .children(on.then(|| {
+                                render_icon(Icon::Check, theme::ICON_XS, theme::on_danger())
+                            })),
+                    )
+                    .child(
+                        div()
+                            .text_size(theme::TEXT_SMALL)
+                            .text_color(theme::danger())
+                            .child(format!(
                     "I understand {} will be deleted from disk and can't be recovered. (Space)",
                     items
                 )),
-                )
-        });
+                    )
+            });
+
+        let confirm_btn = if destructive {
+            dialog_footer_danger_button("confirm-delete-btn", confirm_label, "↵", can_confirm)
+        } else {
+            dialog_footer_button_with("confirm-delete-btn", confirm_label, "↵", true, can_confirm)
+        }
+        .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
+            this.execute_confirmed_deletion(cx);
+        }));
 
         let footer = div()
+            .h(px(61.5))
+            .px(px(22.0))
+            .bg(theme::bg_2())
+            .border_t_1()
+            .border_color(theme::line())
             .flex()
             .flex_row()
             .justify_end()
             .items_center()
             .gap_2()
             .child(
-                div()
-                    .id("cancel-delete-btn")
-                    .debug_selector(|| "cancel-delete-btn".to_string())
-                    .role(Role::Button)
-                    .aria_label("Cancel")
-                    .h(px(30.0))
-                    .px_3()
-                    .rounded(theme::RADIUS_MD)
-                    .bg(theme::bg_2())
-                    .hover(|s| s.bg(theme::bg_3()))
-                    .cursor_pointer()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap_2()
-                    .text_size(theme::TEXT_SMALL)
-                    .text_color(theme::t1())
-                    .child("Cancel")
-                    .child(theme::kbd("Esc"))
-                    .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
+                dialog_footer_button("cancel-delete-btn", "Cancel", "Esc", false).on_click(
+                    cx.listener(|this, _e: &ClickEvent, _w, cx| {
                         this.close_delete_modal(cx);
-                    })),
+                    }),
+                ),
             )
-            .child(
-                div()
-                    .id("confirm-permanent-delete-btn")
-                    .debug_selector(|| "confirm-delete-btn".to_string())
-                    .role(Role::Button)
-                    .aria_label(confirm_label)
-                    .h(px(30.0))
-                    .px_4()
-                    .rounded(theme::RADIUS_MD)
-                    .flex()
-                    .items_center()
-                    .text_size(theme::TEXT_SMALL)
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .bg(if destructive {
-                        theme::danger()
-                    } else {
-                        theme::accent()
-                    })
-                    .text_color(if destructive {
-                        theme::bg_0()
-                    } else {
-                        theme::on_accent()
-                    })
-                    // Disabled = the same red button at 40%.
-                    .opacity(if can_confirm { 1.0 } else { 0.4 })
-                    .cursor(if can_confirm {
-                        CursorStyle::PointingHand
-                    } else {
-                        CursorStyle::OperationNotAllowed
-                    })
-                    .child(confirm_label)
-                    .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
-                        this.execute_confirmed_deletion(cx);
-                    })),
-            );
+            .child(confirm_btn);
 
         div()
             .id("delete-modal-backdrop")
@@ -274,44 +249,83 @@ impl DeleteConfirmModal {
                     .debug_selector(|| "delete-confirm-dialog".to_string())
                     .role(Role::AlertDialog)
                     .aria_label(title.clone())
+                    .occlude()
                     .on_mouse_down(MouseButton::Left, |_e, _w, cx| {
                         cx.stop_propagation();
                     })
                     .w(px(480.0))
-                    .p_5()
                     .bg(theme::bg_1())
                     .border_1()
                     .border_color(theme::line_rim())
                     .rounded(theme::RADIUS_XL)
+                    .overflow_hidden()
                     .shadow_2xl()
                     .flex()
                     .flex_col()
-                    .gap_4()
-                    .child(header)
                     .child(
                         div()
-                            .id("delete-modal-radio-group")
-                            .role(Role::RadioGroup)
-                            .aria_label("Removal options")
+                            .p(px(22.0))
                             .flex()
                             .flex_col()
-                            .gap_2()
-                            .child(render_option_card(
-                                "opt-system-trash",
-                                system_trash_label(state.intent),
-                                trash_description,
-                                true,
-                                target == DeletionTarget::SystemTrash,
-                                false,
-                                cx.listener(|this, _e: &ClickEvent, _w, cx| {
-                                    this.set_delete_target(DeletionTarget::SystemTrash, cx);
-                                }),
-                            ))
-                            .when(!state.show_more_options, |col| {
-                                col.child(
+                            .gap_4()
+                            .child(header)
+                            .child(
+                                div()
+                                    .id("delete-modal-radio-group")
+                                    .role(Role::RadioGroup)
+                                    .aria_label("Removal options")
+                                    .flex()
+                                    .flex_col()
+                                    .gap_2()
+                                    .child(render_option_card(
+                                        "opt-system-trash",
+                                        system_trash_label(state.intent),
+                                        trash_description,
+                                        true,
+                                        target == DeletionTarget::SystemTrash,
+                                        false,
+                                        cx.listener(|this, _e: &ClickEvent, _w, cx| {
+                                            this.set_delete_target(DeletionTarget::SystemTrash, cx);
+                                        }),
+                                    ))
+                                    .when(state.show_more_options, |col| {
+                                        col.child(render_option_card(
+                                            "opt-catalog-only",
+                                            "Remove from Library",
+                                            "Takes them out of your library. The files stay on disk.",
+                                            false,
+                                            target == DeletionTarget::CatalogOnly,
+                                            false,
+                                            cx.listener(|this, _e: &ClickEvent, _w, cx| {
+                                                this.set_delete_target(
+                                                    DeletionTarget::CatalogOnly,
+                                                    cx,
+                                                );
+                                            }),
+                                        ))
+                                        .child(render_option_card(
+                                            "opt-disk-permanent",
+                                            "Delete permanently",
+                                            "Erases the files from disk right away. This can't be undone.",
+                                            false,
+                                            target == DeletionTarget::PermanentDisk,
+                                            true,
+                                            cx.listener(|this, _e: &ClickEvent, _w, cx| {
+                                                this.set_delete_target(
+                                                    DeletionTarget::PermanentDisk,
+                                                    cx,
+                                                );
+                                            }),
+                                        ))
+                                    }),
+                            )
+                            .when(!state.show_more_options, |body| {
+                                body.child(
                                     div()
                                         .id("delete-more-options-btn")
-                                        .debug_selector(|| "delete-more-options-btn".to_string())
+                                        .debug_selector(|| {
+                                            "delete-more-options-btn".to_string()
+                                        })
                                         .role(Role::Button)
                                         .aria_label("Other removal options")
                                         .px_2()
@@ -331,37 +345,15 @@ impl DeleteConfirmModal {
                                             theme::t2(),
                                         ))
                                         .child("Other removal options…")
-                                        .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
-                                            this.toggle_delete_more_options(cx);
-                                        })),
+                                        .on_click(cx.listener(
+                                            |this, _e: &ClickEvent, _w, cx| {
+                                                this.toggle_delete_more_options(cx);
+                                            },
+                                        )),
                                 )
                             })
-                            .when(state.show_more_options, |col| {
-                                col.child(render_option_card(
-                                    "opt-catalog-only",
-                                    "Remove from Library",
-                                    "Takes them out of your library. The files stay on disk.",
-                                    false,
-                                    target == DeletionTarget::CatalogOnly,
-                                    false,
-                                    cx.listener(|this, _e: &ClickEvent, _w, cx| {
-                                        this.set_delete_target(DeletionTarget::CatalogOnly, cx);
-                                    }),
-                                ))
-                                .child(render_option_card(
-                                    "opt-disk-permanent",
-                                    "Delete permanently",
-                                    "Erases the files from disk right away. This can't be undone.",
-                                    false,
-                                    target == DeletionTarget::PermanentDisk,
-                                    true,
-                                    cx.listener(|this, _e: &ClickEvent, _w, cx| {
-                                        this.set_delete_target(DeletionTarget::PermanentDisk, cx);
-                                    }),
-                                ))
-                            }),
+                            .children(ack),
                     )
-                    .children(ack)
                     .child(footer),
             )
             .children(from_library.then(|| {
@@ -394,10 +386,17 @@ fn render_option_card(
     div()
         .id(id_name)
         .debug_selector(move || id_name.to_string())
+        .role(Role::RadioButton)
+        .aria_label(title)
+        .aria_toggled(if is_selected {
+            Toggled::True
+        } else {
+            Toggled::False
+        })
         .p_3()
         .bg(if is_selected {
             if is_destructive {
-                theme::danger_soft()
+                theme::danger_surface()
             } else {
                 theme::bg_3()
             }
@@ -450,8 +449,9 @@ fn render_option_card(
                             div()
                                 .text_size(theme::TEXT_SMALL)
                                 .font_weight(FontWeight::SEMIBOLD)
-                                // The permanent option's title is always red.
-                                .text_color(if is_destructive {
+                                .text_color(if is_destructive && is_selected {
+                                    theme::on_danger()
+                                } else if is_destructive {
                                     theme::danger()
                                 } else {
                                     theme::t1()
@@ -462,7 +462,11 @@ fn render_option_card(
                             div()
                                 .px_1p5()
                                 .rounded(theme::RADIUS_SM)
-                                .bg(theme::bg_3())
+                                .bg(if is_selected {
+                                    theme::bg_2()
+                                } else {
+                                    theme::bg_3()
+                                })
                                 .text_size(theme::TEXT_CAPTION)
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(theme::accent())

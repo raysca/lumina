@@ -2,6 +2,7 @@
 //! [`crate::app::library_delete`].
 
 use crate::theme;
+use crate::views::import_dialog::{dialog_footer_button_with, dialog_footer_danger_button};
 use crate::LuminaApp;
 use gpui::*;
 
@@ -40,86 +41,76 @@ impl LuminaApp {
                     .debug_selector(|| "library-delete-dialog".to_string())
                     .role(Role::AlertDialog)
                     .aria_label(title.clone())
+                    .occlude()
                     .on_mouse_down(MouseButton::Left, |_e, _w, cx| cx.stop_propagation())
                     .w(px(460.0))
-                    .p_5()
                     .bg(theme::bg_1())
                     .border_1()
                     .border_color(theme::line_rim())
                     .rounded(theme::RADIUS_XL)
+                    .overflow_hidden()
                     .shadow_2xl()
                     .flex()
                     .flex_col()
-                    .gap_3()
                     .child(
                         div()
-                            .text_size(theme::TEXT_LARGE)
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(theme::t1())
-                            .child(title),
-                    )
-                    .child(
-                        div()
-                            .text_size(theme::TEXT_SMALL)
-                            .text_color(theme::t2())
-                            .child(body),
-                    )
-                    .child(
-                        div()
-                            .mt_2()
+                            .p(px(22.0))
                             .flex()
-                            .flex_row()
-                            .justify_end()
-                            .gap_2()
+                            .flex_col()
+                            .gap_1p5()
                             .child(
                                 div()
-                                    .id("library-delete-cancel")
-                                    .debug_selector(|| "library-delete-cancel".to_string())
-                                    .role(Role::Button)
-                                    .aria_label(crate::i18n::t("library.delete_cancel"))
-                                    .h(px(32.0))
-                                    .px_4()
-                                    .rounded(theme::RADIUS_MD)
-                                    .flex()
-                                    .flex_row()
-                                    .items_center()
-                                    .gap_2()
-                                    .text_size(theme::TEXT_SMALL)
+                                    .font_family(theme::FONT_DISPLAY)
+                                    .text_size(theme::TEXT_LARGE)
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .bg(theme::bg_2())
-                                    .hover(|s| s.bg(theme::bg_3()))
                                     .text_color(theme::t1())
-                                    .cursor_pointer()
-                                    .child(crate::i18n::t("library.delete_cancel"))
-                                    .child(theme::kbd("Esc"))
-                                    .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
-                                        this.cancel_delete_library(cx);
-                                    })),
+                                    .child(title),
                             )
                             .child(
                                 div()
-                                    .id("library-delete-confirm")
-                                    .debug_selector(|| "library-delete-confirm".to_string())
-                                    .role(Role::Button)
-                                    .aria_label(crate::i18n::t("library.delete_confirm"))
-                                    .h(px(32.0))
-                                    .px_4()
-                                    .rounded(theme::RADIUS_MD)
-                                    .flex()
-                                    .flex_row()
-                                    .items_center()
-                                    .gap_2()
-                                    .text_size(theme::TEXT_SMALL)
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .bg(theme::danger())
-                                    .hover(|s| s.opacity(0.9))
-                                    .text_color(theme::bg_0())
-                                    .cursor_pointer()
-                                    .child(crate::i18n::t("library.delete_confirm"))
-                                    .child(theme::kbd("↵"))
-                                    .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
+                                    .text_size(theme::TEXT_BODY)
+                                    .text_color(theme::t2())
+                                    .child(body),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .h(px(61.5))
+                            .px(px(22.0))
+                            .bg(theme::bg_2())
+                            .border_t_1()
+                            .border_color(theme::line())
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_end()
+                            .gap_2()
+                            .child(
+                                dialog_footer_button_with(
+                                    "library-delete-cancel",
+                                    crate::i18n::t("library.delete_cancel"),
+                                    "Esc",
+                                    false,
+                                    true,
+                                )
+                                .on_click(cx.listener(
+                                    |this, _e: &ClickEvent, _w, cx| {
+                                        this.cancel_delete_library(cx);
+                                    },
+                                )),
+                            )
+                            .child(
+                                dialog_footer_danger_button(
+                                    "library-delete-confirm",
+                                    crate::i18n::t("library.delete_confirm"),
+                                    "↵",
+                                    true,
+                                )
+                                .on_click(cx.listener(
+                                    |this, _e: &ClickEvent, _w, cx| {
                                         this.confirm_delete_library(cx);
-                                    })),
+                                    },
+                                )),
                             ),
                     ),
             )

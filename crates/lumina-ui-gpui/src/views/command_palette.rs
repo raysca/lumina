@@ -41,6 +41,7 @@ pub fn render_command_palette(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> A
         .debug_selector(|| "command-palette-overlay".to_string())
         .absolute()
         .inset_0()
+        .occlude()
         .bg(theme::modal_dim())
         .flex()
         .justify_center()
@@ -85,10 +86,12 @@ pub fn render_command_palette(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> A
                         .px(px(18.0))
                         .border_b_1()
                         .border_color(theme::line())
-                        .child(render_icon(Icon::Search, theme::ICON_MD, theme::t2()))
+                        .child(render_icon(Icon::Search, theme::ICON_MD, theme::t2()).flex_none())
                         .child(
                             div()
                                 .flex_1()
+                                .min_w_0()
+                                .overflow_hidden()
                                 .text_size(theme::TEXT_LARGE)
                                 .text_color(if query.is_empty() {
                                     theme::t2()
@@ -97,6 +100,35 @@ pub fn render_command_palette(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> A
                                 })
                                 .children(app.field_input_for(TextTarget::Palette)),
                         )
+                        .when(!query.is_empty(), |row| {
+                            row.child(
+                                div()
+                                    .id("command-input-clear")
+                                    .group("palette-clear-btn")
+                                    .debug_selector(|| "command-input-clear".to_string())
+                                    .role(Role::Button)
+                                    .aria_label("Clear search")
+                                    .tooltip(theme::tooltip_label("Clear search"))
+                                    .flex_none()
+                                    .size(px(22.0))
+                                    .rounded_full()
+                                    .bg(theme::bg_2())
+                                    .hover(|s| s.bg(theme::bg_3()))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .cursor_pointer()
+                                    .child(
+                                        render_icon(Icon::X, theme::ICON_XS, theme::t2())
+                                            .group_hover("palette-clear-btn", |s| {
+                                                s.text_color(theme::t1())
+                                            }),
+                                    )
+                                    .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
+                                        this.clear_command_query(cx);
+                                    })),
+                            )
+                        })
                         .child(theme::kbd("Esc")),
                 )
                 .child(
@@ -114,11 +146,27 @@ pub fn render_command_palette(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> A
                         .flex_col()
                         .children(list.is_empty().then(|| {
                             div()
-                                .px_3()
-                                .py_4()
-                                .text_size(theme::TEXT_SMALL)
-                                .text_color(theme::t2())
-                                .child("No matches")
+                                .debug_selector(|| "command-palette-empty".to_string())
+                                .py_8()
+                                .px_4()
+                                .flex()
+                                .flex_col()
+                                .items_center()
+                                .gap_1p5()
+                                .child(render_icon(Icon::Search, theme::ICON_MD, theme::t3()))
+                                .child(
+                                    div()
+                                        .text_size(theme::TEXT_BODY)
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(theme::t1())
+                                        .child("No matching commands"),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(theme::TEXT_SMALL)
+                                        .text_color(theme::t3())
+                                        .child("Try another keyword or press Esc to close"),
+                                )
                         }))
                         .children(list),
                 )
@@ -148,6 +196,8 @@ pub fn render_command_palette(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> A
                             div()
                                 .id("command-result-count")
                                 .debug_selector(|| "command-result-count".to_string())
+                                .font_family(theme::FONT_SANS)
+                                .font_features(theme::tabular_figures())
                                 .child(
                                     crate::i18n::t(&crate::i18n::plural_key(
                                         "search.results",
@@ -178,6 +228,7 @@ fn render_row(
     let aria_title = row.title.clone();
     div()
         .id(("command-row", index as u64))
+        .group("palette-row")
         .debug_selector(move || selector.clone())
         .role(Role::ListItem)
         .aria_label(aria_title)
@@ -198,24 +249,32 @@ fn render_row(
                 r.hover(|s| s.bg(theme::bg_3()))
             }
         })
-        .child(render_icon(
-            row.icon,
-            theme::ICON_MD,
-            if is_selected {
-                theme::on_accent()
-            } else {
-                theme::t2()
-            },
-        ))
+        .child(
+            render_icon(
+                row.icon,
+                theme::ICON_MD,
+                if is_selected {
+                    theme::on_accent()
+                } else {
+                    theme::t2()
+                },
+            )
+            .when(!is_selected, |icon| {
+                icon.group_hover("palette-row", |s| s.text_color(theme::t1()))
+            }),
+        )
         .child(
             div()
                 .flex_1()
+                .min_w_0()
+                .truncate()
                 .text_size(theme::TEXT_BODY)
                 .text_color(fg)
                 .child(row.title),
         )
         .child(
             div()
+                .flex_none()
                 .text_size(theme::TEXT_SMALL)
                 .font_family(theme::FONT_SANS)
                 .font_features(theme::tabular_figures())

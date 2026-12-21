@@ -1,5 +1,6 @@
 //! The keyboard shortcut sheet.
 
+use gpui::prelude::FluentBuilder;
 use gpui::*;
 
 use crate::app::LuminaApp;
@@ -234,31 +235,36 @@ impl LuminaApp {
                     .debug_selector(|| "shortcuts-card".to_string())
                     .role(Role::Dialog)
                     .aria_label("Keyboard Shortcuts")
-                    .w(px(520.0))
-                    .max_h(px(560.0))
-                    .overflow_y_scroll()
-                    .track_scroll(&self.shortcuts_scroll)
+                    .occlude()
+                    .w(px(540.0))
+                    .max_h(px(580.0))
                     .bg(theme::bg_1())
                     .border_1()
                     .border_color(theme::line_rim())
                     .rounded(theme::RADIUS_XL)
+                    .overflow_hidden()
                     .shadow_2xl()
-                    .p_5()
                     .flex()
                     .flex_col()
-                    .gap_2()
                     .on_mouse_down(MouseButton::Left, |_e, _w, cx| {
                         cx.stop_propagation();
                     })
                     .child(
                         div()
+                            .debug_selector(|| "shortcuts-header".to_string())
+                            .flex_none()
+                            .px(px(22.0))
+                            .py(px(16.0))
+                            .border_b_1()
+                            .border_color(theme::line())
                             .flex()
                             .flex_row()
                             .justify_between()
                             .items_center()
                             .child(
                                 div()
-                                    .text_size(theme::TEXT_LARGE)
+                                    .font_family(theme::FONT_DISPLAY)
+                                    .text_size(theme::TEXT_TITLE)
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(theme::t1())
                                     .child("Keyboard Shortcuts"),
@@ -266,51 +272,106 @@ impl LuminaApp {
                             .child(
                                 div()
                                     .id("shortcuts-close")
+                                    .group("shortcuts-close-btn")
                                     .debug_selector(|| "shortcuts-close".to_string())
                                     .role(Role::Button)
                                     .aria_label("Close")
-                                    .size(px(24.0))
+                                    .size(px(28.0))
                                     .rounded(theme::RADIUS_MD)
                                     .hover(|s| s.bg(theme::bg_3()))
                                     .flex()
                                     .items_center()
                                     .justify_center()
                                     .cursor_pointer()
-                                    .child(render_icon(Icon::X, theme::ICON_SM, theme::t2()))
+                                    .child(
+                                        render_icon(Icon::X, theme::ICON_SM, theme::t2())
+                                            .group_hover("shortcuts-close-btn", |s| {
+                                                s.text_color(theme::t1())
+                                            }),
+                                    )
                                     .tooltip(theme::tooltip_label("Close (Esc)"))
                                     .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
                                         this.close_shortcuts_overlay(cx);
                                     })),
                             ),
                     )
-                    .children(SHORTCUT_SECTIONS.into_iter().map(|(title, rows)| {
+                    .child(
                         div()
-                            .pt_2()
+                            .id("shortcuts-body")
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.shortcuts_scroll)
+                            .px(px(22.0))
+                            .py(px(14.0))
                             .flex()
                             .flex_col()
-                            .child(theme::section_label(title))
-                            .children(rows.iter().map(|&(keys, description)| {
-                                div()
-                                    .flex()
-                                    .flex_row()
-                                    .justify_between()
-                                    .items_center()
-                                    .py_1()
-                                    .child(
-                                        div()
-                                            .text_size(theme::TEXT_SMALL)
-                                            .text_color(theme::t1())
-                                            .child(crate::i18n::keys(description)),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_size(theme::TEXT_SMALL)
-                                            .font_family(theme::FONT_MONO)
-                                            .text_color(theme::t2())
-                                            .child(crate::i18n::keys(keys)),
-                                    )
-                            }))
-                    })),
+                            .gap_3()
+                            .children(SHORTCUT_SECTIONS.into_iter().enumerate().map(
+                                |(idx, (title, rows))| {
+                                    div()
+                                        .when(idx > 0, |sec| {
+                                            sec.pt_3().border_t_1().border_color(theme::line())
+                                        })
+                                        .flex()
+                                        .flex_col()
+                                        .gap_1()
+                                        .child(theme::section_label(title).pb(px(2.0)))
+                                        .children(rows.iter().map(|&(keys, description)| {
+                                            div()
+                                                .flex()
+                                                .flex_row()
+                                                .justify_between()
+                                                .items_center()
+                                                .gap_4()
+                                                .py(px(3.0))
+                                                .child(
+                                                    div()
+                                                        .flex_1()
+                                                        .min_w_0()
+                                                        .text_size(theme::TEXT_SMALL)
+                                                        .text_color(theme::t1())
+                                                        .child(crate::i18n::keys(description)),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .flex_none()
+                                                        .px(px(6.0))
+                                                        .py(px(1.5))
+                                                        .rounded(theme::RADIUS_SM)
+                                                        .bg(theme::bg_2())
+                                                        .border_1()
+                                                        .border_color(theme::line())
+                                                        .font_family(theme::FONT_MONO)
+                                                        .text_size(theme::TEXT_CAPTION)
+                                                        .text_color(theme::t2())
+                                                        .child(crate::i18n::keys(keys)),
+                                                )
+                                        }))
+                                },
+                            )),
+                    )
+                    .child(
+                        div()
+                            .flex_none()
+                            .h(px(34.0))
+                            .px(px(22.0))
+                            .bg(theme::bg_2())
+                            .border_t_1()
+                            .border_color(theme::line())
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .text_size(theme::TEXT_SMALL)
+                            .text_color(theme::t2())
+                            .child(theme::kbd("↑"))
+                            .child(theme::kbd("↓"))
+                            .child("scroll")
+                            .child(div().flex_1())
+                            .child(theme::kbd("Esc"))
+                            .child("close"),
+                    ),
             )
             .into_any_element()
     }

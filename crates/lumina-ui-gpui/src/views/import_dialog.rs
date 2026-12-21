@@ -6,7 +6,6 @@ use gpui::*;
 use crate::app::import::ImportDialog;
 use crate::app::types::format_bytes;
 use crate::theme;
-use crate::views::page_header::text_marker;
 use crate::LuminaApp;
 
 fn plural(n: usize, one: &str, many: &str) -> String {
@@ -154,37 +153,58 @@ pub fn render(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> AnyElement {
                 .on_mouse_down(MouseButton::Left, |_e, _w, cx| {
                     cx.stop_propagation();
                 })
-                .w(px(420.0))
-                .p_5()
+                .w(px(440.0))
                 .bg(theme::bg_1())
                 .border_1()
                 .border_color(theme::line_rim())
                 .rounded(theme::RADIUS_XL)
+                .overflow_hidden()
                 .shadow_2xl()
                 .flex()
                 .flex_col()
-                .gap_4()
                 .child(
                     div()
+                        .p(px(22.0))
                         .flex()
                         .flex_col()
-                        .gap_1()
+                        .gap_3()
                         .child(
                             div()
-                                .text_size(theme::TEXT_LARGE)
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(theme::t1())
-                                .child(title),
+                                .flex()
+                                .flex_col()
+                                .gap_1p5()
+                                .child(
+                                    div()
+                                        .font_family(theme::FONT_DISPLAY)
+                                        .text_size(theme::TEXT_LARGE)
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(theme::t1())
+                                        .child(title),
+                                )
+                                .children(lines.into_iter().map(line)),
                         )
-                        .children(lines.into_iter().map(line)),
-                )
-                .children(
-                    bar.map(|fraction| progress_bar("import-check-progress", fraction, 380.0)),
+                        .children(
+                            bar.map(|fraction| {
+                                progress_bar("import-check-progress", fraction, 396.0)
+                            }),
+                        )
+                        .children(
+                            (bar.is_none() && matches!(dialog, ImportDialog::Planning { .. }))
+                                .then(|| {
+                                    crate::motion::activity_bar("import-walk-activity", 396.0)
+                                }),
+                        ),
                 )
                 .child(
                     div()
+                        .h(px(61.5))
+                        .px(px(22.0))
+                        .bg(theme::bg_2())
+                        .border_t_1()
+                        .border_color(theme::line())
                         .flex()
                         .flex_row()
+                        .items_center()
                         .justify_end()
                         .gap_2()
                         .children(buttons),
@@ -197,8 +217,8 @@ pub fn render(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> AnyElement {
 /// Primary is the accent action; the other is bg-3 with a `line_2` outline.
 /// `id` is also the debug selector; `label` is the accessible name.
 pub fn dialog_footer_button(
-    id: &'static str,
-    label: &'static str,
+    id: impl Into<SharedString>,
+    label: impl Into<SharedString>,
     kbd: &'static str,
     primary: bool,
 ) -> Stateful<Div> {
@@ -209,22 +229,26 @@ pub fn dialog_footer_button(
 /// with no hover or pointer (tests see an `{id}-text:disabled` marker). It
 /// keeps whatever click handler the caller adds.
 pub fn dialog_footer_button_with(
-    id: &'static str,
-    label: &'static str,
+    id: impl Into<SharedString>,
+    label: impl Into<SharedString>,
     kbd: &'static str,
     primary: bool,
     enabled: bool,
 ) -> Stateful<Div> {
+    let id_str: SharedString = id.into();
+    let selector = id_str.to_string();
+    let marker_id = selector.clone();
+    let label: SharedString = label.into();
     let (hint_bg, hint_fg) = if primary {
         (theme::on_accent_kbd(), theme::on_accent())
     } else {
         (theme::bg_0(), theme::t3())
     };
     let button = div()
-        .id(id)
-        .debug_selector(move || id.to_string())
+        .id(ElementId::Name(id_str))
+        .debug_selector(move || selector.clone())
         .role(Role::Button)
-        .aria_label(label)
+        .aria_label(label.clone())
         .flex_none()
         .h(px(36.0))
         .px(px(12.0))
@@ -257,9 +281,12 @@ pub fn dialog_footer_button_with(
     let button = if enabled {
         button.hover(move |s| s.bg(hover_bg)).cursor_pointer()
     } else {
-        button
-            .opacity(0.45)
-            .children(text_marker(id, &"disabled".into()))
+        button.opacity(0.45).children(cfg!(test).then(|| {
+            div()
+                .absolute()
+                .size_0()
+                .debug_selector(move || format!("{marker_id}-text:disabled"))
+        }))
     };
     button.child(label).child(
         div()
@@ -276,6 +303,74 @@ pub fn dialog_footer_button_with(
             .text_size(theme::TEXT_CAPTION)
             .font_weight(FontWeight::NORMAL)
             .text_color(hint_fg)
+            .child(crate::i18n::keys(kbd)),
+    )
+}
+
+/// Destructive variant of [`dialog_footer_button_with`], using the WCAG AA
+/// verified `danger_surface` + `on_danger` pairing across all 6 appearance and
+/// increased-contrast modes.
+pub fn dialog_footer_danger_button(
+    id: impl Into<SharedString>,
+    label: impl Into<SharedString>,
+    kbd: &'static str,
+    enabled: bool,
+) -> Stateful<Div> {
+    let id_str: SharedString = id.into();
+    let selector = id_str.to_string();
+    let marker_id = selector.clone();
+    let label: SharedString = label.into();
+    let on_danger = theme::on_danger();
+    let button = div()
+        .id(ElementId::Name(id_str))
+        .debug_selector(move || selector.clone())
+        .role(Role::Button)
+        .aria_label(label.clone())
+        .flex_none()
+        .h(px(36.0))
+        .px(px(12.0))
+        .rounded(theme::RADIUS_LG)
+        .border_1()
+        .border_color(theme::danger())
+        .bg(theme::danger_surface())
+        .text_color(on_danger)
+        .font_weight(FontWeight::SEMIBOLD)
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(9.0))
+        .text_size(theme::TEXT_BODY);
+    let button = if enabled {
+        button.hover(|s| s.opacity(0.88)).cursor_pointer()
+    } else {
+        button
+            .opacity(0.45)
+            .cursor(CursorStyle::OperationNotAllowed)
+            .children(cfg!(test).then(|| {
+                div()
+                    .absolute()
+                    .size_0()
+                    .debug_selector(move || format!("{marker_id}-text:disabled"))
+            }))
+    };
+    button.child(label).child(
+        div()
+            .min_w(px(22.0))
+            .h(px(20.0))
+            .px(px(4.0))
+            .rounded(theme::RADIUS_SM)
+            .bg(Rgba {
+                a: 0.14,
+                ..on_danger
+            })
+            .flex()
+            .items_center()
+            .justify_center()
+            .font_family(theme::FONT_SANS)
+            .font_features(theme::tabular_figures())
+            .text_size(theme::TEXT_CAPTION)
+            .font_weight(FontWeight::NORMAL)
+            .text_color(on_danger)
             .child(crate::i18n::keys(kbd)),
     )
 }

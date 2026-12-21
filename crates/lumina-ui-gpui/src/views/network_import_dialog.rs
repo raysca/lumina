@@ -191,8 +191,6 @@ pub fn render(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> AnyElement {
         }
         NetworkImportStage::Checking { url, .. } => {
             let checking = format!("Checking {}…", host_of(url));
-            // ponytail: a static line, not a spinner; `motion` has no
-            // looping animation.
             let line = div()
                 .debug_selector(|| "net-import-checking".to_string())
                 .children(text_marker("net-import-checking", &checking.clone().into()))
@@ -200,7 +198,10 @@ pub fn render(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> AnyElement {
                 .flex_row()
                 .items_center()
                 .gap(px(8.0))
-                .child(render_icon(Icon::Link2, theme::ICON_SM, theme::t3()))
+                .child(crate::motion::turning(
+                    render_icon(Icon::Aperture, theme::ICON_SM, theme::accent()),
+                    "net-import-checking-spinner",
+                ))
                 .child(text(checking));
             StageParts {
                 title: "Checking Link…",

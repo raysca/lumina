@@ -42,6 +42,14 @@ impl LuminaApp {
         cx.notify();
     }
 
+    /// Clears the palette query and resets selection to the top row.
+    pub fn clear_command_query(&mut self, cx: &mut Context<Self>) {
+        self.command_query.clear();
+        self.command_selected = 0;
+        self.command_scroll.scroll_to_item(1);
+        cx.notify();
+    }
+
     /// Arrow keys clamp at the ends rather than wrapping.
     pub fn move_command_selection(&mut self, delta: isize, cx: &mut Context<Self>) {
         let rows = self.palette_rows();

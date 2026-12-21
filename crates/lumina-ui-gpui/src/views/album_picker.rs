@@ -22,14 +22,17 @@ pub fn render(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> AnyElement {
         .enumerate()
         .map(|(index, album)| {
             let id = album.id;
+            let count = app.albums.counts.get(&id).copied();
             row(
                 ElementId::NamedInteger("album-picker-row".into(), id as u64),
                 format!("album-picker-row-{id}"),
-                Icon::Image,
+                Icon::Folder,
                 album.title.clone(),
+                count,
                 index == highlight,
             )
             .role(Role::ListItem)
+            .aria_selected(index == highlight)
             .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
                 this.add_picked_to_album(id, cx);
             }))
@@ -42,6 +45,7 @@ pub fn render(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> AnyElement {
             "album-picker-new".to_string(),
             Icon::Plus,
             t("album.picker_new"),
+            None,
             highlight == rows.len(),
         )
         .role(Role::Button)
@@ -76,10 +80,10 @@ pub fn render(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> AnyElement {
                 .on_mouse_down(MouseButton::Left, |_e, _w, cx| cx.stop_propagation())
                 .w(px(420.0))
                 .max_h(px(420.0))
-                .bg(theme::bg_2())
+                .bg(theme::bg_float())
                 .border_1()
-                .border_color(theme::line_2())
-                .rounded(theme::RADIUS_LG)
+                .border_color(theme::line_rim())
+                .rounded(theme::RADIUS_XL)
                 .overflow_hidden()
                 .shadow_2xl()
                 .flex()
@@ -92,24 +96,28 @@ pub fn render(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> AnyElement {
                         .flex_row()
                         .items_center()
                         .gap_3()
-                        .h(px(44.0))
+                        .h(px(46.0))
                         .flex_shrink_0()
-                        .px(px(14.0))
+                        .px(px(16.0))
                         .border_b_1()
                         .border_color(theme::line())
-                        .child(render_icon(Icon::Search, theme::ICON_SM, theme::t2()))
+                        .child(render_icon(Icon::Search, theme::ICON_SM, theme::t2()).flex_none())
                         .child(
                             div()
                                 .flex_1()
+                                .min_w_0()
+                                .overflow_hidden()
                                 .text_size(theme::TEXT_BODY)
                                 .text_color(theme::t1())
                                 .children(app.field_input_for(TextTarget::AlbumPicker)),
                         )
-                        .child(theme::kbd("esc")),
+                        .child(theme::kbd("Esc")),
                 )
                 .child(
                     div()
                         .id("album-picker-list")
+                        .role(Role::ListBox)
+                        .aria_label(t("album.picker_title"))
                         .flex_1()
                         .min_h(px(0.0))
                         .overflow_y_scroll()
@@ -142,12 +150,13 @@ pub fn render(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> AnyElement {
         .into_any_element()
 }
 
-/// A 30px row; the highlighted one is the ↵ target.
+/// A 32px row; the highlighted one is the ↵ target.
 fn row(
     id: ElementId,
     selector: String,
     icon: Icon,
     label: String,
+    count: Option<usize>,
     highlighted: bool,
 ) -> Stateful<Div> {
     let fg = if highlighted {
@@ -157,9 +166,10 @@ fn row(
     };
     div()
         .id(id)
+        .group("album-picker-row")
         .debug_selector(move || selector.clone())
         .aria_label(label.clone())
-        .h(px(30.0))
+        .h(px(32.0))
         .flex_shrink_0()
         .px(px(10.0))
         .rounded(theme::RADIUS_MD)
@@ -167,7 +177,7 @@ fn row(
         .flex()
         .flex_row()
         .items_center()
-        .gap_2()
+        .gap_2p5()
         .map(|r| {
             if highlighted {
                 r.bg(theme::accent())
@@ -175,7 +185,20 @@ fn row(
                 r.hover(|s| s.bg(theme::bg_3()))
             }
         })
-        .child(render_icon(icon, theme::ICON_SM, fg))
+        .child(
+            render_icon(
+                icon,
+                theme::ICON_SM,
+                if highlighted {
+                    theme::on_accent()
+                } else {
+                    theme::t2()
+                },
+            )
+            .when(!highlighted, |ic| {
+                ic.group_hover("album-picker-row", |s| s.text_color(theme::t1()))
+            }),
+        )
         .child(
             div()
                 .flex_1()
@@ -185,4 +208,19 @@ fn row(
                 .text_color(fg)
                 .child(label),
         )
+        .when_some(count, |row, n| {
+            row.child(
+                div()
+                    .flex_none()
+                    .font_family(theme::FONT_SANS)
+                    .font_features(theme::tabular_figures())
+                    .text_size(theme::TEXT_CAPTION)
+                    .text_color(if highlighted {
+                        theme::on_accent()
+                    } else {
+                        theme::t2()
+                    })
+                    .child(crate::i18n::count(n)),
+            )
+        })
 }

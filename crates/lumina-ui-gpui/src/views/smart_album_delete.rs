@@ -3,6 +3,7 @@
 use gpui::*;
 
 use crate::theme;
+use crate::views::import_dialog::{dialog_footer_button_with, dialog_footer_danger_button};
 use crate::LuminaApp;
 
 /// The dialog for `album_draft.confirm_delete`, or nothing when it is unset.
@@ -46,8 +47,9 @@ pub(crate) fn confirm_dialog(
     confirm_dialog_styled(prefix, heading, body, buttons, true, cancel, confirm, cx)
 }
 
-/// Like [`confirm_dialog`], with `destructive` choosing between red `danger`
-/// and primary `accent` styling for the confirm button.
+/// Like [`confirm_dialog`], with `destructive` choosing between WCAG AA
+/// `danger_surface` + `on_danger` and primary `accent` styling for the confirm
+/// button.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn confirm_dialog_styled(
     prefix: &'static str,
@@ -60,25 +62,21 @@ pub(crate) fn confirm_dialog_styled(
     cx: &mut Context<LuminaApp>,
 ) -> AnyElement {
     let name = move |part: &str| format!("{prefix}-{part}");
-    let button = |part: &str, label: SharedString| {
-        let selector = name(part);
-        div()
-            .id(ElementId::Name(selector.clone().into()))
-            .debug_selector(move || selector.clone())
-            .role(Role::Button)
-            .aria_label(label.clone())
-            .h(px(32.0))
-            .px_3()
-            .rounded(theme::RADIUS_MD)
-            .cursor_pointer()
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap_2()
-            .text_size(theme::TEXT_SMALL)
-            .child(label)
-    };
-    let (backdrop, dialog) = (name("backdrop"), name("dialog"));
+    let (backdrop, dialog, cancel_id, confirm_id) = (
+        name("backdrop"),
+        name("dialog"),
+        name("cancel"),
+        name("confirm"),
+    );
+
+    let cancel_btn = dialog_footer_button_with(cancel_id, buttons.0, "Esc", false, true)
+        .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| cancel(this, cx)));
+    let confirm_btn = if destructive {
+        dialog_footer_danger_button(confirm_id, buttons.1, "↵", true)
+    } else {
+        dialog_footer_button_with(confirm_id, buttons.1, "↵", true, true)
+    }
+    .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| confirm(this, cx)));
 
     div()
         .id(ElementId::Name(backdrop.clone().into()))
@@ -105,23 +103,24 @@ pub(crate) fn confirm_dialog_styled(
                 .on_mouse_down(MouseButton::Left, |_e, _w, cx| {
                     cx.stop_propagation();
                 })
-                .w(px(400.0))
-                .p_5()
+                .w(px(420.0))
                 .bg(theme::bg_1())
                 .border_1()
                 .border_color(theme::line_rim())
                 .rounded(theme::RADIUS_XL)
+                .overflow_hidden()
                 .shadow_2xl()
                 .flex()
                 .flex_col()
-                .gap_4()
                 .child(
                     div()
+                        .p(px(22.0))
                         .flex()
                         .flex_col()
-                        .gap_1()
+                        .gap_1p5()
                         .child(
                             div()
+                                .font_family(theme::FONT_DISPLAY)
                                 .text_size(theme::TEXT_LARGE)
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(theme::t1())
@@ -130,71 +129,25 @@ pub(crate) fn confirm_dialog_styled(
                         )
                         .child(
                             div()
-                                .text_size(theme::TEXT_SMALL)
+                                .text_size(theme::TEXT_BODY)
                                 .text_color(theme::t2())
                                 .child(body),
                         ),
                 )
                 .child(
                     div()
+                        .h(px(61.5))
+                        .px(px(22.0))
+                        .bg(theme::bg_2())
+                        .border_t_1()
+                        .border_color(theme::line())
                         .flex()
                         .flex_row()
+                        .items_center()
                         .justify_end()
                         .gap_2()
-                        .child(
-                            button("cancel", buttons.0)
-                                .border_1()
-                                .border_color(theme::line())
-                                .bg(theme::bg_2())
-                                .hover(|s| s.bg(theme::bg_3()))
-                                .text_color(theme::t1())
-                                .child(theme::kbd("Esc"))
-                                .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
-                                    cancel(this, cx)
-                                })),
-                        )
-                        .child(
-                            button("confirm", buttons.1)
-                                .bg(if destructive {
-                                    theme::danger()
-                                } else {
-                                    theme::accent()
-                                })
-                                .hover(|s| {
-                                    if destructive {
-                                        s.opacity(0.9)
-                                    } else {
-                                        s.bg(theme::accent_hover())
-                                    }
-                                })
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(if destructive {
-                                    theme::bg_0()
-                                } else {
-                                    theme::on_accent()
-                                })
-                                .child({
-                                    // The hint is the button's own ink on a faint wash of
-                                    // that ink, so it follows every theme and contrast mode.
-                                    let ink = if destructive {
-                                        theme::bg_0()
-                                    } else {
-                                        theme::on_accent()
-                                    };
-                                    div()
-                                        .px(px(5.0))
-                                        .py(px(1.0))
-                                        .rounded(theme::RADIUS_SM)
-                                        .bg(Rgba { a: 0.2, ..ink })
-                                        .text_size(theme::TEXT_CAPTION)
-                                        .font_family(theme::FONT_MONO)
-                                        .text_color(ink)
-                                        .child("↵")
-                                })
-                                .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
-                                    confirm(this, cx)
-                                })),
-                        ),
+                        .child(cancel_btn)
+                        .child(confirm_btn),
                 ),
         )
         .into_any_element()
