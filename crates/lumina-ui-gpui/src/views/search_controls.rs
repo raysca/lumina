@@ -68,15 +68,23 @@ impl LuminaApp {
                 .role(Role::Button)
                 .aria_label(SharedString::from(label.clone()))
                 .aria_toggled(if on { Toggled::True } else { Toggled::False })
+                .group("search-narrow-chip")
                 .flex_shrink_0()
                 .cursor_pointer()
                 .when(on, |chip| {
-                    chip.bg(theme::accent_soft())
+                    // `accent()` on `bg_2()` / `bg_3()` guarantees ≥ 4.5:1 AA
+                    // contrast across every appearance and accent scheme.
+                    chip.bg(theme::bg_2())
                         .border_color(theme::accent())
                         .text_color(theme::accent())
+                        .hover(|s| s.bg(theme::bg_3()))
                 })
-                .when(!on, |chip| chip.hover(|s| s.bg(theme::bg_2())))
-                .child(render_icon(icon, theme::ICON_SM, ink))
+                .when(!on, |chip| {
+                    chip.hover(|s| s.bg(theme::bg_2()).text_color(theme::t1()))
+                })
+                .child(render_icon(icon, theme::ICON_SM, ink).when(!on, |icon| {
+                    icon.group_hover("search-narrow-chip", |s| s.text_color(theme::t1()))
+                }))
                 .child(
                     div()
                         .when(on, |d| {
@@ -118,14 +126,22 @@ impl LuminaApp {
             .rounded(theme::RADIUS_MD)
             .border_1()
             .border_color(theme::line_2())
-            .bg(theme::bg_3())
+            .bg(theme::bg_2())
             .text_size(theme::TEXT_SMALL)
             .text_color(theme::t1())
-            .child(render_icon(Icon::Sparkles, theme::ICON_XS, theme::t1()))
+            .child(render_icon(
+                Icon::Sparkles,
+                theme::ICON_XS,
+                if enabled {
+                    theme::accent()
+                } else {
+                    theme::t2()
+                },
+            ))
             .child(label)
             .when(enabled, |b| {
                 b.cursor_pointer()
-                    .hover(|s| s.border_color(theme::accent()))
+                    .hover(|s| s.bg(theme::bg_3()).border_color(theme::accent()))
                     .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
                         cx.stop_propagation();
                         // The bar keeps search focused through the click;

@@ -197,13 +197,31 @@ impl LuminaApp {
             .debug_selector(|| "filter-add".to_string())
             .role(Role::Button)
             .aria_label(SharedString::from(t("filter.add")))
+            .aria_expanded(menu_here)
+            .group("filter-add-btn")
             .flex_shrink_0()
             .relative()
-            .border_color(theme::line_2())
-            .text_color(theme::t3())
+            .border_color(if menu_here {
+                theme::accent()
+            } else {
+                theme::line_2()
+            })
+            .text_color(if menu_here { theme::t1() } else { theme::t2() })
+            .when(menu_here, |chip| chip.bg(theme::bg_2()))
             .cursor_pointer()
-            .hover(|s| s.bg(theme::bg_2()))
-            .child(render_icon(Icon::Plus, theme::ICON_SM, theme::t3()))
+            .when(!menu_here, |chip| {
+                chip.hover(|s| s.bg(theme::bg_2()).text_color(theme::t1()))
+            })
+            .child(
+                render_icon(
+                    Icon::Plus,
+                    theme::ICON_SM,
+                    if menu_here { theme::t1() } else { theme::t2() },
+                )
+                .when(!menu_here, |icon| {
+                    icon.group_hover("filter-add-btn", |s| s.text_color(theme::t1()))
+                }),
+            )
             .child(t("filter.add"))
             .when(menu_here, |chip| {
                 chip.child(popover_under(Anchor::TopLeft, filter_menu_card(self, cx)))
@@ -257,6 +275,7 @@ impl LuminaApp {
                                         .role(Role::Button)
                                         .aria_label(SharedString::from(remove_label.clone()))
                                         .tooltip(theme::tooltip_label(remove_label))
+                                        .group("filter-chip-remove")
                                         .size(px(20.0))
                                         .flex()
                                         .items_center()
@@ -264,9 +283,15 @@ impl LuminaApp {
                                         .rounded_full()
                                         .cursor_pointer()
                                         .hover(|s| s.bg(theme::bg_3()))
-                                        .child(render_icon(Icon::X, theme::ICON_XS, theme::t3()))
+                                        .child(
+                                            render_icon(Icon::X, theme::ICON_XS, theme::t2())
+                                                .group_hover("filter-chip-remove", |s| {
+                                                    s.text_color(theme::t1())
+                                                }),
+                                        )
                                         .on_click(cx.listener(
                                             move |this, _e: &ClickEvent, _w, cx| {
+                                                cx.stop_propagation();
                                                 this.remove_filter_chip(&tokens, cx);
                                             },
                                         )),
@@ -319,8 +344,11 @@ pub fn render_filter_menu_overlay(app: &LuminaApp, cx: &mut Context<LuminaApp>) 
         return Empty.into_any_element();
     }
     div()
+        .id("filter-menu-backdrop")
+        .debug_selector(|| "filter-menu-backdrop".to_string())
         .absolute()
         .inset_0()
+        .occlude()
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(|this, _e: &MouseDownEvent, _w, cx| {
@@ -338,6 +366,10 @@ pub fn filter_menu_card(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> Statefu
         .iter()
         .map(|token| StructuredQuery::parse(token))
         .collect();
+    let rows = menu_rows(&app.search_query);
+    let first_toggle = rows.iter().position(|r| matches!(r, MenuRow::Toggle(_)));
+    let first_field = rows.iter().position(|r| matches!(r, MenuRow::Field(..)));
+    let has_remove_rows = rows.iter().any(|r| matches!(r, MenuRow::Remove(_)));
     theme::menu("filter-add-menu")
         .debug_selector(|| "filter-add-menu".to_string())
         .role(Role::Menu)
@@ -346,55 +378,81 @@ pub fn filter_menu_card(app: &LuminaApp, cx: &mut Context<LuminaApp>) -> Statefu
         .p(px(6.0))
         .gap(px(2.0))
         .occlude()
-        .children(
-            menu_rows(&app.search_query)
-                .into_iter()
-                .enumerate()
-                .map(|(i, row)| {
-                    let (label, icon) = row.label_and_icon();
-                    // None for a row that is not a toggle (the typed fields).
-                    let checked = match &row {
-                        MenuRow::Remove(_) => Some(true),
-                        MenuRow::Toggle(token) => {
-                            Some(active.contains(&StructuredQuery::parse(token)))
-                        }
-                        MenuRow::Field(..) => None,
-                    };
-                    let on = checked == Some(true);
+        .children(rows.into_iter().enumerate().flat_map(|(i, row)| {
+            let (label, icon) = row.label_and_icon();
+            // None for a row that is not a toggle (the typed fields).
+            let checked = match &row {
+                MenuRow::Remove(_) => Some(true),
+                MenuRow::Toggle(token) => Some(active.contains(&StructuredQuery::parse(token))),
+                MenuRow::Field(..) => None,
+            };
+            let on = checked == Some(true);
+            let is_highlighted = highlight == Some(i);
+            let divider_before =
+                (has_remove_rows && first_toggle == Some(i)) || (first_field == Some(i) && i > 0);
+            let mut items: Vec<AnyElement> = Vec::with_capacity(2);
+            if divider_before {
+                items.push(
                     div()
-                        .id(("filter-menu-row", i))
-                        .debug_selector(move || format!("filter-menu-row-{i}"))
-                        .role(if checked.is_some() {
-                            Role::MenuItemCheckBox
-                        } else {
-                            Role::MenuItem
-                        })
-                        .when_some(checked, |row, on| {
-                            row.aria_toggled(if on { Toggled::True } else { Toggled::False })
-                        })
-                        .aria_label(SharedString::from(label.clone()))
-                        .h(px(28.0))
-                        .px(px(8.0))
-                        .rounded(theme::RADIUS_MD)
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(8.0))
-                        .cursor_pointer()
-                        .text_size(theme::TEXT_SMALL)
-                        .text_color(theme::t1())
-                        .when(highlight == Some(i), |row| row.bg(theme::bg_3()))
-                        .hover(|s| s.bg(theme::bg_3()))
-                        .child(render_icon(icon, theme::ICON_SM, theme::t2()))
-                        .child(div().flex_1().child(label))
-                        .when(on, |row| {
-                            row.child(render_icon(Icon::Check, theme::ICON_SM, theme::accent()))
-                        })
-                        .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
-                            this.choose_filter_menu_row(i, cx);
-                        }))
-                }),
-        )
+                        .debug_selector(move || format!("filter-menu-divider-{i}"))
+                        .w_full()
+                        .h(px(1.0))
+                        .my(px(4.0))
+                        .bg(theme::line())
+                        .into_any_element(),
+                );
+            }
+            items.push(
+                div()
+                    .id(("filter-menu-row", i))
+                    .debug_selector(move || format!("filter-menu-row-{i}"))
+                    .role(if checked.is_some() {
+                        Role::MenuItemCheckBox
+                    } else {
+                        Role::MenuItem
+                    })
+                    .when_some(checked, |row, on| {
+                        row.aria_toggled(if on { Toggled::True } else { Toggled::False })
+                    })
+                    .aria_label(SharedString::from(label.clone()))
+                    .group("filter-menu-row")
+                    .h(px(28.0))
+                    .px(px(8.0))
+                    .rounded(theme::RADIUS_MD)
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(8.0))
+                    .cursor_pointer()
+                    .text_size(theme::TEXT_SMALL)
+                    .text_color(theme::t1())
+                    .when(is_highlighted, |row| row.bg(theme::bg_3()))
+                    .hover(|s| s.bg(theme::bg_3()))
+                    .child(
+                        render_icon(
+                            icon,
+                            theme::ICON_SM,
+                            if is_highlighted {
+                                theme::t1()
+                            } else {
+                                theme::t2()
+                            },
+                        )
+                        .when(!is_highlighted, |icon| {
+                            icon.group_hover("filter-menu-row", |s| s.text_color(theme::t1()))
+                        }),
+                    )
+                    .child(div().flex_1().child(label))
+                    .when(on, |row| {
+                        row.child(render_icon(Icon::Check, theme::ICON_SM, theme::accent()))
+                    })
+                    .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
+                        this.choose_filter_menu_row(i, cx);
+                    }))
+                    .into_any_element(),
+            );
+            items
+        }))
 }
 #[cfg(test)]
 mod tests {

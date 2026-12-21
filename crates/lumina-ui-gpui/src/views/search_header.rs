@@ -286,7 +286,18 @@ impl LuminaApp {
                 this.enter_search_field();
                 cx.notify();
             }))
-            .child(render_icon(Icon::Search, theme::ICON_MD, theme::t3()).flex_none())
+            .child(
+                render_icon(
+                    Icon::Search,
+                    theme::ICON_MD,
+                    if focused {
+                        theme::accent()
+                    } else {
+                        theme::t3()
+                    },
+                )
+                .flex_none(),
+            )
             .child(tokens)
             .children(self.search_result_label().map(|label| {
                 div()
@@ -310,6 +321,7 @@ impl LuminaApp {
                         .role(Role::Button)
                         .aria_label(SharedString::from(t("search.clear")))
                         .tooltip(theme::tooltip_label(t("search.clear")))
+                        .group("search-bar-clear")
                         .size(px(20.0))
                         .flex_shrink_0()
                         .flex()
@@ -318,7 +330,10 @@ impl LuminaApp {
                         .rounded_full()
                         .cursor_pointer()
                         .hover(|s| s.bg(theme::bg_3()))
-                        .child(render_icon(Icon::X, theme::ICON_XS, theme::t3()))
+                        .child(
+                            render_icon(Icon::X, theme::ICON_XS, theme::t2())
+                                .group_hover("search-bar-clear", |s| s.text_color(theme::t1())),
+                        )
                         .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
                             cx.stop_propagation();
                             this.clear_search(cx);
@@ -338,9 +353,9 @@ impl LuminaApp {
     }
 }
 
-/// One token chip: 26 high, accent wash and outline, icon, label (truncated
-/// at 180 with the full value in the tooltip) and its remove button. A
-/// chip ← selected shows filled, for ⌫ to remove.
+/// One token chip: 26 high, `bg_2` fill with accent outline, icon, label
+/// (truncated at 180 with the full value in the tooltip) and its remove
+/// button. A chip ← selected shows filled, for ⌫ to remove.
 fn token_chip(
     i: usize,
     chip: FilterChip,
@@ -353,10 +368,12 @@ fn token_chip(
         None => label.clone(),
     };
     let remove_label = t("filter.remove").replace("{label}", &label);
+    // Unselected chips sit on `bg_2()` rather than `accent_soft()` so
+    // `accent()` text/icons keep ≥ 4.5:1 AA contrast across every theme/accent.
     let (fill, ink) = if selected {
         (theme::accent(), theme::on_accent())
     } else {
-        (theme::accent_soft(), theme::accent())
+        (theme::bg_2(), theme::accent())
     };
     div()
         .id(("search-token", i))
@@ -396,6 +413,7 @@ fn token_chip(
                 .role(Role::Button)
                 .aria_label(SharedString::from(remove_label.clone()))
                 .tooltip(theme::tooltip_label(remove_label))
+                .group("search-token-remove")
                 .size(px(20.0))
                 .flex_none()
                 .flex()
@@ -403,8 +421,18 @@ fn token_chip(
                 .justify_center()
                 .rounded_full()
                 .cursor_pointer()
-                .hover(|s| s.bg(theme::bg_3()))
-                .child(render_icon(Icon::X, theme::ICON_XS, ink))
+                .hover(move |s| {
+                    if selected {
+                        s.bg(theme::accent_hover())
+                    } else {
+                        s.bg(theme::bg_3())
+                    }
+                })
+                .child(
+                    render_icon(Icon::X, theme::ICON_XS, ink).when(!selected, |icon| {
+                        icon.group_hover("search-token-remove", |s| s.text_color(theme::t1()))
+                    }),
+                )
                 .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
                     cx.stop_propagation();
                     this.remove_search_chip(i, cx);

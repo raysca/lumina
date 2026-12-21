@@ -119,6 +119,8 @@ fn card(
         .debug_selector(move || format!("top-match-{stem}-{n}"))
         .role(Role::Button)
         .aria_label(SharedString::from(label))
+        .aria_selected(highlighted)
+        .group("top-match-card")
         .min_w_0()
         .h(px(64.0))
         .px(px(12.0))
@@ -135,17 +137,41 @@ fn card(
         })
         .rounded(theme::RADIUS_LG)
         .cursor_pointer()
-        .hover(|s| s.bg(theme::bg_2()))
+        .hover(move |s| {
+            let s = s.bg(theme::bg_2());
+            if highlighted {
+                s
+            } else {
+                s.border_color(theme::line_2())
+            }
+        })
         .child(
             div()
                 .size(px(36.0))
                 .flex_none()
                 .rounded_full()
-                .bg(theme::bg_3())
+                .bg(if highlighted {
+                    theme::accent()
+                } else {
+                    theme::bg_3()
+                })
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(render_icon(icon, theme::ICON_MD, theme::t2())),
+                .child(
+                    render_icon(
+                        icon,
+                        theme::ICON_MD,
+                        if highlighted {
+                            theme::on_accent()
+                        } else {
+                            theme::t2()
+                        },
+                    )
+                    .when(!highlighted, |icon| {
+                        icon.group_hover("top-match-card", |s| s.text_color(theme::t1()))
+                    }),
+                ),
         )
         .child(
             div()
@@ -171,11 +197,16 @@ fn card(
                         .font_family(theme::FONT_SANS)
                         .font_features(theme::tabular_figures())
                         .text_size(theme::TEXT_CAPTION)
-                        .text_color(theme::t3())
+                        // `t2()` holds ≥ 4.5:1 AA contrast on both `bg_1()` and `bg_2()` hover.
+                        .text_color(theme::t2())
                         .child(sub),
                 ),
         )
-        .child(render_icon(Icon::ChevronRight, theme::ICON_SM, theme::t3()).flex_none())
+        .child(
+            render_icon(Icon::ChevronRight, theme::ICON_SM, theme::t3())
+                .flex_none()
+                .group_hover("top-match-card", |s| s.text_color(theme::t1())),
+        )
         .on_click(cx.listener(move |this, _e: &ClickEvent, _w, cx| {
             this.open_top_match(i, cx);
         }))

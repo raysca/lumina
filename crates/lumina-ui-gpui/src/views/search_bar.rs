@@ -55,8 +55,16 @@ impl SearchBarView {
                 cx.notify();
             }))
             .child(
-                crate::icons::render_icon(crate::icons::Icon::Search, theme::ICON_SM, theme::t3())
-                    .flex_none(),
+                crate::icons::render_icon(
+                    crate::icons::Icon::Search,
+                    theme::ICON_SM,
+                    if focused {
+                        theme::accent()
+                    } else {
+                        theme::t3()
+                    },
+                )
+                .flex_none(),
             )
             .child(
                 div()
@@ -71,7 +79,7 @@ impl SearchBarView {
                         None => div()
                             .debug_selector(|| "search-placeholder".to_string())
                             .truncate()
-                            .text_color(theme::t3())
+                            .text_color(if focused { theme::t2() } else { theme::t3() })
                             .child(crate::i18n::t("search.placeholder"))
                             .into_any_element(),
                     }),
@@ -83,7 +91,7 @@ impl SearchBarView {
                         .flex_none()
                         .font_family(theme::FONT_MONO)
                         .text_size(theme::TEXT_CAPTION)
-                        .text_color(theme::t3())
+                        .text_color(if focused { theme::t2() } else { theme::t3() })
                         .child(crate::i18n::t("search.shortcut")),
                 )
             })
@@ -98,7 +106,7 @@ impl SearchBarView {
                             .font_family(theme::FONT_SANS)
                             .font_features(theme::tabular_figures())
                             .text_size(theme::TEXT_CAPTION)
-                            .text_color(theme::t3())
+                            .text_color(if focused { theme::t2() } else { theme::t3() })
                             .child(crate::i18n::count(this.displayed_count())),
                     )
                     .child(
@@ -108,6 +116,7 @@ impl SearchBarView {
                             .role(Role::Button)
                             .aria_label(crate::i18n::t("search.clear"))
                             .tooltip(theme::tooltip_label(crate::i18n::t("search.clear")))
+                            .group("sidebar-search-clear")
                             .size(px(20.0))
                             .rounded_full()
                             .bg(theme::bg_2())
@@ -117,11 +126,14 @@ impl SearchBarView {
                             .items_center()
                             .cursor_pointer()
                             .text_color(theme::t2())
-                            .child(crate::icons::render_icon(
-                                crate::icons::Icon::X,
-                                theme::ICON_XS,
-                                theme::t2(),
-                            ))
+                            .child(
+                                crate::icons::render_icon(
+                                    crate::icons::Icon::X,
+                                    theme::ICON_XS,
+                                    theme::t2(),
+                                )
+                                .group_hover("sidebar-search-clear", |s| s.text_color(theme::t1())),
+                            )
                             .on_click(cx.listener(|this, _e: &ClickEvent, _w, cx| {
                                 cx.stop_propagation();
                                 this.clear_search(cx);
@@ -168,6 +180,7 @@ impl SearchBarView {
         if items.is_empty() && explanation.is_none() {
             return None;
         }
+        let has_items = !items.is_empty();
         let selected = this.search_suggestions.selected;
         let recent: Vec<bool> = items.iter().map(|s| this.is_recent_search(s)).collect();
 
@@ -221,11 +234,10 @@ impl SearchBarView {
                         .hover(|style| style.bg(theme::bg_2()))
                 };
                 let row = row.gap_1p5().children(recent[index].then(|| {
-                    // ponytail: no clock icon in the set; rotate-ccw reads as history.
                     div()
                         .debug_selector(move || format!("search-suggestion-recent-{index}"))
                         .child(crate::icons::render_icon(
-                            crate::icons::Icon::RotateCcw,
+                            crate::icons::Icon::Clock,
                             theme::ICON_XS,
                             theme::t2(),
                         ))
@@ -245,6 +257,12 @@ impl SearchBarView {
                     .aria_label(text.clone())
                     .px_2()
                     .py_1()
+                    .when(has_items, |d| {
+                        d.mt(px(3.0))
+                            .pt(px(5.0))
+                            .border_t_1()
+                            .border_color(theme::line())
+                    })
                     .text_size(theme::TEXT_SMALL)
                     .text_color(theme::t2())
                     .child(text)

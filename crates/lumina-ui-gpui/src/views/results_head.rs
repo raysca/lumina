@@ -91,6 +91,7 @@ impl LuminaApp {
                         "{sort}",
                         &crate::app::sort::sort_field_name(self.sort.field),
                     )))
+                    .tooltip(theme::tooltip_label(t("header.sort")))
                     .relative()
                     .min_h(px(24.0))
                     .px(px(6.0))
@@ -99,7 +100,12 @@ impl LuminaApp {
                     .rounded(theme::RADIUS_SM)
                     .cursor_pointer()
                     .text_size(theme::TEXT_SMALL)
-                    .text_color(theme::t2())
+                    .text_color(if self.sort_menu_open {
+                        theme::t1()
+                    } else {
+                        theme::t2()
+                    })
+                    .when(self.sort_menu_open, |s| s.bg(theme::bg_2()))
                     .hover(|s| s.bg(theme::bg_2()).text_color(theme::t1()))
                     .child(sort)
                     .when(self.sort_menu_open, |label| {

@@ -302,3 +302,40 @@ fn chip_row_scrolls_in_a_narrow_window_with_the_inspector_open() {
          {add:?} vs {scroller:?}"
     );
 }
+
+#[core::prelude::v1::test]
+fn filter_menu_renders_section_divider_and_occluding_backdrop() {
+    let (_dir, engine) = seed_library("filter_bar_divider_backdrop", 2);
+    let mut cx = crate::tests::TestApp::single();
+    let (view, vcx) = app_with_library(&mut cx, engine);
+
+    let initial_album = view.update(vcx, |app, _| app.selection.clone());
+    click(vcx, "header-filter");
+    assert!(
+        vcx.debug_bounds("filter-menu-backdrop").is_some(),
+        "open filter menu paints its occluding dismiss backdrop"
+    );
+    let last_toggle = bounds(vcx, "filter-menu-row-7");
+    let divider = bounds(vcx, "filter-menu-divider-8");
+    let first_field = bounds(vcx, "filter-menu-row-8");
+    assert!(
+        last_toggle.bottom() <= divider.top() && divider.bottom() <= first_field.top(),
+        "divider sits between quick-filter toggles and typed fields: \
+         toggle={last_toggle:?}, divider={divider:?}, field={first_field:?}"
+    );
+
+    // Clicking directly on a sidebar nav item behind the occluding backdrop
+    // must dismiss the menu WITHOUT activating the underlying navigation row.
+    click(vcx, "sidebar-nav-favorites");
+    view.update(vcx, |app, _| {
+        assert!(
+            app.filter_menu.is_none(),
+            "clicking the filter menu backdrop dismisses the menu"
+        );
+        assert_eq!(
+            app.selection, initial_album,
+            "occluding backdrop absorbs the click so sidebar-nav-favorites does not activate"
+        );
+    });
+    assert!(vcx.debug_bounds("filter-add-menu").is_none());
+}

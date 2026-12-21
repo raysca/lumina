@@ -82,9 +82,12 @@ impl LuminaApp {
             .flex_shrink_0()
             .cursor_pointer()
             .when(on, |chip| {
-                chip.bg(theme::accent_soft())
+                // `accent()` on `bg_2()` / `bg_3()` guarantees ≥ 4.5:1 AA
+                // contrast across every appearance and accent scheme.
+                chip.bg(theme::bg_2())
                     .border_color(theme::accent())
                     .text_color(theme::accent())
+                    .hover(|s| s.bg(theme::bg_3()))
             })
             .when(!on, |chip| chip.hover(|s| s.bg(theme::bg_3())))
             .child(label)
